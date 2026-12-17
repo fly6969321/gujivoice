@@ -3,3 +3,18 @@
 #guji-gramophone-open strong{flex:1;font-family:"DrawGen Round","DrawGen Common",sans-serif}
 #guji-gramophone-open span{font-size:21px;line-height:1}
 #guji-gramophone{position:fixed!important;inset:0!important;z-index:2147482000!important;pointer-events:none!important;display:block!important;background:none!important;}
+/* Native text ranges preserve the layout and leave the message DOM intact. */
+#chat .mes_text::highlight(guji-done),#chat .mes_text *::highlight(guji-done){color:#8863c0;text-shadow:none}
+#chat .mes_text::highlight(guji-done-night),#chat .mes_text *::highlight(guji-done-night){color:#c8b4ff;text-shadow:none}
+#chat .mes_text::highlight(guji-current),#chat .mes_text *::highlight(guji-current){color:#fff;background-color:#7653b2;text-shadow:none;text-decoration:underline}
+#chat .mes_text::highlight(guji-unread),#chat .mes_text *::highlight(guji-unread){color:transparent;text-shadow:none;text-decoration-color:transparent}
+#chat .guji-reading .guji-done{color:#8863c0!important;text-shadow:none!important}
+#chat .guji-reading .guji-done-night{color:#c8b4ff!important;text-shadow:none!important}
+#chat .guji-reading .guji-now{background:#7653b2!important;color:white!important;text-shadow:none!important;text-decoration:underline!important;border-radius:.2em}
+#chat .guji-reading .guji-unread{visibility:hidden!important}
+#chat .guji-floor{display:inline-flex;align-items:center;vertical-align:middle;gap:2px;flex:none}
+#chat .guji-floor button{display:grid;place-items:center;width:26px;height:26px;border:none!important;border-radius:50%;background:transparent!important;box-shadow:none!important;color:inherit;padding:3px;margin:0;cursor:pointer;opacity:.83}
+#chat .guji-floor button:hover,#chat .guji-floor[data-state="playing"] button:first-child{background:#aa8bef38!important;color:#a080e0;opacity:1}
+#chat .guji-floor button[hidden]{display:none!important}
+#chat .guji-floor svg{width:16px;height:16px}
+#chat .guji-floor button:disabled{cursor:wait;opacity:.55}

@@ -24,7 +24,6 @@ export const icon=name=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${
 const button=(id,pic,text,cls='ico')=>`<button type="button" id="${id}" class="${cls}" title="${text}" aria-label="${text}">${icon(pic)}</button>`;
 const toggle=(id,label)=>`<label class="row setting">${label}<input type="checkbox" id="${id}"></label>`;
 const range=(id,label,max,min=0,step=1)=>`<label class="slider">${label}<input type="range" min="${min}" max="${max}" step="${step}" id="${id}"><output id="${id}Out"></output></label>`;
-const slider=(id)=>`<input type="range" aria-label="阅读位置" min="0" max="1000" step="1" value="0" id="${id}">`;
 export function mount(){
  const entry=document.createElement('button');entry.id='guji-gramophone-open';entry.type='button';
  entry.innerHTML=art+'<strong>'+title+'</strong><span>›</span>';
@@ -40,9 +39,11 @@ export function mount(){
  <article id="player">
  <div class="card hero">
  <div class="row"><div class="disc" id="disc"><b></b></div><div class="grow"><h2 id="track">等你翻开故事</h2><p id="sub">随正文播放纯音乐、环境声和动作音</p></div></div>
- <div class="timeline">${slider('progress')}<div class="row"><small id="pos">0 / 0 字</small><small id="time">尚未开始</small></div></div>
+ <div class="row"><small id="pos"></small><small id="time">尚未开始</small></div>
  <div class="controls">${button('redo','again','从头播放')}${button('play','play','播放当前回复','ico primary')}${button('stop','stop','停止')}</div>
- ${range('speed','阅读速度',1500,100,10)}
+ <div class="row pace"><label for="speed">阅读速度</label><div class="step"><button id="slower" aria-label="每分钟减少十字">−</button><input id="speed" type="number" inputmode="numeric" min="10" max="1500" step="1"><button id="faster" aria-label="每分钟增加十字">＋</button></div><small>字/分钟</small></div>
+ <div class="presets"><button data-speed="10">10</button><button data-speed="30">30</button><button data-speed="60">60</button><button data-speed="100">100</button><button data-speed="180">180</button></div>
+ <label class="row mode">正文效果<select id="readMode"><option value="highlight">全文保留 · 逐字高亮</option><option value="reveal">逐字显现</option></select></label>
  </div>
  <div class="row duo"><button id="demo">试听 · 雨夜来信</button><button id="fresh">重新提取本楼</button></div>
  <div class="card"><div class="row"><h3>混音</h3><small>各声部独立调节</small></div>
@@ -65,9 +66,13 @@ export function mount(){
  <p>先点一次播放来启用声音。自动接播时，读到楼尾会保留音乐和环境声，停播可全部关闭。</p></div>
  <div class="card"><h3>独立副 API</h3>${toggle('ai','由副 API 提取本轮声音')}
  <p>关闭时使用离线规则。开启后把当前所选楼层的可见正文、可用素材名和播放状态交给你配置的服务，不改主模型提示词。</p>
- <label>OpenAI 兼容地址<input id="base" type="url" placeholder="https://…/v1" autocomplete="off"></label>
+ <label>站点<select id="site"></select></label>
+ <p id="siteNote"></p>
+ <div id="manual" hidden><label>OpenAI 兼容地址<input id="base" type="url" placeholder="https://…/v1" autocomplete="off"></label>
  <label>API 密钥<input id="key" type="password" placeholder="仅在本标签页会话中保留" autocomplete="off"></label>
- <div class="row"><input id="model" list="models" aria-label="副模型" placeholder="输入或选择模型"><datalist id="models"></datalist><button id="fetchModels">拉取模型</button></div>
+ </div>
+ <div class="row"><select id="modelList" aria-label="副模型"></select><button id="fetchModels">拉取模型</button></div>
+ <input id="model" aria-label="手填副模型" placeholder="手动输入模型名">
  <details><summary>提取提示词</summary><textarea id="rules" rows="6" aria-label="提取提示词"></textarea><button id="reset">恢复默认</button></details></div>
  <div class="card"><h3>在线音效库</h3>${toggle('net','自动搜索缺少的音效')}
  ${toggle('intimate','允许双方的亲密音效')}<p>开启后允许搜索带成人标记的动作音。标签可能不准，建议先试听再收录。</p><label>Freesound API Key<input id="fs" type="password" placeholder="留空使用 Openverse" autocomplete="off"></label>
@@ -75,17 +80,16 @@ export function mount(){
  <a href="https://freesound.org/apiv2/apply/" target="_blank" rel="noopener noreferrer">申请 Freesound 密钥 ↗</a>
  </div>
  <button class="save" id="save">保存设置</button>
- <p>密钥保存在当前标签页的会话存储中。关闭标签页后可能需要重填。其他设置和素材独立保存。</p>
- <small>咕叽留声机 0.1.1 · 钢琴采样 Alexander Holm，CC BY 3.0</small>
+ <p>酒馆站点沿用酒馆的密钥。手填密钥保存在当前标签页的会话存储中。关闭标签页后可能需要重填。其他设置和素材独立保存。</p>
+ <small>咕叽留声机 0.1.2 · 钢琴采样 Alexander Holm，CC BY 3.0</small>
  </article></div>
- <div id="notice" role="status">点中间播放当前回复，或先听一段雨夜来信</div>
+ <div id="notice" role="status">点角色楼层的 ▶ 开始随读，或先试听「雨夜来信」</div>
  </section></div>
- <aside id="mini" hidden><button id="restore" title="打开咕叽留声机" aria-label="打开咕叽留声机">${art}</button>
- ${button('miniPlay','play','播放或暂停')}${slider('scrub')}<small id="percent"></small>${button('miniStop','stop','停止')}</aside>`;
+`;
  const $=id=>root.getElementById(id);
- entry.onclick=()=>{$('layer').hidden=false;$('mini').hidden=true;$('close').focus()};
- const close=()=>{$('layer').hidden=true;$('mini').hidden=!host.hasAttribute('active');entry.blur()};
- $('close').onclick=close;$('restore').onclick=entry.onclick;
+ entry.onclick=()=>{$('layer').hidden=false;$('close').focus()};
+ const close=()=>{$('layer').hidden=true;entry.blur?.()};
+ $('close').onclick=close;
  $('layer').onclick=e=>{if(e.target===$('layer'))close()};
  root.addEventListener('keydown',e=>{if(e.key==='Escape')close();e.stopPropagation()});
  for(const tab of root.querySelectorAll('[data-tab]'))tab.onclick=()=>{
@@ -94,17 +98,5 @@ export function mount(){
    }
    $('pages').scrollTop=0;
  };
- let start,dragged=false;
- const mini=$('mini');
- $('restore').onpointerdown=e=>{
-   const rect=mini.getBoundingClientRect();
-   start={y:e.clientY,top:rect.top};dragged=false;e.currentTarget.setPointerCapture(e.pointerId);
- };
- $('restore').onpointermove=e=>{
-   if(!start||Math.abs(start.y-e.clientY)<5)return;dragged=true;
-   mini.style.top=Math.max(2,Math.min(innerHeight-mini.offsetHeight-4,e.clientY-start.y+start.top))+'px';
- };
- $('restore').onpointerup=$('restore').onpointercancel=()=>{start=null};
- $('restore').onclick=()=>{if(!dragged)entry.onclick();dragged=false};
- return {root,$,host,entry};
+ return {root,$,host,entry,close};
 }

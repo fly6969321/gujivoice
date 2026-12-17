@@ -6,6 +6,6 @@
     "js": "index.js",
     "css": "style.css",
     "author": "fly6969321",
-    "version": "0.1.1",
-    "description": "随阅读进度播放纯音乐、环境声和动作音效，支持独立副 API 与在线选音。"
+    "version": "0.1.2",
+    "description": "楼层正文逐字随读，同步纯音乐、环境声和动作音，支持酒馆站点独立选模。"
 }

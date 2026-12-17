@@ -1,0 +1,84 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {sites,siteBody,tavernRequest,modelNames,siteKey,chosenSite} from '../sites.js';
+import {analyze,catalogue,story} from '../score.js';
+
+function host(){
+ const profiles=[
+   {id:'a',api:'custom',name:'测试站',mode:'cc','api-url':'https://a.example/v1','secret-id':'a-secret',model:'default'},
+   {id:'b',api:'router',name:'测试站',mode:'cc','secret-id':'b-secret',model:'another'},
+   {id:'c',api:'kobold',mode:'tc'},
+ ];
+ return {extensionSettings:{connectionManager:{profiles}},getRequestHeaders:()=>({'X-CSRF-Token':'st-test'}),
+  CONNECT_API_MAP:{custom:{selected:'openai',source:'custom'},router:{selected:'openai',source:'openrouter'}},
+  chatCompletionSettings:{chat_completion_source:'custom',custom_url:'https://main.example/v1',custom_model:'main',custom_include_headers:'X-Primary: main'}};
+}
+test('同名站点按档案区分，列表和正文使用同一站点，不改变主聊天选择',async()=>{
+ const ctx=host(),signal=new AbortController().signal;
+ const main=structuredClone(ctx.chatCompletionSettings);
+ assert.deepEqual(sites(ctx).map(item=>item.source),['custom','openrouter','custom','manual']);
+ const cfg={site:'profile:a',model:'second',rules:'配音'};
+ const before=structuredClone(ctx.extensionSettings);
+ globalThis.SillyTavern={getContext:()=>ctx};
+ const sent=[];
+ globalThis.fetch=async(url,opts)=>{
+   assert.equal(url,'/api/backends/chat-completions/status');
+   assert.equal(opts.headers['X-CSRF-Token'],'st-test');
+   sent.push(JSON.parse(opts.body));return Response.json({data:[{id:'second'},'extra',{id:'second'}]});
+ };
+ assert.deepEqual(modelNames(await tavernRequest(ctx,cfg,signal)),['extra','second']);
+ const a={chat_completion_source:'custom',custom_url:'https://a.example/v1',secret_id:'a-secret'};
+ assert.deepEqual(sent,[a]);
+ let generation;
+ ctx.ChatCompletionService={sendRequest:async(data,extract,signal)=>{
+   generation=data;assert.equal(extract,true);assert.ok(!signal.aborted);
+   return {content:'{"cues":[{"line":1,"word":"敲门","kind":"fx","id":"knock"}]}'};
+ }};
+ const cues=await analyze(cfg,story(['有人敲门。']),catalogue,{},signal);
+ assert.equal(cues[0].at,2);
+ assert.deepEqual(generation,{...a,messages:generation.messages,stream:false,model:'second',use_sysprompt:true});
+ assert.equal(JSON.parse(generation.messages[1].content).paragraphs[0].text,'有人敲门。');
+ assert.equal(chosenSite(ctx,'profile:b').source,'openrouter');
+ assert.notDeepEqual(siteKey(ctx,cfg),siteKey(ctx,{...cfg,site:'profile:b'}));
+ assert.deepEqual(ctx.chatCompletionSettings,main);assert.deepEqual(ctx.extensionSettings,before);
+});
+test('切换当前地址、删除档案或缺少绑定时不把正文发往其他站点',async()=>{
+ const ctx=host(),current=sites(ctx).find(s=>s.live);
+ assert.equal((await siteBody(ctx,current)).custom_url,'https://main.example/v1');
+ ctx.chatCompletionSettings.custom_url='https://different.example/v1';
+ assert.throws(()=>chosenSite(ctx,current.id),/更改或删除/);
+ const profile=chosenSite(ctx,'profile:a');
+ delete profile.profile['secret-id'];
+ await assert.rejects(siteBody(ctx,profile),/绑定密钥/);
+ ctx.extensionSettings.connectionManager.profiles=[];
+ assert.throws(()=>chosenSite(ctx,'profile:a'),/更改或删除/);
+});
+test('支持酒馆内置模型表、按站点的代理与多种模型返回格式',async()=>{
+ const ctx=host(),signal=new AbortController().signal;
+ const first=ctx.extensionSettings.connectionManager.profiles[0];
+ first.api='claude';first.proxy='专用';
+ ctx.proxies=[{name:'专用',url:'https://special.example/',password:'test'}];
+ globalThis.document={getElementById:id=>id==='model_claude_select'?{options:[{value:''},{value:'x'},{value:'y',disabled:true}]}:null};
+ const response=await tavernRequest(ctx,{site:'profile:a'},signal);
+ assert.ok(response.localList);assert.deepEqual(modelNames(response),['x']);
+ const data=await siteBody(ctx,chosenSite(ctx,'profile:a'));
+ assert.equal(data.reverse_proxy,'https://special.example/');
+ assert.deepEqual(modelNames({data:{models:[{name:'m'},'z',{id:'m'}]}}),['m','z']);
+ assert.deepEqual(modelNames({data:[{id:'a'},{value:'b'},{model:'c'},null]}),['a','b','c']);
+});
+
+test('未建连接档案也能单选酒馆的提供商，主站点代理不会带到副站点',async()=>{
+ const ctx=host();
+ ctx.extensionSettings.connectionManager.profiles=[];
+ const main=ctx.chatCompletionSettings;
+ main.chat_completion_source='openai';main.reverse_proxy='https://proxy.example/v1';main.proxy_password='main';
+ globalThis.document={getElementById:id=>id==='chat_completion_source'?{options:[
+   {value:'openai',textContent:'OpenAI'},{value:'deepseek',textContent:'DeepSeek'}
+ ]}:null};
+ const list=sites(ctx);
+ const item=list.find(i=>i.source==='deepseek');
+ assert.ok(item);
+ assert.deepEqual(await siteBody(ctx,item),{chat_completion_source:'deepseek'});
+ assert.equal(main.chat_completion_source,'openai');
+ assert.equal((await siteBody(ctx,list[0])).reverse_proxy,main.reverse_proxy);
+});

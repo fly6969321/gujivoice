@@ -20,8 +20,9 @@ test('只提取一次完整正文，编辑、重摇、切卡时清理旧分支',
    querySelector:sel=>{
     const id=sel.match(/mesid="(\d+)"/)?.[1];
     if(!id)return stub();
-    return {closest:()=>null,querySelectorAll:()=>[],cloneNode:()=>({querySelectorAll:()=>[],textContent:c.chat[id]?.mes})};
+    return {isConnected:true,closest:()=>null,childNodes:[{nodeType:3,data:c.chat[id]?.mes}]};
    }};
+ globalThis.getComputedStyle=()=>({});
  globalThis.sessionStorage={getItem(){return null},setItem(){}};
  globalThis.indexedDB={open(){const request={};queueMicrotask(()=>request.onsuccess());return request}};
  Bank.prototype.init=async function(){return this};

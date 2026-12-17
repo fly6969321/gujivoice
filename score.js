@@ -1,3 +1,4 @@
+import {tavernRequest} from './sites.js';
 // 全部定位按可见正文的 Unicode 字符计算。模型只提供句子锚点，不负责数字计数。
 export const channels = {music:'纯音乐',ambient:'环境声',fx:'动作音'};
 export const catalogue = [
@@ -20,10 +21,13 @@ export const demo = [
 ];
 export const rules = '为正在发生的剧情配音。音乐只选无歌词、无哼唱的轻音乐，按整场戏的情绪选择，跨楼延续。允许安静。环境要考虑室内外、远近和遮挡。仅给听得见的重要动作配声，忽略回忆、假设、比喻、否定和对白中的设想。注意双方人物的动作和反应，不要给台词配音。';
 export const lengthOf = s=>Array.from(s).length;
-export function clean(s){
- return String(s??'').replace(/<(think|thinking|analysis|details|script|style|statusbar|summary|memory|metadata|phone|jiji_phone|jijiphone)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,'')
- .replace(/image[#＃]{3,}[\s\S]*?[#＃]{3,}/gi,'').replace(/(!?)\[([^\]]*)\]\([^)]*\)/g,(_,pic,t)=>pic?'':t)
- .replace(/<br\s*\/?>|<\/p>/gi,'\n').replace(/<[^>]+>/g,'').replace(/[\u200b\ufeff*_\x60]/g,'').trim();
+// 阅读时保留被过滤片段的 UTF-16 占位，以便定位到原来的 DOM 文本节点。
+export function clean(s,keepOffsets=false){
+ const omit=t=>keepOffsets?'\0'.repeat(t.length):'';
+ const result=String(s??'').replace(/<(think|thinking|analysis|details|script|style|statusbar|summary|memory|metadata|phone|jiji_phone|jijiphone)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,omit)
+ .replace(/image[#＃]{3,}[\s\S]*?[#＃]{3,}/gi,omit).replace(/(!?)\[([^\]]*)\]\([^)]*\)/g,(m,pic,t)=>pic?omit(m):omit('[')+t+omit(m.slice(1+t.length)))
+ .replace(/<br\s*\/?>|<\/p>/gi,m=>'\n'+omit(m.slice(1))).replace(/<[^>]+>/g,omit).replace(/[\u200b\ufeff*_\x60]/g,omit);
+ return keepOffsets?result:result.trim();
 }
 export function story(lines) {
  let total=0;
@@ -180,6 +184,7 @@ export function endpoint(s,part){
  return u.href;
 }
 export async function request(cfg,signal,payload){
+ if(cfg.site&&cfg.site!=='manual')return tavernRequest(globalThis.SillyTavern.getContext(),cfg,signal,payload);
  const resp=await fetch(endpoint(cfg.base,payload?'chat/completions':'models'),{
     method:payload?'POST':'GET',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',
     headers:{...(cfg.key?{Authorization:'Bearer '+cfg.key}:{}),...(payload?{'Content-Type':'application/json'}:{})},
@@ -198,7 +203,8 @@ export async function analyze(cfg,book,assets,previous,signal){
  '若没有变化可返回空 cues。输出按发生顺序排列。';
  const user=JSON.stringify({available:assets.map(({kind,name,id})=>({kind,name,id})),playing:previous,paragraphs:book.rows.map(({line,text})=>({line,text}))});
  const res=await request(cfg,signal,{model:cfg.model,stream:false,messages:[{role:'system',content:system},{role:'user',content:user}]});
- const reply=res.choices?.[0]?.message?.content;
+ let reply=res?.choices?.[0]?.message?.content??res?.content??(typeof res==='string'?res:'');
+ if(Array.isArray(reply))reply=reply.map(part=>typeof part==='string'?part:part?.text||'').join('');
  if(typeof reply!=='string'||!reply.trim())throw Error('副 API 未返回文本');
  return parsePlan(reply.replace(/<think>[\s\S]*?<\/think>/gi,''),book,assets,cfg.net);
 }
