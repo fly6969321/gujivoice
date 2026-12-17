@@ -1,0 +1,84 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {Bank,searchTerms,matchingClip} from '../library.js';
+import {catalogue} from '../score.js';
+const signal=new AbortController().signal;
+const cue=(q,kind='fx')=>({id:'net',kind,q,at:0});
+const src='https://cdn.freesound.org/previews/1/door-hq.mp3';
+function harness(){
+ const bank=Object.create(Bank.prototype);
+ bank.cfg={net:true,fs:'example',hidden:[],mb:0};
+ bank.info=[];bank.pace=async()=>{};
+ bank.read=async item=>({item,buffer:{duration:3},scale:.7,offset:0});
+ return bank;
+}
+test('先用原搜索词，未命中再精简，只有同类声音才有本地替代',()=>{
+ assert.deepEqual(searchTerms('Soft slow footsteps on wood'),['soft slow footsteps on wood','footsteps wood','footsteps']);
+ assert.equal(searchTerms('https://private.invalid/sound').length,0);
+ assert.equal(matchingClip(cue('soft door knock'),catalogue).id,'knock');
+ assert.equal(matchingClip(cue('window rain','ambient'),catalogue).id,'window');
+ assert.equal(matchingClip(cue('doorbell'),catalogue),null);
+ assert.equal(matchingClip(cue('door knock','ambient'),catalogue),null);
+ assert.equal(matchingClip(cue('low heartbeat'),catalogue),null);
+});
+test('第一次未命中后重搜，首选预览损坏再换格式，始终仅选 CC0 且不向预览传 Key',async t=>{
+ const b=harness(),queries=[],urls=[];
+ const ac={async decodeAudioData(bytes){
+   assert.equal(bytes.byteLength,2);
+   return {duration:2,sampleRate:8000,getChannelData:()=>new Float32Array(8000).fill(.15)};
+ }};
+ delete b.read;
+ const other=src.replace('mp3','ogg');
+ t.mock.method(globalThis,'fetch',async(url,opt)=>{
+   const u=new URL(url);
+   if(u.hostname==='freesound.org'){
+     assert.equal(opt.headers.Authorization,'Token example');
+     queries.push(u.searchParams.get('query'));
+     const row={id:123,name:'wood footsteps',license:'https://creativecommons.org/publicdomain/zero/1.0/',duration:3,
+       previews:{'preview-hq-mp3':src,'preview-hq-ogg':other}};
+     return Response.json({results:queries.length===1?[{...row,license:'by'}]:[row]});
+   }
+   assert.equal(opt.headers?.Authorization,undefined);
+   urls.push(u.href);
+   if(u.href===src)return new Response(null,{status:404});
+   return new Response(Uint8Array.of(12,20));
+ });
+ const clip=await b.resolve(cue('soft footsteps on wood'),ac,signal);
+ assert.deepEqual(queries,['soft footsteps on wood','footsteps wood']);
+ assert.deepEqual(urls,[src,other]);assert.equal(clip.item.link,other);
+ assert.equal(clip.item.source,'Freesound');
+});
+test('失败时优先同类自定义音效，然后可用同类内置，密钥错误不重试或改投别的站',async t=>{
+ const b=harness();let sent=0;
+ t.mock.method(globalThis,'fetch',async url=>{
+   assert.equal(new URL(url).hostname,'freesound.org');sent++;return new Response(null,{status:401});
+ });
+ b.info.push({id:'u1',name:'SFX_敲门_1',kind:'fx'});
+ assert.equal((await b.resolve(cue('door knock'),{},signal)).item.id,'u1');assert.equal(sent,0);
+ const clip=await b.resolve(cue('soft footsteps'),{},signal);
+ assert.equal(clip.item.id,'walk');assert.match(clip.fallback,/密钥/);assert.equal(sent,1);
+ await assert.rejects(b.resolve(cue('zipper'),{},signal),/密钥/);assert.equal(sent,2);
+});
+test('不合适的音源无法通过重试绕开限制，跳楼后不再搜',async t=>{
+ const b=harness();let sent=0;
+ t.mock.method(globalThis,'fetch',async()=>{
+   sent++;
+   return Response.json({results:[{id:2,name:'example',is_explicit:true,license:'Creative Commons 0',duration:1,previews:{'preview-hq-mp3':src}}]});
+ });
+ await assert.rejects(b.resolve(cue('soft slow breathing'),{},signal),/CC0/);
+ assert.equal(sent,3);
+ b.cfg.intimate=true;
+ assert.equal((await b.resolve(cue('soft slow breathing'),{},signal)).item.explicit,true);
+ delete b.pace;b.queue=Promise.resolve();
+ const stopped=new AbortController();stopped.abort();
+ await assert.rejects(b.resolve(cue('door knock'),{},stopped.signal),{name:'AbortError'});assert.equal(sent,4);
+});
+test('取消排队中的检索不会拖慢下一楼',async()=>{
+ const b=harness();delete b.pace;b.queue=Promise.resolve();
+ b.nextSearch=Date.now()+30000;
+ const stop=new AbortController(),slot=b.pace(stop.signal);
+ await new Promise(r=>setImmediate(r));
+ stop.abort();
+ await assert.rejects(slot,{name:'AbortError'});
+ assert.ok(b.nextSearch-Date.now()>25000);
+});

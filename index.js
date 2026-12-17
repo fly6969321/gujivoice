@@ -148,7 +148,7 @@ function init(){
  }
  function clipName(cue){
    if(cue.id===auditionTrack.id)return auditionTrack.name;
-   return player.clips.get(keyOf(cue))?.item?.name||bank.assets.find(i=>i.id===cue.id)?.name||cue.q||'淡出';
+   return player.clips.get(keyOf(cue))?.item?.name||player.reports.get(keyOf(cue))?.name||bank.assets.find(i=>i.id===cue.id)?.name||cue.q||'淡出';
  }
  function row(parent,name,info,ops=[],link=''){
    const div=document.createElement('div');div.className='sound';
@@ -167,10 +167,16 @@ function init(){
    const cues=player.cues;
    if(!cues.length)l.textContent=player.book?'沿用当前环境，暂无新音效':'播放后显示声音和触发段落';
    for(const cue of cues){
-     const val=player.clips.get(keyOf(cue));
-     const note=val?.error|| (cue.skipped?'已错过，未补播':(cue.id==='net'&&val&&!val.buffer?'正在搜索':''));
+     const key=keyOf(cue),val=player.clips.get(key),report=player.reports.get(key);
+     const error=val?.error||report?.error;
+     const fallback=report?.fallback?report.fallback+'，已改用内置音效':'';
+     const provider=cfg.fs?'Freesound':'Openverse';
+     const ready=report?.source?'已就绪 · '+report.source:report?.name?'本地素材':'';
+     const state=error||fallback||ready||(val?'正在搜索 · '+provider:'待加载');
+     const note=[cue.id==='net'?[cue.q,state].join(' · '):error,
+       cue.skipped&&!error?'已错过触发字，点段落重播':''].filter(Boolean).join(' · ');
      const ops=[['第 '+cue.line+' 段',()=>jump(cue.at)]];
-     if(cue.id!=='stop'&&active?.floor)ops.unshift(['试听',()=>previewCue(cue)]);
+     if(cue.id!=='stop'&&active?.floor)ops.unshift([error?'重试试听':'试听',()=>previewCue(cue)]);
      row(l,clipName(cue),channels[cue.kind]+(cue.wait?' · 等待':'')+' · 第 '+(cue.at+1)+' 字 '+note,ops);
    }
  }
@@ -236,7 +242,7 @@ function init(){
  }
  async function preparePlan(goal,beds,signal,force=false){
    const assets=bank.assets,model=cfg.ai;
-   const key=goal.identity+':'+hash(JSON.stringify(['v5',model?[cfg.model,siteKey(context(),cfg),cfg.rules,cfg.net,cfg.intimate]:null,
+   const key=goal.identity+':'+hash(JSON.stringify(['v6',model?[cfg.model,siteKey(context(),cfg),cfg.rules,cfg.net,cfg.intimate]:null,
      assets.map(v=>[v.id,v.kind,v.name]),Object.values(beds).map(keyOf)]));
    const manualKey='edit:'+goal.identity;
    const mode=model?'副 API · '+cfg.model:'离线匹配';
@@ -301,7 +307,9 @@ function init(){
      const {plan,failed}=result;
      const status=(sample?'':goal.id+' 楼 · ')+result.status;
      if(!valid())return;
-     showSource(status+(plan.length?' · '+plan.length+' 处声音':' · 无新增声音'));
+     const online=plan.filter(c=>c.id==='net').length;
+     const detail=online?' · '+(cfg.fs?'Freesound':'Openverse')+' 检索 '+online+' 处':'';
+     showSource(status+(plan.length?' · '+plan.length+' 处声音':' · 无新增声音')+detail);
      await player.load(goal.book,plan,beds,armed,signal,offset??0);
      if(!valid())return;
      if(failed)warn(status);else say(status);
@@ -373,6 +381,7 @@ function init(){
  const siteControls=bindSites({$,ctx:context,cfg,say,guard,request});
  root.querySelector('[data-tab="settings"]').addEventListener('click',siteControls.refresh);
  entry.addEventListener('click',siteControls.refresh);
+ entry.addEventListener('click',timeline);
  function fromForm(){
    return {...cfg,...siteControls.read(),...Object.fromEntries(fields.map(k=>[k,$(k).value.trim()])),...Object.fromEntries(checks.map(k=>[k,$(k).checked]))};
  }
@@ -422,8 +431,14 @@ function init(){
  async function previewCue(cue){
    if(cue.id==='stop')throw Error('淡出指令没有试听音频');
    const signal=audition();say('正在准备带效果的试听…');
-   const clip=await bank.resolve(cue,previewCtx,signal);
+   const key=keyOf(cue),existing=player.clips.get(key);
+   const clip=existing?.buffer?existing:await bank.resolve(cue,previewCtx,signal);
    signal.throwIfAborted();
+   if(player.cues.includes(cue)&&existing?.error&&player.clips.get(key)===existing){
+     player.clips.set(key,clip);
+     player.reports.set(key,{name:clip.item.name,source:clip.item.source,fallback:clip.fallback});
+     timeline();
+   }
    const ac=previewCtx,src=ac.createBufferSource(),start=ac.currentTime+(cue.delay||0);
    const seconds=Math.min(cue.seconds||12,clip.buffer.duration-clip.offset);
    const graph=route(ac,src,ac.destination,cue,cfg,start,seconds);
@@ -432,7 +447,7 @@ function init(){
    gain.value=0;
    gain.linearRampToValueAtTime(clip.scale*cue.gain*(clip.item.volume??100)/100*player.level(cue.wait?'wait':cue.kind),start+.01);
    gain.setTargetAtTime(0,start+Math.max(.02,seconds-.12),.04);
-   src.onended=()=>{graph.disconnect();if(preview===src){preview=null;say('试听结束')}};
+   src.onended=()=>{graph.disconnect(preview!==src);if(preview===src){preview=null;say('试听结束')}};
    src.start(start,clip.offset,seconds);say('效果试听 · '+clip.item.name);
  }
  async function counts(){
@@ -511,6 +526,36 @@ function init(){
    say('正在发送两句测试文本…');
    const cues=await analyze({...conf,net:false,intimate:false},book,bank.assets.filter(i=>i.builtin),{},signal);
    signal.throwIfAborted();say('副 API 测试成功 · '+(cues.map(clipName).join(' / ')||'模型选择留白'));
+ });
+ let checkCtl;
+ $('fs').oninput=()=>{checkCtl?.abort();$('soundTest').hidden=true};
+ $('testSound').onclick=guard(async()=>{
+   checkCtl?.abort();
+   const {signal}=checkCtl=new AbortController();
+   const fs=$('fs').value.trim(),provider=fs?'Freesound':'Openverse';
+   const label=$('soundTest');
+   const report=text=>{label.hidden=false;label.textContent=provider+' · '+text};
+   report('正在测试搜索…');
+   try{
+     // Deliberately bypass caches and local fallback: this tests the entered key.
+     const list=await search('fx','knock',{fs,intimate:false,hidden:[]},signal);
+     signal.throwIfAborted();
+     if(!list.length){report('搜索已连通，敲门声没有可用的 CC0 预览');return}
+     report('搜索成功，正在检查音频…');
+     const ac=previewCtx??=new AudioContext();
+     for(const item of list.slice(0,2)){
+       for(const link of [item.link,item.alternate].filter(Boolean)){
+         try{
+           await bank.read({...item,link},ac,signal);
+           signal.throwIfAborted();
+           const hint=!$('net').checked?'请开启自动搜索':!$('ai').checked?'自动补音效还需开启副 API':'';
+           report('搜索、下载和解码正常'+(hint?' · '+hint:'')+(fs!==cfg.fs?' · 记得保存设置':''));
+           return;
+         }catch{signal.throwIfAborted()}
+       }
+     }
+     report('搜索成功，预览下载或解码失败，请检查音频域名的网络与跨域限制');
+   }catch(e){if(!signal.aborted)report(message(e).replace(provider+' ',''))}
  });
  let lastHeard=null,results=[];
  function reference(item){

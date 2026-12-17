@@ -147,3 +147,30 @@ test('手机原生选文件支持声临其境预设、列表和重新选同一�
    assert.equal(audio.length,1);
    assert.ok(await page.locator('#guji-gramophone').locator('#pages').evaluate(x=>x.scrollWidth<=x.clientWidth));
 }));
+
+test('测试音效库独立验证本次输入的密钥和 MP3 解码，不发剧情、不播放、不写入密钥',()=>withPanel(async(page,el)=>{
+   const headers={'access-control-allow-origin':'*','access-control-allow-headers':'Authorization'};
+   const calls=[];
+   await page.route('https://freesound.org/**',route=>{
+     const req=route.request();
+     if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
+     const url=new URL(req.url());calls.push([url.searchParams.get('query'),req.headers().authorization]);
+     assert.equal(req.postData(),null);
+     assert.ok(!req.url().includes('demo-token'));
+     if(calls.length===1)return route.fulfill({headers,status:401,body:'invalid'});
+     return route.fulfill({headers,json:{results:[{id:7,name:'knock',duration:2,license:'https://creativecommons.org/publicdomain/zero/1.0/',
+       previews:{'preview-hq-mp3':'https://cdn.freesound.org/knock.mp3'}}]}});
+   });
+   await page.route('https://cdn.freesound.org/**',route=>{
+     assert.equal(route.request().headers().authorization,undefined);
+     return route.fulfill({headers,path:fileURLToPath(new URL('../audio/knock.mp3',import.meta.url))});
+   });
+   await el('orb').tap();await page.locator('[data-tab=settings]').tap();
+   await el('fs').fill('wrong');await el('testSound').tap();
+   await el('soundTest').filter({hasText:'密钥无效'}).waitFor();
+   await el('fs').fill('demo-token');await el('testSound').tap();
+   await el('soundTest').filter({hasText:'解码正常'}).waitFor();
+   assert.deepEqual(calls,[['knock','Token wrong'],['knock','Token demo-token']]);
+   assert.equal(await page.evaluate(()=>played.length),0);
+   assert.doesNotMatch(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage])),/demo-token/);
+}));

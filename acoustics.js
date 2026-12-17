@@ -54,7 +54,7 @@ const ramp=(p,a,b,t,d)=>{
 };
 export function route(ac,src,dest,cue,cfg,start,duration){
  const nodes=[],track=n=>(nodes.push(n),n);
- let tail=src;
+ let tail=src,ring=0;
  const add=node=>{tail.connect(node);tail=track(node);return node};
  const moving=Math.min(Math.max(duration-.03,.1),3.5);
  const kind=cue.kind,spatial=cfg.spatial!==false&&cfg[kind+'Space']!==false;
@@ -95,9 +95,16 @@ export function route(ac,src,dest,cue,cfg,start,duration){
  vol.connect(dest);
  if(cfg.reverb!==false&&cue.room&&cue.room!=='dry'&&Object.hasOwn(rooms,cue.room)&&ac.createConvolver){
    const [ir,wet]=impulse(ac,cue.room),conv=track(ac.createConvolver()),mix=track(ac.createGain());
-   conv.buffer=ir;mix.gain.value=wet;vol.connect(conv);conv.connect(mix);mix.connect(dest);
+   ring=ir.duration;conv.buffer=ir;mix.gain.value=wet;vol.connect(conv);conv.connect(mix);mix.connect(dest);
  }
- return {vol,pan,disconnect(){src.disconnect();for(const n of nodes)n.disconnect()}};
+ return {vol,pan,disconnect(stopped=false){
+   src.disconnect();
+   const release=()=>{for(const n of nodes)n.disconnect()};
+   // BufferSource.onended precedes the final samples of a room response.
+   // Preserve the tail of natural endings only. Explicit stops stay immediate.
+   if(ring&&!stopped)setTimeout(release,Math.ceil(ring*1000)+40).unref?.();
+   else release();
+ }};
 }
 export function buzz(cfg,ms=0){
  if(!cfg.vibration||typeof globalThis.navigator?.vibrate!=='function')return false;

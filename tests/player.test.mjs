@@ -129,3 +129,43 @@ test('等待音在字位停留到延迟与音效结束，跳读取消等待，�
    assert.ok(!p.loops.ambient);assert.equal(p.loops.ambient2.c.id,'fire');
  }finally{p.interrupt()}
 });
+
+test('跨越预加载边界的同一帧先播放后清理，单次动作不会消失',async()=>{
+ const p=harness();p.cfg.speed=60;
+ const b=story(['甲'.repeat(100)]);
+ try{
+   await p.unlock();
+   await p.load(b,[{kind:'fx',id:'knock',at:12,gain:1}],{},false,new AbortController().signal);
+   p.ac.currentTime=12.04;p.tick();
+   assert.equal(p.ac.log.length,1);
+   assert.equal(p.ac.log[0].buffer.id,'knock');
+   assert.equal(p.clips.size,0);assert.ok(p.reports.has('knock'));
+ }finally{p.interrupt()}
+});
+test('跳读到未加载的动作时等待，加载后只响一次，跳离后旧回调不响',async()=>{
+ const p=harness();p.cfg.speed=60;let resolve;
+ const book=story(['甲'.repeat(400)]),c={id:'net',q:'zipper',kind:'fx',at:200,gain:1};
+ p.bank.resolve=async()=>new Promise(done=>resolve=()=>done({item:{name:'zipper',source:'Freesound'},buffer:{id:'zipper'},scale:1,offset:0}));
+ try{
+   await p.unlock();await p.load(book,[c],{},false,new AbortController().signal);
+   p.seek(200,true);p.ac.currentTime=2;p.tick();
+   assert.equal(p.position,200);assert.equal(p.ac.log.length,0);
+   resolve();await new Promise(r=>setImmediate(r));p.tick();p.tick();
+   assert.equal(p.ac.log.length,1);
+   p.seek(0);p.seek(200,true);p.seek(0);resolve();await new Promise(r=>setImmediate(r));
+   p.ac.currentTime=4;p.tick();assert.equal(p.ac.log.length,1);
+ }finally{p.interrupt()}
+});
+test('正常跟读小幅迟到可播放，超过时限和切换楼层不补播',async()=>{
+ for(const lag of [.25,2]){
+   const p=harness();p.cfg.speed=60;let done;
+   const c={id:'net',q:'bell',kind:'fx',at:4,gain:.8};
+   p.bank.resolve=async()=>new Promise(r=>done=()=>r({item:{name:'bell'},buffer:{id:'bell'},scale:.6,offset:0}));
+   try{
+     await p.unlock();await p.load(story(['一二三四五六七八九十']),[c],{},false,new AbortController().signal);
+     p.ac.currentTime=4.01;p.tick();p.ac.currentTime+=lag;done();await new Promise(r=>setImmediate(r));
+     assert.equal(p.ac.log.length,lag<1?1:0);
+     assert.equal(!!c.skipped,lag>1);
+   }finally{p.interrupt()}
+ }
+});
