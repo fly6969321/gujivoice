@@ -592,7 +592,7 @@ function init(){
    const list=bank.assets.filter(i=>i.builtin).sort((a,b)=>Number(!a.pack)-Number(!b.pack)||
      Number(!!a.manual)-Number(!!b.manual));
    const preset=list.filter(i=>i.pack),local=list.length-preset.length;
-   const groups=['日常配乐','日常环境','日常动作','悬疑配乐','悬疑动作','亲密音效','其他配乐','本地内置'];
+   const groups=['日常配乐','日常环境','日常动作','悬疑配乐','悬疑动作','其他配乐','本地内置'];
    const groupOf=i=>i.group||'本地内置';
    const picker=$('builtinGroup'),selected=picker.value;
    const choices=['',...groups.filter(g=>list.some(i=>groupOf(i)===g))];
@@ -603,7 +603,7 @@ function init(){
    }));
    picker.value=choices.includes(selected)?selected:'';
    $('packTotal').textContent=cfg.packEnabled?
-    '剧情库 '+preset.length+' 条 · 离线 '+local+' 条'+(cfg.intimate?'':' · 亲密组已隐藏'):'本地 '+local+' 条 · 剧情库已关闭';
+    '剧情库 '+preset.length+' 条 · 离线 '+local+' 条':'本地 '+local+' 条 · 剧情库已关闭';
    $('packTip').hidden=!cfg.packEnabled;
    const q=$('builtinQuery').value.trim().toLowerCase();
    const matches=list.filter(i=>(!picker.value||groupOf(i)===picker.value)&&

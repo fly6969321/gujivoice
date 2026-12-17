@@ -21,15 +21,15 @@ function bank(){
  return b;
 }
 test('内置目录按录音去重，保留预设原词、改名和循环标记，音源仅限固定版本',()=>{
- assert.equal(storyPack.length,236);
- assert.equal(storyPack.flatMap(i=>i.keys).length,265);
- assert.equal(new Set(storyPack.map(i=>i.id)).size,236);
- assert.equal(new Set(storyPack.map(i=>i.url)).size,236);
- assert.deepEqual(['music','ambient','fx'].map(k=>storyPack.filter(i=>i.kind===k).length),[73,42,121]);
- assert.equal(storyPack.filter(i=>i.explicit).length,63);
+ assert.equal(storyPack.length,173);
+ assert.equal(storyPack.flatMap(i=>i.keys).length,175);
+ assert.equal(new Set(storyPack.map(i=>i.id)).size,173);
+ assert.equal(new Set(storyPack.map(i=>i.url)).size,173);
+ assert.deepEqual(['music','ambient','fx'].map(k=>storyPack.filter(i=>i.kind===k).length),[73,42,58]);
+ assert.equal(storyPack.filter(i=>i.explicit).length,0);
  for(const item of storyPack){
    assert.equal(packItem(item.id),item);
-   assert.match(item.url,/^https:\/\/raw\.githubusercontent\.com\/(?:damoshen123\/ziyuan|DiavoloSvia\/ziyuan|20050719wys\/yp)\/[a-f0-9]{40}\/[^?#=]+\.(?:mp3|aac|wav)$/i);
+   assert.match(item.url,/^https:\/\/raw\.githubusercontent\.com\/(?:damoshen123\/ziyuan|20050719wys\/yp)\/[a-f0-9]{40}\/[^?#=]+\.(?:mp3|aac|wav)$/i);
    assert.doesNotMatch(item.name,/^(Music|Ambiance|SFX)_|_[LO]$/);
    assert.equal(item.loop,item.keys[0].endsWith('_L'));
    for(const id of item.keys)assert.equal(normalizeCue({id,kind:item.kind,at:0},story(['他。']),all,false).id,item.id);
@@ -41,7 +41,7 @@ test('内置目录按录音去重，保留预设原词、改名和循环标记�
  const parsed=parsePlan({cues:[{word:'敲击键盘',kind:'fx',id:'SFX_键盘打字_L',seconds:6,line:1}]},book,all,false);
  assert.equal(parsed[0].id,cue.id);assert.equal(parsed[0].seconds,6);
 });
-test('不填 Key 就能匹配、解码并缓存长素材，关闭剧情库和亲密分组后拒绝旧引用',async t=>{
+test('不填 Key 就能匹配、解码并缓存长素材，关闭剧情库后拒绝旧引用',async t=>{
  const b=bank(),calls=[];
  const ac={async decodeAudioData(){return {duration:390,sampleRate:24000,getChannelData:()=>new Float32Array(8000).fill(.2)}}};
  t.mock.method(globalThis,'fetch',async(url,opts)=>{
@@ -59,10 +59,9 @@ test('不填 Key 就能匹配、解码并缓存长素材，关闭剧情库和亲
  assert.deepEqual(calls,[p.url]);assert.equal(b.size,3);
  await b.prune(true);assert.equal(b.size,0);
  assert.equal((await b.resolve({id:'p039',kind:'music'},ac,signal)).buffer.duration,390);
- const privateItem=storyPack.find(i=>i.explicit);
- assert.ok(!b.assets.includes(privateItem));
- await assert.rejects(b.read(privateItem,ac,signal),/未启用/);
- b.cfg.intimate=true;assert.ok(b.assets.includes(privateItem));
+ b.cfg.intimate=true;
+ assert.equal(b.assets.filter(i=>i.pack).length,173);
+ await assert.rejects(b.resolve({kind:'fx',id:'p214'},ac,signal),/素材已移除/);
  b.cfg.packEnabled=false;assert.ok(!b.assets.some(i=>i.pack));
  await assert.rejects(b.resolve(cue,ac,signal),/素材已移除/);
  assert.equal(calls.length,2);

@@ -177,7 +177,7 @@ test('测试音效库独立验证本次输入的密钥和 MP3 解码，不发剧
    assert.doesNotMatch(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage])),/demo-token/);
 }));
 
-test('内置剧情库不弹导入，分组搜索和跨刷新缓存可用，默认不展示亲密分组',()=>withPanel(async(page,el)=>{
+test('内置剧情库不弹导入，分组搜索和跨刷新缓存可用，设置变更不影响内置目录',()=>withPanel(async(page,el)=>{
  const calls=[];
  await page.route('https://raw.githubusercontent.com/**',route=>{
     calls.push(decodeURIComponent(route.request().url()));
@@ -212,9 +212,9 @@ test('内置剧情库不弹导入，分组搜索和跨刷新缓存可用，默�
  await page.locator('[data-tab=settings]').tap();
  await el('intimate').check();await el('save').tap();
  await page.locator('[data-tab=sounds]').tap();
- await el('builtinGroup').selectOption('亲密音效');
+ assert.doesNotMatch(await el('builtinGroup').innerText(),/亲密/);
  await el('builtinQuery').fill('');
- assert.match(await el('packTotal').textContent(),/236 条/);
+ assert.match(await el('packTotal').textContent(),/173 条/);
  assert.equal(await el('builtins').locator('.sound').count(),5);
  assert.equal(calls.length,1);
  for(const width of [320,390,430]){

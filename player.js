@@ -39,7 +39,7 @@ export class Player{
    // Loopable actions are short, bounded cues. A one-shot never repeats.
    const repeat=packFx&&clip.item.loop;
    const duration=clip.buffer.duration-clip.offset||3;
-   const cap=packFx?Math.min(c.seconds||Infinity,c.wait?18:clip.item.explicit?10:6):c.seconds||Infinity;
+   const cap=packFx?Math.min(c.seconds||Infinity,c.wait?18:6):c.seconds||Infinity;
    const len=Math.max(.01,repeat&&c.seconds?cap:Math.min(duration,cap));
    src.buffer=clip.buffer;src.loop=loop||!!(repeat&&len>duration);
    if(src.loop&&!loop)src.loopStart=clip.offset;
