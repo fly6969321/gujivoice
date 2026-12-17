@@ -27,7 +27,7 @@ const orig=AudioBufferSourceNode.prototype.start;
 AudioBufferSourceNode.prototype.start=function(...args){played.push(this.buffer.duration);return orig.apply(this,args)};
 </script>
 <script type="module" src="/index.js"></script>`;
-test('手机触摸开启小鸡，正文连点从指定字开始，同一次手势只播放一次，暂停后可跳读',async()=>{
+async function withPanel(run){
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM||undefined});
  try{
    const page=await browser.newPage({viewport:{width:390,height:804},hasTouch:true,isMobile:true,locale:'zh-CN'});
@@ -42,6 +42,14 @@ test('手机触摸开启小鸡，正文连点从指定字开始，同一次手�
      return route.fulfill({path:fileURLToPath(new URL('..'+url.pathname,import.meta.url))});
    });
    const el=id=>page.locator('#guji-gramophone').locator('#'+id);
+   await page.goto('https://guji.test/');
+   await el('orb').waitFor({state:'visible'});
+   await run(page,el);
+   assert.deepEqual(errors,[]);
+ }finally{await browser.close()}
+}
+
+test('手机触摸开启小鸡，正文连点从指定字开始，同一次手势只播放一次，暂停后可跳读',()=>withPanel(async(page,el)=>{
    const status=()=>page.evaluate(()=>GujiGramophone.getProgress());
    const current=()=>page.evaluate(()=>[...CSS.highlights.get('guji-current')].join(''));
    const point=async(selector,n)=>page.locator(selector).evaluate((el,n)=>{
@@ -49,8 +57,6 @@ test('手机触摸开启小鸡，正文连点从指定字开始，同一次手�
      const b=r.getBoundingClientRect();return [b.left+b.width*.68,b.top+b.height/2];
    },n);
    const pair=async xy=>{await page.touchscreen.tap(...xy);await page.touchscreen.tap(...xy)};
-   await page.goto('https://guji.test/');
-   await el('orb').waitFor({state:'visible'});
    const box=await el('orb').boundingBox();
    assert.equal(box.width,38);assert.ok(box.x>300&&box.x+box.width<=390&&box.y<766);
    await page.mouse.move(box.x+19,box.y+19);
@@ -85,6 +91,59 @@ test('手机触摸开启小鸡，正文连点从指定字开始，同一次手�
    await page.reload();
    await page.waitForFunction(()=>!!window.GujiGramophone);
    assert.equal(await el('orb').isVisible(),false);
-   assert.deepEqual(errors,[]);
- }finally{await browser.close()}
-});
+}));
+
+test('手机原生选文件支持声临其境预设、列表和重新选同一份文件，下载确认后刷新仍可试听',()=>withPanel(async(page,el)=>{
+   const audio=[];
+   page.on('request',r=>{if(r.url().includes('/audio/'))audio.push(r.url())});
+   await el('orb').tap();
+   await page.locator('[data-tab=sounds]').tap();
+   // A native input still works when a WebView suppresses scripted clicks.
+   await page.evaluate(()=>{HTMLInputElement.prototype.click=function(){throw Error('脚本点击已被拦截')}});
+   const pick=async(button,files)=>{
+     const [chooser]=await Promise.all([page.waitForEvent('filechooser'),el(button).tap()]);
+     assert.equal(await chooser.element().getAttribute('accept'),null);
+     assert.ok(chooser.isMultiple());
+     await chooser.setFiles(files);
+   };
+   const fixture=(name,body)=>({name,mimeType:'application/octet-stream',buffer:Buffer.from(body)});
+   const src='SFX_敲门=https://guji.test/audio/knock.mp3=作者=65=0';
+   const single=fixture('st-is-audio-asset-动作.json','\uFEFF'+JSON.stringify({content:src,enabled:true}));
+   await pick('packFile',single);
+   await el('packItems').getByText('SFX_敲门',{exact:false}).waitFor();
+   assert.match(await el('packStatus').innerText(),/动作.json.*可下载 1/);
+   assert.equal(audio.length,0);
+   await pick('packFile',fixture('损坏.json','{'));
+   await page.waitForFunction(()=>document.querySelector('#guji-gramophone').shadowRoot.getElementById('packStatus').textContent.includes('格式不完整'));
+   assert.ok(await el('packFetch').isDisabled());
+   assert.equal(await el('packItems').locator('label').count(),0);
+   await pick('upload',single);
+   await el('packItems').getByText('SFX_敲门',{exact:false}).waitFor();
+   const multi=fixture('st-is-audio-asset-all.json',JSON.stringify({下雨:{content:'Ambiance_雨=https://guji.test/audio/rain.mp3',enabled:false},门:{enabled:true,content:src}}));
+   await pick('packFile',[multi,fixture('链接.txt','https://guji.test/audio/walk.mp3?key=a=b')]);
+   await el('packSelect').waitFor();
+   assert.equal(await el('packSelect').locator('option').count(),3);
+   await el('packSelect').selectOption('2');
+   assert.match(await el('packItems').textContent(),/walk/);
+   await el('packSelect').selectOption('1');
+   assert.match(await el('packItems').textContent(),/SFX_敲门/);
+   assert.equal(audio.length,0);
+   await el('packFetch').tap();
+   await el('commitImport').waitFor();
+   assert.deepEqual(audio,['https://guji.test/audio/knock.mp3']);
+   await el('commitImport').tap();
+   await el('mine').getByText('SFX_敲门',{exact:false}).waitFor();
+   await el('close').tap();
+   await page.reload();
+   await el('orb').tap();await page.locator('[data-tab=sounds]').tap();
+   await el('mine').getByText('SFX_敲门',{exact:false}).waitFor();
+   await el('mine').getByText('试听',{exact:true}).tap();
+   await page.waitForFunction(()=>played.length===1);
+   assert.equal(audio.length,1);
+   await el('pastePack').tap();
+   await el('packText').fill('https://guji.test/audio/walk.mp3\n新提示=https://guji.test/audio/ping.mp3');
+   await el('packLoad').tap();
+   assert.equal(await el('packItems').locator('label').count(),2);
+   assert.equal(audio.length,1);
+   assert.ok(await page.locator('#guji-gramophone').locator('#pages').evaluate(x=>x.scrollWidth<=x.clientWidth));
+}));

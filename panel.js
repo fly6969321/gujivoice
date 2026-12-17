@@ -95,18 +95,23 @@ export function mount(){
  </article>
  <article id="sounds" hidden>
  <div class="card"><div class="row"><h3>自定义素材库</h3><button id="quiet">停止试听</button></div>
- <div class="row duo"><button class="save" id="upload">导入音频 / ZIP</button><button id="folder">导入文件夹</button></div>
- <input type="file" accept="audio/*,.mp3,.flac,.wav,.m4a,.aac,.ogg,.opus,.webm,.zip,application/zip" multiple hidden id="files">
- <input type="file" webkitdirectory multiple hidden id="folderFiles">
- <p>支持多选。按文件名、文件夹和时长自动分类，入库前可试听、改名或调整分类。</p>
- <details><summary>导入声临其境资源预设</summary><div class="fold">
- <p>支持导出的 JSON 或「名称=链接=上传者=音量=震动」列表。仅导入有权使用的音频。</p>
- <div class="row duo"><button id="fromST">读取已装插件</button><button id="packFile">选择列表文件</button></div>
- <input id="packInput" hidden type="file" accept=".json,.txt">
+ <div class="row duo">
+ <label class="file-pick save" id="upload">导入音频 / ZIP<input type="file" multiple id="files" aria-label="导入音频或 ZIP"></label>
+ <label class="file-pick save" id="packFile">导入预设<input type="file" multiple id="packInput" aria-label="导入声临其境预设"></label>
+ </div>
+ <div class="row duo import-tools">
+ <label class="file-pick" id="folder">导入文件夹<input type="file" webkitdirectory multiple id="folderFiles" aria-label="导入文件夹"></label>
+ <button id="fromST">读取已装插件</button><button id="pastePack" aria-expanded="false" aria-controls="packPaste">粘贴列表</button></div>
+ <p>可多选音频、ZIP 或声临其境的 JSON / TXT。若手机打不开文件窗口，可点「粘贴列表」。</p>
+ <div id="packPaste" class="fold" hidden>
+ <textarea id="packText" rows="4" aria-label="粘贴预设或链接" placeholder="粘贴预设 JSON，或每行一条 HTTPS 链接、名称=链接"></textarea>
+ <button id="packLoad">检查列表</button></div>
+ <small id="packStatus" role="status" hidden></small>
+ <div id="packReview" class="fold" hidden>
  <select id="packSelect" aria-label="资源预设" hidden></select>
- <textarea id="packText" rows="4" placeholder="粘贴 HTTPS 资源列表或预设 JSON"></textarea>
- <div class="row duo"><button id="packLoad">检查列表</button><button id="packFetch" disabled>下载所选</button><button id="packAbort" hidden>取消</button></div>
- <div id="packItems"></div><small id="packStatus"></small></div></details>
+ <div id="packItems"></div>
+ <p>仅下载勾选的授权音频。下载后请在下方确认入库。</p>
+ <div class="row duo"><button id="packFetch" disabled>下载所选</button><button id="packAbort" hidden>取消</button></div></div>
  <div id="importNotes" hidden></div>
  <div id="staging" hidden>
  <div class="row"><h3 id="stageCount">待确认</h3><button id="cancelImport">取消</button></div>
@@ -154,7 +159,8 @@ export function mount(){
  ${toggle('intimate','允许双方的亲密音效')}<p>开启后允许搜索带成人标记的动作音。标签可能不准，建议先试听再收录。</p><label>Freesound API Key<input id="fs" type="password" placeholder="留空使用 Openverse" autocomplete="off"></label>
  <p>留空即用 Openverse，免注册，有限流。Freesound 非商用免费，填入 Client secret/Api key 后保存，播放 MP3 预览版。</p>
  <p>自动补音效需要开启副 API。纯音乐请先试听再收录。</p>
- <a href="https://freesound.org/apiv2/apply/" target="_blank" rel="noopener noreferrer">申请 Freesound 密钥 ↗</a>
+ <div class="row"><a href="https://freesound.org/apiv2/apply/" target="_blank" rel="noopener noreferrer">申请 Freesound 密钥 ↗</a>
+ <a href="https://freesound.org/home/reactivate/" target="_blank" rel="noopener noreferrer">重发激活邮件 ↗</a></div>
  </div>
  <button class="save" id="save">保存设置</button>
  <details class="card"><summary>设置备份与运行记录</summary><div class="fold">
@@ -162,7 +168,7 @@ export function mount(){
  <input id="prefsFile" type="file" accept=".json" hidden><p>仅备份阅读、声音设置与提示词。导入保留原有站点、模型及密钥。</p>
  <pre id="logs">暂无记录</pre><button id="clearLogs">清空记录</button></div></details>
  <p>酒馆站点沿用酒馆的密钥。手填密钥保存在当前标签页的会话存储中。关闭标签页后可能需要重填。其他设置和素材独立保存。</p>
- <small>咕叽留声机 0.2.1 · 钢琴采样 Alexander Holm，CC BY 3.0</small>
+ <small>咕叽留声机 0.2.2 · 钢琴采样 Alexander Holm，CC BY 3.0</small>
  </article></div>
  <div id="notice" role="status">点角色楼层的 ▶ 开始随读，或先试听「雨夜来信」</div>
  </section></div>

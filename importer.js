@@ -1,7 +1,7 @@
 // Metadata and audio stay in the browser. Decode and release one file at a time.
 export const limits={music:360,ambient:150,fx:18};
 const mb=1024*1024, maxFile=24*mb;
-const audio=/\.(?:mp3|m4a|aac|wav|wave|flac|ogg|oga|opus|webm|aiff?|caf|mp4)$/i;
+export const audioExtension=/\.(?:mp3|m4a|aac|wav|wave|flac|ogg|oga|opus|webm|aiff?|caf|mp4)$/i;
 const clues=[
  ['music',/配乐|背景音乐|纯音乐|轻音乐|钢琴|伴奏|曲目|乐曲|旋律|小提琴|八音盒|古筝|原声带|bgm|piano|instrumental|music|soundtrack|\bost\b|guitar|violin|lofi/i],
  ['fx',/动作音|开门|关门|敲门|叩门|门锁|脚步|翻页|玻璃碎|心跳|消息|提示音|响铃|雷声|打雷|碰撞|摔|杯|衣料|布料|枪声|按键|亲吻|呼吸|笑声|sfx|footstep|knock|door|click|notification|thunder|heartbeat|kiss|breath|impact|bell|chime/i],
@@ -87,7 +87,7 @@ async function* archive(file){
    let path;
    try{path=new TextDecoder('utf-8',{fatal:true}).decode(raw)}catch{path=new TextDecoder('gb18030').decode(raw)}
    p+=46+u16(28)+u16(30)+u16(32);
-   if(!audio.test(path)||/(^|[\\/])(__MACOSX|\.)/.test(path))continue;
+   if(!audioExtension.test(path)||/(^|[\\/])(__MACOSX|\.)/.test(path))continue;
    found=true;total+=length;
    if(total>256*mb)throw Error('解压后总音频超过 256 MB，请分包导入');
    yield {path,async read(){
@@ -108,7 +108,7 @@ async function* entries(files){
    const path=f.webkitRelativePath||f.name;
    if(/\.zip$/i.test(path)){
      try{yield* archive(f)}catch(e){yield {path,error:e.message}}
-   }else if(audio.test(path)||f.type?.startsWith('audio/')){
+   }else if(audioExtension.test(path)||f.type?.startsWith('audio/')){
      yield {path,read(){checkSize(f.size);return f.arrayBuffer()}};
    }else if(!f.webkitRelativePath)yield {path,error:'格式不支持'};
  }

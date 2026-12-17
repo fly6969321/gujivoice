@@ -62,3 +62,15 @@ test('按行过滤简单正则，拒绝高复杂度表达式，不改变字位�
  assert.equal(out.replaceAll('\0',''),'楼层\n\n正文');
  assert.throws(()=>maskStory(input,{omitLines:'/(a+)+/'}));
 });
+
+test('列表支持原始 HTTPS 链接与带等号的参数，损坏的 JSON 明确报错',()=>{
+ const raw='https://example.org/%E9%9B%A8%E5%A3%B0.mp3?value=a=b&part=12';
+ const profiles=profilesFrom(JSON.stringify([raw,'敲门=https://example.org/knock.mp3']));
+ const {items,errors}=packLines(profiles[0][1]);
+ assert.equal(errors.length,0);
+ assert.deepEqual(items.map(v=>v.name),['雨声','敲门']);
+ assert.equal(items[0].url,raw);
+ assert.throws(()=>profilesFrom('{"incomplete":'),/格式不完整/);
+ assert.throws(()=>profilesFrom({api_url:'https://backend.example/api',token:'example'}),/音频资源/);
+ assert.equal(packLines('https://localhost/test.mp3\nhttp://example.org/hi.mp3').items.length,0);
+});

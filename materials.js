@@ -13,7 +13,7 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
  }
  function lock(on){
    busy=on;
-   for(const id of ['upload','folder','commitImport','cancelImport'])$(id).disabled=on;
+   for(const id of ['files','folderFiles','packInput','commitImport','cancelImport','fromST','packLoad'])$(id).disabled=on;
    $('pending').inert=on;
  }
  function button(label,action){
@@ -83,8 +83,7 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
    if(busy)return;
    pending=[];endPreview();show();$('importNotes').hidden=true;say('已取消本次导入');
  };
- async function stage(input){
-   const files=Array.from(input.files);input.value='';
+ async function stage(files){
    if(busy||!files.length)return;
    endPreview();lock(true);
    try{
@@ -95,10 +94,10 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
      report('新增 '+batch.items.length+' 条待确认，跳过重复 '+batch.duplicates+' 条，失败 '+batch.errors.length+' 条',batch.errors);
    }finally{lock(false)}
  }
- for(const [trigger,id] of [['upload','files'],['folder','folderFiles']]){
-   $(trigger).onclick=()=>$(id).click();
-   $(id).onchange=guard(()=>stage($(id)));
- }
+ $('folderFiles').onchange=guard(async()=>{
+   const input=$('folderFiles');
+   try{await stage(Array.from(input.files))}finally{input.value=''}
+ });
  $('folder').hidden=!('webkitdirectory' in $('folderFiles'));
  $('commitImport').onclick=guard(async()=>{
    if(busy||!pending.length)return;
@@ -131,5 +130,5 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
    item.metadata={author:source.author,volume:source.volume,vibration:source.vibration};
    pending.push(item);$('pending').append(editor(item));count();return true;
  }
- return {render,addResource};
+ return {render,addResource,stage,get busy(){return busy}};
 }

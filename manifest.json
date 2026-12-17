@@ -6,6 +6,6 @@
     "js": "index.js",
     "css": "style.css",
     "author": "fly6969321",
-    "version": "0.2.1",
+    "version": "0.2.2",
     "description": "正文逐字随读，支持本楼编排、空间定位、双层环境声、中转站选模和素材预设。"
 }

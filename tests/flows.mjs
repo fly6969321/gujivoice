@@ -175,3 +175,19 @@ test('读取已安装插件的音频预设，检查时不请求音源，确认�
    assert.match($('mine').textContent,/SFX_铃声/);assert.match($('mine').textContent,/小白/);
  }finally{globalThis.fetch=orig;stop()}
 });
+
+test('预设选取支持中文 GBK、UTF-16 和无扩展名文件，不沿用失败前的下载列表',async()=>{
+ const input=$('packInput');
+ const files=[
+   new File([Uint8Array.of(0xd3,0xea,0xc9,0xf9),'=https://example.org/rain.mp3'],'中文.txt'),
+   new File([Buffer.from('\uFEFF敲门=https://example.org/knock.mp3','utf16le')],'其他'),
+ ];
+ Object.defineProperty(input,'files',{value:files});
+ open();tab('sounds');await input.onchange();
+ assert.equal($('packSelect').options.length,2);
+ assert.match($('packItems').textContent,/雨声/);
+ change('packSelect','1');assert.match($('packItems').textContent,/敲门/);
+ files.splice(0,2,new File(['{"content":'],'不完整.json'));await input.onchange();
+ assert.match($('packStatus').textContent,/格式不完整/);assert.equal($('packFetch').disabled,true);
+ assert.equal($('packItems').children.length,0);
+});

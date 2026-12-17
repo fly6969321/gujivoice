@@ -84,6 +84,16 @@ summary{cursor:pointer;color:var(--head)}
 #sub mark{background:var(--accent);color:white;border-radius:3px}
 
 #planSource{padding:0 5px;overflow-wrap:anywhere}
+/* Keep the native file control under the finger, including in the shadow root. */
+.file-pick{position:relative;display:grid;place-items:center;min-width:0;min-height:39px;overflow:hidden;border-radius:11px;padding:7px 4px;text-align:center}
+.file-pick:not(.save){background:var(--soft);color:var(--head)}
+.file-pick input[type=file]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;padding:0;margin:0}
+.file-pick:focus-within{outline:2px solid var(--head);outline-offset:1px}
+.file-pick:has(input:disabled){opacity:.5}
+.import-tools{gap:5px}
+.import-tools>*{min-height:36px;font-size:13px;line-height:1.4;padding:6px 2px;text-align:center}
+#packStatus{white-space:pre-line;color:var(--head)}
+#packSelect{width:100%;min-width:0}
 #staging{display:grid;gap:8px}
 #pending,#mine,#builtins,#importNotes{max-height:38dvh;overflow-y:auto;overflow-wrap:anywhere}
 #pending:empty,#importNotes:empty{display:none}
