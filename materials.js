@@ -1,8 +1,18 @@
+import {groupOf,normalize,fetchAudio} from './assets.js';
 import {channels} from './score.js';
 import {prepare,checkLength} from './importer.js';
 
-export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,reference,redraw,decoder,measure}){
+export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,reference,redraw,decoder,measure,change}){
  let pending=[],busy=false;
+ const openGroups=new Set();
+ function setGroup(group,enabled){
+   const disabled=new Set(bank.cfg.disabledGroups||[]);
+   if(enabled)disabled.delete(group);else disabled.add(group);
+   bank.cfg.disabledGroups=[...disabled];
+ }
+ function defaults(item){
+   if(item.enabled===false&&!bank.info.some(i=>!i.temporary&&groupOf(i)===groupOf(item)))setGroup(groupOf(item),false);
+ }
  function musicOK(){
    return confirm('请确认选为「纯音乐」的文件没有歌词、哼唱或其他人声。');
  }
@@ -13,8 +23,8 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
  }
  function lock(on){
    busy=on;
-   for(const id of ['files','folderFiles','packInput','commitImport','cancelImport','fromST','packLoad'])$(id).disabled=on;
-   $('pending').inert=on;
+   for(const id of ['files','folderFiles','packInput','commitImport','cancelImport','fromST','packLoad','packSelect'])$(id).disabled=on;
+   $('pending').inert=on;$('packReview').inert=on;
  }
  function button(label,action){
    const el=document.createElement('button');el.type='button';el.textContent=label;el.onclick=guard(action);
@@ -23,6 +33,7 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
  function editor(item,stored){
    const div=document.createElement('div'),fields=document.createElement('div'),ops=document.createElement('div');
    div.className='sound-editor';fields.className=ops.className='row';
+   const group=document.createElement('input'),url=document.createElement('input');
    const name=document.createElement('input'),kind=document.createElement('select'),meta=document.createElement('small');
    name.value=item.name;name.maxLength=90;name.setAttribute('aria-label','素材名称');
    kind.setAttribute('aria-label','素材分类');
@@ -30,6 +41,10 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
      const option=document.createElement('option');option.textContent=label;option.value=key;kind.append(option);
    }
    kind.value=item.kind;
+   group.value=item.group||item.metadata?.group||'';group.placeholder='分组名，留空按分类';group.maxLength=48;
+   group.setAttribute('aria-label','素材分组');
+   group.oninput=()=>{item.metadata={...item.metadata,group:group.value.trim()}};
+   url.type='url';url.value=item.url||'';url.setAttribute('aria-label','音源链接');
    function info(){
      meta.textContent=[item.duration&&Number(item.duration.toFixed(2))+' 秒',item.reason].filter(Boolean).join(' · ');
    }
@@ -46,29 +61,64 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
      ops.append(button('取消',render),button('保存',async()=>{
        const text=item.name.trim();
        if(!text)throw Error('请填写素材名称');
-       if(stored.kind!==item.kind){
+       if(stored.kind!==item.kind&&!stored.url){
          const duration=stored.duration??(await bank.read(stored,decoder(),new AbortController().signal)).buffer.duration;
          checkLength(item.kind,duration);
          if(item.kind==='music'&&!musicOK())return;
        }
-       await bank.edit(stored.id,text,item.kind);endPreview();redraw();say('已更新，下次提取会使用新的素材信息');
+       const saved=await bank.edit(stored.id,text,item.kind,group.value,url.value);openGroups.add(groupOf(saved));change();say('已更新，下次提取会使用新的素材信息');
      }));
    }
-   div.append(fields,ops);return div;
+   div.append(fields,group);if(stored?.url)div.append(url);div.append(ops);return div;
  }
  function render(){
-   const mine=$('mine'),query=$('localQuery').value?.trim().toLowerCase()||'',filter=$('filterKind').value;
-   mine.replaceChildren();
-   for(const item of bank.assets){
-     if(item.builtin||filter&&filter!==item.kind||!item.name.toLowerCase().includes(query))continue;
-     row(mine,item.name,channels[item.kind]+' · '+reference(item),[
-       ['试听',()=>listen(item)],
-       ['编辑',()=>{line.replaceWith(editor({...item},item))}],
-       ['移除',async()=>{if(confirm('移除「'+item.name+'」？')){endPreview();await bank.remove(item.id);redraw()}}],
-     ],item.homepage);
-     const line=mine.lastElementChild;
+   const mine=$('mine'),q=$('localQuery').value.trim().toLowerCase(),kind=$('filterKind').value;
+   const groups=new Map(),all=bank.visible,disabled=new Set(bank.cfg.disabledGroups||[]);
+   const total=bank.info.filter(i=>!i.temporary).length,hidden=total-all.length;
+   for(const item of all){
+     const group=groupOf(item);
+     if(kind&&kind!==item.kind||q&&![group,item.name,...(item.keys||[])].some(x=>x.toLowerCase().includes(q)))continue;
+     if(!groups.has(group))groups.set(group,[]);
+     groups.get(group).push(item);
    }
-   if(!mine.childElementCount&&(filter||query))mine.textContent='没有匹配的素材';
+   $('libraryCount').textContent='共 '+total+' 条 · 启用 '+bank.assets.length+' 条'+(hidden?' · 亲密关闭隐藏 '+hidden+' 条':'');
+   mine.replaceChildren();
+   if(!groups.size){mine.textContent=q||kind?'没有匹配的素材':'暂无素材，点上方「导入素材」开始';return}
+   for(const [group,items] of [...groups].sort(([a],[b])=>Number(a.startsWith('其他'))-Number(b.startsWith('其他'))||a.localeCompare(b,'zh-Hans-CN'))){
+     const block=document.createElement('section'),head=document.createElement('div'),body=document.createElement('div');
+     const toggle=document.createElement('input'),title=document.createElement('button');
+     block.className='sound-group';head.className='row group-head';body.className='group-body';
+     toggle.type='checkbox';toggle.checked=!disabled.has(group);toggle.setAttribute('aria-label','启用分类 '+group);
+     title.textContent=group+' · '+items.length;title.type='button';
+     const expand=on=>{
+       body.hidden=!on;title.setAttribute('aria-expanded',String(on));
+       if(on&&!body.childElementCount)fill();
+     };
+     title.onclick=()=>{
+       if(body.hidden)openGroups.add(group);else openGroups.delete(group);
+       expand(body.hidden);
+     };
+     toggle.onchange=()=>{setGroup(group,toggle.checked);change();say(group+(toggle.checked?' 已启用':' 已关闭，仍可试听'))};
+     function fill(){
+       for(const item of items.sort((a,b)=>a.name.localeCompare(b.name,'zh-Hans-CN',{numeric:true}))){
+         const line=document.createElement('div'),name=document.createElement('strong'),meta=document.createElement('small');
+         const ops=document.createElement('div'),use=document.createElement('input');
+         line.className='sound library-item';ops.className='row clip-ops';
+         name.textContent=item.name;
+         meta.textContent=[channels[item.kind],item.duration&&Number(item.duration.toFixed(2))+' 秒',reference(item),item.manual?'仅手动':''].filter(Boolean).join(' · ');
+         use.type='checkbox';use.checked=!item.muted;use.setAttribute('aria-label','启用素材 '+item.name);
+         use.onchange=guard(async()=>{try{await bank.mute(item.id,!use.checked);change();say(use.checked?'素材已开启':'素材已停用')}catch(e){use.checked=!use.checked;throw e}});
+         ops.append(use,button('试听',()=>listen(item)),button('编辑',()=>line.replaceWith(editor({...item},item))),
+           button('删除',async()=>{
+             if(!confirm('从声音库删除「'+item.name+'」？'))return;
+             await bank.remove(item.id);change();say('已从声音库删除');
+           }));
+         line.append(name,meta,ops);body.append(line);
+       }
+     }
+     head.append(title,toggle);block.append(head,body);mine.append(block);
+     expand(!!q||openGroups.has(group)||groups.size===1);
+   }
  }
  function count(){
    $('stageCount').textContent='待确认 · '+pending.length+' 条';
@@ -90,6 +140,12 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
      if(!await ready)throw Error('本地存储不可用，请检查浏览器权限');
      const known=[...bank.info,...pending].map(i=>i.digest);
      const batch=await prepare(files,decoder(),known,name=>say('正在识别 · '+name),measure);
+     for(const item of batch.items){
+       const original=item.name,clean=normalize(item);
+       const group=clean.group||item.folder||'';
+       item.name=clean.name;
+       item.metadata={group,explicit:clean.explicit,keys:clean.keys||[original]};
+     }
      pending.push(...batch.items);show();
      report('新增 '+batch.items.length+' 条待确认，跳过重复 '+batch.duplicates+' 条，失败 '+batch.errors.length+' 条',batch.errors);
    }finally{lock(false)}
@@ -111,23 +167,58 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
          if(!name)throw Error('请补全素材名');
          checkLength(kind,duration);
          say('正在入库 · '+name);
-         await bank.add({name,kind,duration,digest,...item.metadata},await read());totals[kind]++;
+         if(item.metadata?.explicit&&kind!=='fx')throw Error('请保留动作音分类');
+         const data={name,kind,duration,digest,...item.metadata};
+         defaults(data);await bank.add(data,await read());totals[kind]++;
        }catch(e){errors.push(name+' · '+e.message);left.push(item)}
      }
-     pending=left;show();$('filterKind').value='';$('localQuery').value='';redraw();
+     pending=left;show();$('filterKind').value='';$('localQuery').value='';change();
      report('已入库 · 纯音乐 '+totals.music+'，环境声 '+totals.ambient+'，动作音 '+totals.fx+(left.length?'，失败 '+left.length:''),errors);
    }finally{lock(false)}
  });
- async function addResource(file,source){
-   if(busy||!await ready)throw Error('请稍后再导入');
-   const batch=await prepare([file],decoder(),[...bank.info,...pending].map(i=>i.digest),()=>{},measure);
-   if(!batch.items.length)throw Error(batch.errors[0]||'重复文件');
-   const item=batch.items[0];
-   if(/^(music|ambiance|sfx)[_ -]/i.test(source.name))item.kind=source.kind;
-   item.name=source.name;item.reason='预设 · '+(source.author||'未署名');
-   item.metadata={author:source.author,volume:source.volume,vibration:source.vibration,
-     explicit:/^SFX_(?:性爱|前戏)_/i.test(source.name)};
-   pending.push(item);$('pending').append(editor(item));count();return true;
+ async function addLinks(items,signal,offline,progress){
+   if(!await ready)throw Error('本地存储不可用');
+   const errors=[];let count=0,existing=0;
+   try{
+     for(const [idx,item] of items.entries()){
+       if(signal.aborted)break;
+       progress(idx+1,items.length);
+       try{
+         defaults(item);
+         const prior=bank.info.find(i=>!i.temporary&&((item.sourceDigest&&i.digest===item.sourceDigest)||i.originUrl===item.url));
+         if(prior){
+           // Retain the user's local audio, name and edits. Add only missing source metadata.
+           if(!prior.originUrl){
+             const merged={...item,...prior,explicit:!!(prior.explicit||item.explicit),originUrl:item.url,
+               group:prior.group||item.group,keys:[...new Set([...(prior.keys||[]),...(item.keys||[])])]};
+             delete merged.url;
+             await bank.db('info','put',merged,prior.id);
+             Object.assign(prior,merged);
+           }
+           existing++;continue;
+         }
+         if(!offline){
+           if(await bank.link(item))count++;else existing++;
+           continue;
+         }
+         const bytes=await fetchAudio(item.url,signal);
+         const file=new File([bytes],item.name+'.mp3',{type:'audio/mpeg'});
+         const result=await prepare([file],decoder(),bank.info.map(i=>i.digest),()=>{},measure);
+         signal.throwIfAborted();
+         if(result.duplicates){existing++;continue}
+         if(!result.items.length)throw Error(result.errors[0]||'读取失败');
+         const {digest,duration}=result.items[0],{url,...entry}=item;
+         checkLength(entry.kind,duration);
+         const link=bank.info.find(i=>i.url===url);
+         await bank.add({...entry,...(link?.edited?{name:link.name,group:link.group,kind:link.kind,edited:true}:{}),
+           muted:link?.muted,originUrl:url,digest,duration},bytes,link?.id);
+         count++;
+       }catch(e){if(!signal.aborted)errors.push(item.name+' · '+e.message)}
+     }
+   }finally{
+     $('filterKind').value='';$('localQuery').value='';change();
+   }
+   return {count,existing,errors};
  }
- return {render,addResource,stage,get busy(){return busy}};
+ return {render,addLinks,stage,get busy(){return busy}};
 }

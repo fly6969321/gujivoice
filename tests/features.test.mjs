@@ -1,10 +1,11 @@
+import {catalogue} from './fixtures.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readPlan,normalizeCue} from '../arrange.js';
 import {extras,portable,readPrefs} from '../preferences.js';
 import {packLines,profilesFrom} from '../packs.js';
 import {maskStory,positionAt} from '../reader.js';
-import {parsePlan,story,finalBeds,catalogue} from '../score.js';
+import {parsePlan,story,finalBeds} from '../score.js';
 const b=story(['雨下起来了。','他推开门。','雷声响起。']);
 test('标签解析绑定本地素材、等待动作和指定字区间，不执行外部正则',()=>{
  const tags='<Music>[src=白茶, loop=true, regex_start=/^雨下/, regex_end=/雷声/, ir_description=教堂]</Music>'+

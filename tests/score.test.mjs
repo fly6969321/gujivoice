@@ -1,12 +1,11 @@
+import {catalogue} from './fixtures.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
-import {catalogue,story,offline,parsePlan,endpoint,clean,finalBeds,demo,auditionPlan} from '../score.js';
+import {story,offline,parsePlan,endpoint,clean,finalBeds} from '../score.js';
 import {measure} from '../library.js';
-test('内置素材完整，关书不触发关门',()=>{
- for(const i of catalogue)assert.ok(readFileSync(new URL('../audio/'+i.id+'.mp3',import.meta.url)).length>1000);
- const cues=auditionPlan(story(demo));assert.deepEqual(cues.map(c=>c.id),['letter','window','thunder','knock','doorOpen_1','doorClose_1','walk','cup','bookFlip1']);
- assert.equal(offline(story(['没有敲门。他站着。']),{music:{}}).length,0);
+test('没有素材时不生成任何假引用',()=>{
+ assert.deepEqual(offline(story(['雨夜。他敲门。'])),[]);
+ assert.deepEqual(offline(story(['他没有敲门。']),{music:{}},catalogue),[]);
 });
 test('表情按一个字符计数，原文锚点修正段号，重复项只放一次',()=>{
  const cue={line:1,word:'叩门',kind:'fx',id:'knock'};

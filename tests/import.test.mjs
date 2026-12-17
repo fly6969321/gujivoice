@@ -1,8 +1,9 @@
+import {catalogue} from './fixtures.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {deflateRawSync,crc32} from 'node:zlib';
 import {prepare,classify,checkLength} from '../importer.js';
-import {offline,demo,story,catalogue,auditionPlan,parsePlan} from '../score.js';
+import {offline,story,parsePlan} from '../score.js';
 
 function zip(entries){
  const chunks=[],index=[];
@@ -39,18 +40,18 @@ test('文件名和目录优先，未知类别提示人工核对，限制不合�
  assert.equal(classify('雨夜钢琴.mp3',80).kind,'music');
  assert.equal(classify('森林.aac',80).kind,'ambient');
  assert.match(classify('01.wav',12).reason,/核对/);
- assert.throws(()=>checkLength('fx',19));
+ assert.doesNotThrow(()=>checkLength('fx',132));assert.throws(()=>checkLength('fx',601));
 });
 test('常规正文和副模型均不使用试听曲，匹配自定义声音时保留正确字位',()=>{
- assert.equal(auditionPlan(story(demo))[0].id,'letter');
+
  assert.ok(catalogue.every(v=>v.id!=='letter'));
- assert.throws(()=>parsePlan({cues:[{kind:'music',id:'letter',line:1}]},story(demo),catalogue,false));
- const assets=catalogue.concat([{id:'u1',kind:'music',name:'温柔钢琴'},{id:'u2',kind:'fx',name:'敲门声'},
-   {id:'u3',kind:'fx',name:'玻璃碎裂'},{id:'u4',kind:'ambient',name:'雨声'}]);
+ assert.throws(()=>parsePlan({cues:[{kind:'music',id:'letter',line:1}]},story(['敲门']),catalogue,false));
+ const assets=[{id:'u1',kind:'music',name:'温柔钢琴'},{id:'u2',kind:'fx',name:'敲门声'},
+   {id:'u3',kind:'fx',name:'玻璃碎裂'},{id:'u4',kind:'ambient',name:'雨声'}];
  const list=offline(story(['他温柔地看着她。','雨声不停。她没有敲门。','突然有人敲门。玻璃碎裂。']),{},assets);
  assert.deepEqual(list.map(v=>v.id),['u1','u4','u2','u3']);
  assert.equal(list[2].at,Array.from('他温柔地看着她。雨声不停。她没有敲门。突然有人').length);
  for(const [text,id] of [['夜深了。','still'],['他有点紧张。','mist'],['阳光洒满了走廊。','sunday'],['她的眼泪掉下来。','dusk'],['她有点心动。','lilac']]){
-   assert.equal(offline(story([text]))[0].id,id);
+   assert.equal(offline(story([text]),{},catalogue)[0].id,id);
  }
 });

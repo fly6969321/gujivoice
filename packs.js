@@ -1,3 +1,4 @@
+import {publicLink,privateName,labelOf,cleanName} from './assets.js';
 import {classify,audioExtension} from './importer.js';
 
 // Read resource lists only. In particular, never merge imported connection settings.
@@ -22,13 +23,6 @@ export function profilesFrom(value){
  });
  if(!result.length)throw Error('没找到带 HTTPS 链接的音频资源，请选择声临其境的音频资源预设');
  return result;
-}
-function publicLink(text){
- let u;
- try{u=new URL(text)}catch{throw Error('音频链接无效')}
- if(u.protocol!=='https:'||u.username||u.password||u.port||u.hostname.includes(':')||
-   /(^|\.)(localhost|local|internal)$|^(127|0|10|192\.168|169\.254|172\.(1[6-9]|2\d|3[01]))\./i.test(u.hostname))throw Error('仅支持公网 HTTPS 音频');
- return u.href;
 }
 function linkName(url,line){
  let name=new URL(url).pathname.split('/').at(-1);
@@ -87,22 +81,80 @@ async function listContents(file){
  catch{return new TextDecoder('gb18030').decode(data)}
 }
 
-async function download(item,signal){
- const res=await fetch(publicLink(item.url),{signal:AbortSignal.any([signal,AbortSignal.timeout(30000)]),redirect:'error',credentials:'omit',referrerPolicy:'no-referrer'});
- if(!res.ok)throw Error('HTTP '+res.status);
- const max=24*1024*1024;
- if(Number(res.headers.get('Content-Length'))>max)throw Error('文件超过 24 MB');
- const chunks=[],reader=res.body.getReader();
- let size=0;
- for(;;){
-   const {done,value}=await reader.read();
-   if(done)break;
-   size+=value.byteLength;
-   if(size>max){await reader.cancel();throw Error('文件超过 24 MB')}
-   chunks.push(value);
+// A resource list supplies URLs. A settings file only groups names and sets defaults.
+const keyOf=s=>String(s).trim().replace(/\s*[(（].*?[)）]\s*$/,'').trim();
+const field=(s,n=90)=>typeof s==='string'?s.trim().slice(0,n):'';
+function groupsOf(data){
+ const active=data?.audio_resources_profiles?.[data.current_audio_resources_profile];
+ const entries=active?.entries??data?.entries;
+ const labels=new Map();
+ if(Array.isArray(entries))for(const e of entries){
+   if(typeof e?.content!=='string')continue;
+   const group=cleanName(field(e.name,48)).replace(/_+/g,' · ');
+   if(!group)continue;
+   for(const line of e.content.split(/\r?\n/)){
+     const key=keyOf(line);
+     if(key&&!key.startsWith('#'))labels.set(key,{group,enabled:e.enabled!==false,loop:e.loop===true});
+   }
  }
- return new File(chunks,item.name+'.mp3',{type:'audio/mpeg'});
+ return labels;
 }
+function entry(raw,groupMap){
+ const url=publicLink(raw.url);
+ const origin=field(raw.name);
+ if(!origin)throw Error('缺少素材名');
+ const keys=[...new Set([...(Array.isArray(raw.keys)?raw.keys:[]).slice(0,32).map(k=>field(k,150)),origin].filter(Boolean))];
+ const meta=keys.map(k=>groupMap.get(keyOf(k))).find(Boolean);
+ const kind=['fx','music','ambient'].includes(raw.kind)?raw.kind:classify(origin+'.mp3',4).kind;
+ const explicit=raw.explicit===true||keys.some(privateName);
+ const name=labelOf(origin)||origin;
+ const group=cleanName(meta?.group||field(raw.group,48));
+ return {name,keys,url,kind,group,explicit,preset:true,manual:raw.manual===true,
+   enabled:meta?meta.enabled:raw.enabled!==false,
+   loop:raw.loop===true||/_L$/i.test(origin)||(!/_O$/i.test(origin)&&!!meta?.loop),
+   author:field(raw.author),volume:Number.isFinite(raw.volume)?Math.max(0,Math.min(raw.volume,150)):100,
+   ...(Number.isFinite(raw.vibration)?{vibration:Math.max(0,Math.min(350,raw.vibration))}:{}),
+   ...(Number.isFinite(raw.duration)&&raw.duration>0?{duration:raw.duration}:{}),
+   ...(/^[0-9a-f]{64}$/.test(raw.digest)?{sourceDigest:raw.digest}:{})};
+}
+export function readPresets(files){
+ const list=[],errors=[],labels=new Map();
+ for(const [filename,value] of files){
+   try{
+     let data=value;
+     if(typeof value==='string'&&/^[{[]/.test(value.trim())){
+       try{data=JSON.parse(value.trim())}catch{throw Error('JSON 格式不完整，请重新导出或粘贴完整内容')}
+     }
+     const groups=groupsOf(data);
+     for(const [key,g] of groups)labels.set(key,g);
+     if(data?.format==='guji-library-1'&&Array.isArray(data.items)){
+       list.push([field(data.name)||filename,data.items]);continue;
+     }
+     if(groups.size&&!data?.audio_asset_profiles&&!hasLinks(data.content))continue;
+     for(const [title,content] of profilesFrom(data)){
+       const batch=packLines(content);
+       errors.push(...batch.errors.map(e=>filename+' · '+e));
+       if(batch.items.length)list.push([['粘贴列表','链接列表','资源列表'].includes(title)?filename:title,batch.items]);
+     }
+   }catch(e){errors.push(filename+' · '+e.message)}
+ }
+ const profiles=[];
+ for(const [title,raws] of list){
+   const unique=new Map();
+   for(const raw of raws)try{
+     const item=entry(raw,labels),seen=unique.get(item.url);
+     if(!seen)unique.set(item.url,item);
+     else{
+       seen.keys=[...new Set([...seen.keys,...item.keys])];seen.explicit||=item.explicit;seen.manual||=item.manual;
+       if(!seen.group)seen.group=item.group;
+     }
+   }catch(e){errors.push(title+' · '+e.message)}
+   if(unique.size)profiles.push([title,[...unique.values()]]);
+ }
+ if(!profiles.length&&labels.size)errors.unshift('这是分组设定。请同时选择对应的资源列表 JSON。');
+ return {profiles,errors};
+}
+
 export function bindPacks({$,ctx,guard,say,materials}){
  let profiles=[],source=[],controller,reading=false,skipped=[];
  function note(message){
@@ -112,11 +164,10 @@ export function bindPacks({$,ctx,guard,say,materials}){
  function reset(){
    profiles=[];source=[];skipped=[];
    $('packItems').replaceChildren();$('packSelect').replaceChildren();
-   $('packReview').hidden=$('packFetch').disabled=true;
+   $('packReview').hidden=$('packLink').disabled=$('packFetch').disabled=true;
  }
  function inspect(){
-   const [name,content]=profiles[Number($('packSelect').value)]||['',''];
-   const {items,errors}=packLines(content);
+   const [name,items]=profiles[Number($('packSelect').value)]||['',[]];
    source=items;
    const rows=source.map(item=>{
      const label=document.createElement('label'),check=document.createElement('input');
@@ -126,14 +177,14 @@ export function bindPacks({$,ctx,guard,say,materials}){
    });
    $('packItems').replaceChildren(...rows);$('packItems').scrollTop=0;
    $('packReview').hidden=!profiles.length;
-   $('packFetch').disabled=!source.length;
-   const status=name+' · 可下载 '+source.length+' 条'+(errors.length?'，跳过 '+errors.length+' 条':'');
-   note([status,...skipped.slice(0,3),errors[0]||(!source.length?'预设中没有可下载的音频':'')].filter(Boolean).join('\n'));
-   say(source.length?'已识别 '+source.length+' 条音频，请点「下载所选」':errors[0]||'当前预设没有可下载的音频');
+   $('packLink').disabled=$('packFetch').disabled=!source.length;
+   const status=name+' · 可导入 '+source.length+' 条'+(skipped.length?'，跳过 '+skipped.length+' 条':'');
+   note([status,...skipped.slice(0,3)].join('\n'));
+   say('已识别 '+source.length+' 条，点「按需入库」即可保存');
  }
  function show(list,errors=[]){
    reset();
-   if(!list.length){note(errors.join('\n'));say(errors[0]);return}
+   if(!list.length){const msg=errors[0]||'请导入带音频链接的资源列表';note(msg);say(msg);return}
    profiles=list;skipped=errors;
    for(const [i,[title]] of profiles.entries()){
      const option=document.createElement('option');option.value=i;option.textContent=title;$('packSelect').append(option);
@@ -142,12 +193,12 @@ export function bindPacks({$,ctx,guard,say,materials}){
  }
  function load(value){
    if(controller||reading)return;
-   try{show(profilesFrom(value))}catch(e){show([],[e.message])}
+   const {profiles,errors}=readPresets([['资源列表',value]]);show(profiles,errors);
  }
  function lock(on){
    for(const id of ['packInput','files','folderFiles','fromST','packLoad','packSelect','packText','commitImport','cancelImport'])
      $(id).disabled=on;
-   $('packItems').inert=on;
+   $('packItems').inert=on;$('packLink').disabled=$('packFetch').disabled=on||!source.length;
  }
  async function readFiles(files){
    reading=true;lock(true);reset();
@@ -156,14 +207,10 @@ export function bindPacks({$,ctx,guard,say,materials}){
      for(const file of files){
        note('正在读取 · '+file.name);
        try{
-         const data=profilesFrom(await listContents(file));
-         for(const [title,content] of data){
-           const generic=['粘贴列表','链接列表','资源列表'].includes(title);
-           list.push([generic?file.name:files.length>1?file.name+' · '+title:title,content]);
-         }
+         list.push([file.name,await listContents(file)]);
        }catch(e){errors.push(file.name+' · '+e.message)}
      }
-     show(list,errors);
+     const parsed=readPresets(list);show(parsed.profiles,errors.concat(parsed.errors));
    }finally{reading=false;lock(false)}
  }
  // Direct user taps on these native inputs work even when scripted .click()
@@ -197,33 +244,28 @@ export function bindPacks({$,ctx,guard,say,materials}){
  $('fromST').onclick=()=>{
    const data=ctx().extensionSettings?.['st-immersive-sound']?.audio_asset_profiles;
    if(!data){show([],['未找到声临其境的音频资源，请点「导入预设」选择 JSON 或 TXT。']);return}
-   load({audio_asset_profiles:data});
+   const st=ctx().extensionSettings['st-immersive-sound'];
+   load({audio_asset_profiles:data,audio_resources_profiles:st.audio_resources_profiles,current_audio_resources_profile:st.current_audio_resources_profile});
  };
  $('packAbort').onclick=()=>controller?.abort();
- $('packFetch').onclick=guard(async()=>{
+ async function save(offline){
    if(controller||reading||materials.busy)return;
-   const selected=source.filter(item=>item.check.checked);
-   if(!selected.length){note('请先勾选要下载的音频');return}
-   controller=new AbortController();
-   const {signal}=controller,errors=[];
-   let count=0,total=0;
-   lock(true);$('packFetch').disabled=true;$('packAbort').hidden=false;
+   const selected=source.filter(item=>item.check.checked).map(({check,...item})=>item);
+   if(!selected.length){note('请先勾选要导入的音频');return}
+   controller=new AbortController();lock(true);$('packAbort').hidden=false;
    try{
-     for(const [i,item] of selected.entries()){
-       if(signal.aborted)break;
-       note((i+1)+' / '+selected.length+' · '+item.name);
-       try{
-         const file=await download(item,signal);
-         total+=file.size;if(total>256*1024*1024){errors.push('本批超过 256 MB，请分批导入');break}
-         if(signal.aborted)break;
-         const result=await materials.addResource(file,item);
-         if(result){count++;item.check.checked=false}
-       }catch(e){if(!signal.aborted)errors.push(item.name+' · '+(e.name==='TypeError'?'下载或跨域失败':e.message))}
+     const progress=(i,n)=>note((offline?'正在下载':'正在入库')+' · '+i+' / '+n);
+     const {count,existing,errors}=await materials.addLinks(selected,controller.signal,offline,progress);
+     const message=(controller.signal.aborted?'已停止 · ':'')+'新增 '+count+' 条，已有 '+existing+' 条，失败 '+errors.length+' 条';
+     if(!errors.length&&!controller.signal.aborted){
+       if(profiles.length>1&&selected.length===source.length){
+         profiles.splice(Number($('packSelect').value),1);show(profiles,skipped);
+       }else if(selected.length===source.length)reset();
+       else for(const item of source)item.check.checked=false;
      }
-   }finally{
-     controller=null;lock(false);$('packAbort').hidden=true;$('packFetch').disabled=false;
-     const info=(signal.aborted?'已取消 · ':'')+count+' 条待确认，跳过 '+errors.length+' 条'+(count?'。请点下方「确认入库」':'');
-     note([info,...errors.slice(0,3)].join('\n'));say(info);
-   }
- });
+     note([message,...errors.slice(0,4)].join('\n'));say(message);
+   }finally{controller=null;lock(false);$('packAbort').hidden=true}
+ }
+ $('packFetch').onclick=guard(()=>save(true));
+ $('packLink').onclick=guard(()=>save(false));
 }

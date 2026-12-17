@@ -1,8 +1,9 @@
+import {catalogue} from './fixtures.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {story,parsePlan,offline,catalogue,finalBeds,lengthOf} from '../score.js';
+import {story,parsePlan,offline,finalBeds,lengthOf} from '../score.js';
 const book=str=>story(str.split('\n'));
-const list=str=>offline(book(str)).filter(c=>c.kind!=='music');
+const list=str=>offline(book(str),{},catalogue).filter(c=>c.kind!=='music');
 const cases=[
  ['窗外的雨声渐渐密了。有人敲门，她抬起头。\n他推开门，随手把门带上了。',['window','knock','doorOpen_1','doorClose_1']],
  ['他没有敲门，只在门外站了一会儿。',[]],
@@ -30,13 +31,13 @@ test('同楼先台词再动作，副 API 短锚点不得落在台词上',()=>{
 });
 test('换楼不重启雨声，进车再切换，雨歇停止',()=>{
  const prev={ambient:{kind:'ambient',id:'rain'},music:{kind:'music',id:'letter'}};
- const cues=offline(book('雨声渐大。她坐进车里。\n雨停了。'),prev);
+ const cues=offline(book('雨声渐大。她坐进车里。\n雨停了。'),prev,catalogue);
  assert.deepEqual(cues.map(c=>c.id),['window','stop']);
  assert.equal(cues[0].at,lengthOf('雨声渐大。'));
  assert.equal(finalBeds(cues,prev).ambient,undefined);
 });
 test('开头配乐不因最后一句突然伤心而提前切换',()=>{
- assert.equal(offline(book('阳光正好。\n她突然哽咽了。'))[0].id,'sunday');
+ assert.equal(offline(book('阳光正好。\n她突然哽咽了。'),{},catalogue)[0].id,'sunday');
 });
 
 test('没等她敲门，门就开了',()=>{

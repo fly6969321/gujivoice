@@ -1,6 +1,6 @@
-import {storyPack,packItem} from './story-pack.js';
+import {normalize,groupOf,fetchAudio,publicLink} from './assets.js';
 import {checkLength} from './importer.js';
-import {catalogue,auditionTrack,hash,queryText} from './score.js';
+import {hash,queryText} from './score.js';
 function database(name){
  const ready=new Promise((resolve,reject)=>{
    const db=indexedDB.open(name,1);
@@ -80,32 +80,13 @@ const replacements={
 export function matchingClip(c,assets){
  const q=searchTerms(c.q)[0];
  if(!q||!replacements[c.kind])return null;
- const user=assets.filter(a=>a.kind===c.kind&&!a.builtin);
+ const user=assets.filter(a=>a.kind===c.kind&&!a.manual&&!a.explicit);
  const exact=user.find(a=>a.name.toLowerCase().replace(/^(sfx|fx|ambiance|ambient)[ _-]+/,'').replace(/[_-]+/g,' ')===q);
  if(exact)return exact;
  const match=replacements[c.kind].find(([,pattern])=>pattern.test(q));
  if(!match)return null;
- const [id,pattern,cn]=match;
- return user.find(a=>cn.test(a.name)||pattern.test(a.name.toLowerCase().replace(/[_-]+/g,' ')))||
-   assets.find(a=>a.builtin&&a.kind===c.kind&&a.id===id)||
-   // A generic search must not choose a gendered breath, a scream, or an intimate recording.
-   assets.find(a=>a.pack&&!a.manual&&!a.explicit&&a.kind===c.kind&&cn.test(a.name)&&
-     /^(键盘打字|平稳的心跳声|接吻声)$/.test(a.name))||null;
-}
-// Strictly equivalent offline backups for unreachable pack URLs. Direct auditions still report the error.
-function packBackup(item){
- if(!item.pack||item.manual||item.explicit)return;
- const {kind,name}=item;
- const alternatives=kind==='music'?[
-    [/悲伤|忧伤|伤感/,'dusk'],[/浪漫|温柔|爱恋|恋爱/,'lilac'],[/轻快|欢快|愉悦|阳光|活泼/,'sunday'],[/轻音乐|宁静|放松|舒缓/,'still']
- ]:kind==='ambient'?[
-    [/雨声 · (窗户|室内)/,'window'],[/^雨声 · (大雨|小雨)$/,'rain'],[/海浪/,'waves'],[/咖啡馆/,'town'],
-    [/森林/,'forest'],[/鸟鸣/,'birds'],[/蟋蟀/,'crickets']
- ]:[
-    [/敲门声/,'knock'],[/纯雷声|惊雷/,'thunder'],[/^脚步/,'walk'],[/^翻书$/,'bookFlip1']
- ];
- const id=alternatives.find(([re])=>re.test(name))?.[1];
- return catalogue.find(v=>v.id===id&&v.kind===kind);
+ const [,pattern,cn]=match;
+ return user.find(a=>cn.test(a.name)||pattern.test(a.name.toLowerCase().replace(/[_-]+/g,' ')))||null;
 }
 const badTag=/\b(speech|talking|narration|voiceover|voice-over|dialogue|spoken|lyrics|vocal|choir|singing|humming|rapper)\b/;
 export async function search(kind,query,cfg,signal,manual=false){
@@ -169,14 +150,31 @@ export class Bank{
    this.cfg=cfg;this.db=database('gujiAudio-'+cfg.scope);this.info=[];
    this.queue=Promise.resolve();
  }
- async init(){this.info=await this.db('info','getAll');await this.prune();return this}
- get assets(){
-   const allowed=i=>this.cfg.intimate||!(i.explicit||/^SFX_(?:性爱|前戏)_/i.test(i.name));
-   const pack=this.cfg.packEnabled===false?[]:storyPack.filter(allowed);
-   return catalogue.concat(pack,this.info.filter(i=>!i.temporary&&allowed(i)));
+ async init(){
+   this.info=(await this.db('info','getAll')).map(i=>i.temporary?i:normalize(i));
+   for(const row of this.info.filter(i=>i.temporary&&i.pack))await this.remove(row.id);
+   await this.prune();return this;
+ }
+ get visible(){return this.info.filter(i=>!i.temporary&&(!i.explicit||this.cfg.intimate))}
+ get assets(){return this.visible.filter(i=>!i.muted&&!this.cfg.disabledGroups?.includes(groupOf(i)))}
+ async link(item){
+   const url=publicLink(item.url),id='ref-'+hash(url);
+   const old=this.info.find(i=>i.url===url)||this.info.find(i=>i.url&&item.sourceDigest&&i.sourceDigest===item.sourceDigest);
+   if(!old&&this.info.some(i=>i.id===id))throw Error('链接已编辑，请检查原条目');
+   const entry=normalize({...item,id:old?.id||id,url,temporary:false,used:Date.now(),bytes:0});
+   if(old){
+     entry.keys=[...new Set([...(old.keys||[]),...(entry.keys||[])])];
+     if(old.edited)Object.assign(entry,{name:old.name,kind:old.kind,group:old.group,url:old.url,edited:true});
+     entry.muted=!!old.muted;entry.explicit=old.explicit||entry.explicit;
+   }
+   await this.db('info','put',entry,entry.id);
+   this.info=this.info.filter(i=>i.id!==entry.id).concat(entry);
+   return !old;
  }
  get size(){return this.info.reduce((s,i)=>s+(i.temporary?i.bytes:0),0)}
  async remove(id){
+   const item=this.info.find(i=>i.id===id);
+   if(item?.url)for(const cache of this.info.filter(i=>i.temporary&&i.forUrl===item.url))await this.remove(cache.id);
    await Promise.all(['clips','info'].map(k=>this.db(k,'delete',id)));
    this.info=this.info.filter(i=>i.id!==id);
  }
@@ -189,19 +187,31 @@ export class Bank{
    }
  }
  async add(item,bytes,id='u'+hash(item.name+Date.now()+Math.random()),temporary=false){
-   const meta={...item,id,temporary,bytes:bytes.byteLength,used:Date.now()};
+   const meta={...(temporary?item:normalize(item)),id,temporary,bytes:bytes.byteLength,used:Date.now()};
    await this.db('clips','put',bytes,id);
    try{await this.db('info','put',meta,id)}catch(e){await this.db('clips','delete',id);throw e}
    this.info=this.info.filter(i=>i.id!==id).concat(meta);
    if(temporary)await this.prune();
    return meta;
  }
- async edit(id,name,kind){
+ async mute(id,muted){
+   const old=this.info.find(i=>i.id===id&&!i.temporary);
+   if(!old)throw Error('素材已移除');
+   const next={...old,muted};
+   await this.db('info','put',next,id);
+   this.info=this.info.map(i=>i.id===id?next:i);
+ }
+ async edit(id,name,kind,group,url){
    const old=this.info.find(v=>v.id===id&&!v.temporary);
    if(!old||!name.trim())throw Error('请填写素材名称');
    if(!['music','ambient','fx'].includes(kind))throw Error('请选择素材分类');
    if(old.explicit&&kind!=='fx')throw Error('带成人标记的动作音不能改为配乐或环境声');
-   const item={...old,name:name.trim().slice(0,90),kind};
+   const item=normalize({...old,name:name.trim().slice(0,90),kind,group:group?.trim().slice(0,48)??old.group,edited:true});
+   if(old.url&&url!==undefined&&publicLink(url)!==old.url){
+     const link=publicLink(url);
+     if(this.info.some(i=>i.url===link))throw Error('该链接已在声音库里');
+     item.url=link;delete item.duration;delete item.sourceDigest;
+   }
    await this.db('info','put',item,id);
    this.info=this.info.map(v=>v.id===id?item:v);
    return item;
@@ -220,64 +230,51 @@ export class Bank{
    const keys=await this.planKeys();
    for(const key of keys)if(prefix?key.startsWith(prefix):!key.startsWith('edit:'))await this.removePlan(key);
  }
- // Only the fixed catalogue supplies URLs. A saved plan can only refer to a known ID.
- async readPack(id,ac,signal){
-   const item=packItem(id);
-   if(!item||this.cfg.packEnabled===false||item.explicit&&!this.cfg.intimate)throw Error('未启用这组剧情素材');
-   signal.throwIfAborted();
-   const key='pack-'+hash(item.url),cached=this.info.find(v=>v.id===key);
+ async readLink(ref,ac,signal){
+   const item=this.visible.find(i=>i.id===ref.id&&i.url===ref.url);
+   if(!item)throw Error('链接已移除或停用');
+   const key='cache-'+hash(item.url),cached=this.info.find(i=>i.id===key&&i.forUrl===item.url);
    let bytes=cached&&await this.db('clips','get',key).catch(()=>null);
    const decode=async data=>{
-     // Decode long recordings at a bounded rate on mobile. Keep a single compressed copy in the cache.
      const decoder=typeof OfflineAudioContext==='function'?new OfflineAudioContext(2,1,24000):ac;
      const buffer=await decoder.decodeAudioData(data);
-     signal.throwIfAborted();
-     if(!(buffer.duration>0&&buffer.duration<=600))throw Error('剧情音频时长异常');
-     return {...measure(buffer,item.kind),item,source:'内置剧情库'};
+     signal.throwIfAborted();checkLength(item.kind,buffer.duration);
+     return {...measure(buffer,item.kind),item,source:'导入链接'};
    };
    if(bytes){
-     try{
-       const clip=await decode(bytes);
-       cached.used=Date.now();this.db('info','put',cached,key).catch(()=>{});
-       return clip;
-     }catch{signal.throwIfAborted();await this.remove(key).catch(()=>{})}
+     try{return await decode(bytes)}catch{signal.throwIfAborted();await this.remove(key).catch(()=>{})}
    }
    signal.throwIfAborted();
-   try{
-     const res=await fetch(item.url,{...opt,signal:AbortSignal.any([signal,AbortSignal.timeout(24000)])});
-     if(!res.ok)throw Error('剧情音源 HTTP '+res.status);
-     if(Number(res.headers.get('Content-Length'))>24*mb)throw Error('音频过大');
-     bytes=await res.arrayBuffer();
-   }catch(e){
+   try{bytes=await fetchAudio(item.url,signal)}
+   catch(e){
      signal.throwIfAborted();
-     if(e.name==='TypeError')throw Error('无法访问 GitHub 剧情音源，请检查网络');
-     if(e.name==='TimeoutError')throw Error('剧情音频加载超时，请重试');
+     if(e.name==='TypeError')throw Error('音源无法访问或跨域受限，可在编辑里换链接');
+     if(e.name==='TimeoutError')throw Error('音频加载超时，请重试');
      throw e;
    }
-   signal.throwIfAborted();
-   if(!bytes.byteLength||bytes.byteLength>24*mb)throw Error('剧情音频大小异常');
    const keep=bytes.byteLength<=this.cfg.mb*mb;
    const clip=await decode(keep?bytes.slice(0):bytes);
-   if(keep)await this.add({pack:true,explicit:item.explicit},bytes,key,true).catch(()=>{});
+   if(keep)await this.add({forUrl:item.url,explicit:item.explicit},bytes,key,true).catch(()=>{});
    signal.throwIfAborted();
    return clip;
  }
  async read(item,ac,signal,keep=false){
-   if(item.pack)return this.readPack(item.id,ac,signal);
+   if(item.explicit&&!this.cfg.intimate&&item.id)throw Error('这组声音已关闭');
+   if(item.url)return this.readLink(item,ac,signal);
    let bytes;
    if(typeof item.read==='function')bytes=await item.read();
-   else if(item.builtin||(!item.id&&item.link)){
-    const builtin=new URL('./audio/'+item.id+'.mp3',import.meta.url);
-    const url=item.builtin?builtin:safeClip(item.link);
+   else if(!item.id&&item.link){
+    const url=safeClip(item.link);
     if(!url)throw Error('音源不可用');
-    const r=await fetch(url,{...opt,credentials:item.builtin?'same-origin':'omit',signal:AbortSignal.any([signal,AbortSignal.timeout(16500)])});
+    const r=await fetch(url,{...opt,signal:AbortSignal.any([signal,AbortSignal.timeout(16500)])});
     if(!r.ok)throw Error('音频请求失败 '+r.status);
     if(Number(r.headers.get('Content-Length'))>24*mb)throw Error('音频过大');
     bytes=await r.arrayBuffer();
    }else bytes=await this.db('clips','get',item.id);
    if(!bytes||bytes.byteLength>24*mb)throw Error('请选择 24 MB 以内的音频');
    signal.throwIfAborted();
-   const buffer=await ac.decodeAudioData(keep?bytes.slice(0):bytes);
+   const decoder=item.duration>30&&typeof OfflineAudioContext==='function'?new OfflineAudioContext(2,1,24000):ac;
+   const buffer=await decoder.decodeAudioData(keep?bytes.slice(0):bytes);
    signal.throwIfAborted();
    checkLength(item.kind,buffer.duration);
    return {...measure(buffer,item.kind),item,...(keep?{bytes}:{})};
@@ -300,31 +297,16 @@ export class Bank{
  }
  async resolve(c,ac,signal,urgent=false){
    if(c.id!=='net'){
-    const item=c.id===auditionTrack.id&&c.kind==='music'?auditionTrack:this.assets.find(v=>v.id===c.id&&v.kind===c.kind);
+    const item=this.assets.find(v=>v.id===c.id&&v.kind===c.kind);
     if(!item)throw Error('素材已移除');
-    const backup=packBackup(item);
-    if(!backup)return this.read(item,ac,signal);
-    try{return await this.read(item,ac,signal)}
-    catch(e){
-      signal.throwIfAborted();
-      const clip=await this.read(backup,ac,signal);
-      return {...clip,fallback:e.message};
-    }
+    return this.read(item,ac,signal);
    }
    if(!this.cfg.net||!c.q||c.kind==='music')throw Error('在线选音已关闭');
    const local=matchingClip(c,this.assets);
-   if(local&&(!local.builtin||local.pack)){
+   if(local){
      try{return await this.read(local,ac,signal)}catch{signal.throwIfAborted()}
    }
-   // Leave time to decode a matching built-in before the opening cue.
-   const budget=urgent&&local?.builtin&&!local.pack?AbortSignal.timeout(3800):null;
-   try{return await this.remote(c,ac,budget?AbortSignal.any([signal,budget]):signal)}
-   catch(e){
-     signal.throwIfAborted();
-     if(!local?.builtin||local.pack)throw e;
-     const clip=await this.read(local,ac,signal);
-     return {...clip,fallback:budget?.aborted?'在线加载较慢':e.message};
-   }
+   return this.remote(c,ac,signal);
  }
  async remote(c,ac,signal){
    const id='temp-'+hash(c.kind+'|'+c.q+'|'+!!this.cfg.fs+'|'+!!this.cfg.intimate);

@@ -1,7 +1,8 @@
+import {catalogue} from './fixtures.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Bank,searchTerms,matchingClip} from '../library.js';
-import {catalogue} from '../score.js';
+
 const signal=new AbortController().signal;
 const cue=(q,kind='fx')=>({id:'net',kind,q,at:0});
 const src='https://cdn.freesound.org/previews/1/door-hq.mp3';
@@ -48,15 +49,14 @@ test('第一次未命中后重搜，首选预览损坏再换格式，始终仅�
  assert.deepEqual(urls,[src,other]);assert.equal(clip.item.link,other);
  assert.equal(clip.item.source,'Freesound');
 });
-test('失败时优先同类自定义音效，然后可用同类内置，密钥错误不重试或改投别的站',async t=>{
+test('失败时优先同类自定义音效，缺少时报告失败，密钥错误不重试或改投别的站',async t=>{
  const b=harness();let sent=0;
  t.mock.method(globalThis,'fetch',async url=>{
    assert.equal(new URL(url).hostname,'freesound.org');sent++;return new Response(null,{status:401});
  });
  b.info.push({id:'u1',name:'SFX_敲门_1',kind:'fx'});
  assert.equal((await b.resolve(cue('door knock'),{},signal)).item.id,'u1');assert.equal(sent,0);
- const clip=await b.resolve(cue('soft footsteps'),{},signal);
- assert.equal(clip.item.id,'walk');assert.match(clip.fallback,/密钥/);assert.equal(sent,1);
+ await assert.rejects(b.resolve(cue('soft footsteps'),{},signal),/密钥/);assert.equal(sent,1);
  await assert.rejects(b.resolve(cue('zipper'),{},signal),/密钥/);assert.equal(sent,2);
 });
 test('不合适的音源无法通过重试绕开限制，跳楼后不再搜',async t=>{

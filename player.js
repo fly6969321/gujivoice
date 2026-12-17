@@ -1,4 +1,3 @@
-import {packItem} from './story-pack.js';
 import {route,timing,buzz} from './acoustics.js';
 import {finalBeds,clamp} from './score.js';
 const cueBus=c=>c.kind==='fx'&&c.wait?'wait':c.kind;
@@ -35,11 +34,11 @@ export class Player{
  }
  source(c,clip,loop){
    const a=this.ac,src=a.createBufferSource(),bus=cueBus(c);
-   const packFx=!loop&&clip.item?.pack;
+   const packFx=!loop&&clip.item?.preset;
    // Loopable actions are short, bounded cues. A one-shot never repeats.
    const repeat=packFx&&clip.item.loop;
    const duration=clip.buffer.duration-clip.offset||3;
-   const cap=packFx?Math.min(c.seconds||Infinity,c.wait?18:6):c.seconds||Infinity;
+   const cap=packFx?Math.min(c.seconds||(c.wait?18:12),18):c.seconds||Infinity;
    const len=Math.max(.01,repeat&&c.seconds?cap:Math.min(duration,cap));
    src.buffer=clip.buffer;src.loop=loop||!!(repeat&&len>duration);
    if(src.loop&&!loop)src.loopStart=clip.offset;
@@ -93,7 +92,7 @@ export class Player{
    // Keep distant network lookups out of the way of early retries.
    const horizon=Math.max(this.cfg.speed*.55,30);
    const list=wanted.concat(this.cues.filter(c=>{
-     const ahead=packItem(c.id)?Math.max(18,this.cfg.speed*.32):c.id==='net'?horizon:Math.max(horizon,160);
+     const ahead=c.id.startsWith('ref-')?Math.max(18,this.cfg.speed*.32):c.id==='net'?horizon:Math.max(horizon,160);
      return c.id!=='stop'&&c.at>=pos&&c.at<=pos+ahead;
    }));
    const needed=new Set(list.map(keyOf));
@@ -132,7 +131,7 @@ export class Player{
    this.preload(this.position,current);
    this.paint('load');
    const early=[...Object.values(finalBeds(cues,previous,this.position)),...cues.filter(c=>c.at>=this.position&&c.at<this.position+Math.max(1,this.cfg.speed/30))];
-   const timeoutMs=early.some(c=>c.id==='net'||packItem(c.id))?5200:2400;
+   const timeoutMs=early.some(c=>c.id==='net'||c.id.startsWith('ref-'))?5200:2400;
    let timeout;
    try{
      await Promise.race([Promise.all(early.map(c=>this.clips.get(keyOf(c))?.ready)),new Promise(f=>timeout=setTimeout(f,timeoutMs))]);

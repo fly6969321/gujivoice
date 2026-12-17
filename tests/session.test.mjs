@@ -1,3 +1,4 @@
+import {catalogue} from './fixtures.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {setTimeout as wait} from 'node:timers/promises';
@@ -25,7 +26,7 @@ test('只提取一次完整正文，编辑、重摇、切卡时清理旧分支',
  globalThis.getComputedStyle=()=>({});
  globalThis.sessionStorage={getItem(){return null},setItem(){}};
  globalThis.indexedDB={open(){const request={};queueMicrotask(()=>request.onsuccess());return request}};
- Bank.prototype.init=async function(){return this};
+ Bank.prototype.init=async function(){this.info=[...catalogue];return this};
  Bank.prototype.getScore=async key=>records.get(key);
  Bank.prototype.saveScore=async(key,cues)=>records.set(key,cues);
  Player.prototype.unlock=async()=>{};

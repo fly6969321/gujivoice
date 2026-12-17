@@ -27,6 +27,14 @@ const orig=AudioBufferSourceNode.prototype.start;
 AudioBufferSourceNode.prototype.start=function(...args){played.push(this.buffer.duration);return orig.apply(this,args)};
 </script>
 <script type="module" src="/index.js"></script>`;
+function wav(){
+ const size=16000,buf=Buffer.alloc(44+size);
+ buf.write('RIFF');buf.writeUInt32LE(size+36,4);buf.write('WAVEfmt ',8);buf.writeUInt32LE(16,16);
+ buf.writeUInt16LE(1,20);buf.writeUInt16LE(1,22);buf.writeUInt32LE(8000,24);buf.writeUInt32LE(16000,28);
+ buf.writeUInt16LE(2,32);buf.writeUInt16LE(16,34);buf.write('data',36);buf.writeUInt32LE(size,40);
+ for(let k=0;k<size/2;k++)buf.writeInt16LE(Math.round(4000*Math.sin(k*.16)),44+2*k);
+ return buf;
+}
 async function withPanel(run){
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM||undefined});
  try{
@@ -37,6 +45,7 @@ async function withPanel(run){
    await page.route('**/*',route=>{
      const url=new URL(route.request().url());
      if(url.origin!=='https://guji.test')return route.abort();
+     if(url.pathname.startsWith('/audio/'))return route.fulfill({contentType:'audio/wav',body:wav()});
      if(url.pathname==='/')return route.fulfill({contentType:'text/html;charset=utf-8',body:html});
      if(!/^\/(?:[\w.-]+\.(?:js|css)|audio\/[\w.-]+\.mp3)$/.test(url.pathname))return route.abort();
      return route.fulfill({path:fileURLToPath(new URL('..'+url.pathname,import.meta.url))});
@@ -75,7 +84,7 @@ test('手机触摸开启小鸡，正文连点从指定字开始，同一次手�
    await page.waitForTimeout(520);
    assert.equal(await current(),'敲');
    assert.equal(Math.floor((await status()).position),7);
-   assert.equal(await page.evaluate(()=>played.filter(duration=>duration<4).length),1);
+   assert.equal(await page.evaluate(()=>played.length),0);
    await page.locator('.guji-floor button').first().tap();
    assert.equal((await status()).state,'paused');
    await pair(await point('.mes_text p:nth-child(2)',2));
@@ -111,15 +120,15 @@ test('手机原生选文件支持声临其境预设、列表和重新选同一�
    const src='SFX_敲门=https://guji.test/audio/knock.mp3=作者=65=0';
    const single=fixture('st-is-audio-asset-动作.json','\uFEFF'+JSON.stringify({content:src,enabled:true}));
    await pick('packFile',single);
-   await el('packItems').getByText('SFX_敲门',{exact:false}).waitFor();
-   assert.match(await el('packStatus').innerText(),/动作.json.*可下载 1/);
+   await el('packItems').getByText('敲门',{exact:false}).waitFor();
+   assert.match(await el('packStatus').innerText(),/动作.json.*可导入 1/);
    assert.equal(audio.length,0);
    await pick('packFile',fixture('损坏.json','{'));
    await page.waitForFunction(()=>document.querySelector('#guji-gramophone').shadowRoot.getElementById('packStatus').textContent.includes('格式不完整'));
    assert.ok(await el('packFetch').isDisabled());
    assert.equal(await el('packItems').locator('label').count(),0);
    await pick('upload',single);
-   await el('packItems').getByText('SFX_敲门',{exact:false}).waitFor();
+   await el('packItems').getByText('敲门',{exact:false}).waitFor();
    const multi=fixture('st-is-audio-asset-all.json',JSON.stringify({下雨:{content:'Ambiance_雨=https://guji.test/audio/rain.mp3',enabled:false},门:{enabled:true,content:src}}));
    await pick('packFile',[multi,fixture('链接.txt','https://guji.test/audio/walk.mp3?key=a=b')]);
    await el('packSelect').waitFor();
@@ -127,17 +136,16 @@ test('手机原生选文件支持声临其境预设、列表和重新选同一�
    await el('packSelect').selectOption('2');
    assert.match(await el('packItems').textContent(),/walk/);
    await el('packSelect').selectOption('1');
-   assert.match(await el('packItems').textContent(),/SFX_敲门/);
+   assert.match(await el('packItems').textContent(),/敲门/);
    assert.equal(audio.length,0);
    await el('packFetch').tap();
-   await el('commitImport').waitFor();
+   await el('packStatus').filter({hasText:'新增 1'}).waitFor();
    assert.deepEqual(audio,['https://guji.test/audio/knock.mp3']);
-   await el('commitImport').tap();
-   await el('mine').getByText('SFX_敲门',{exact:false}).waitFor();
+   await el('mine').getByText('敲门',{exact:false}).waitFor();
    await el('close').tap();
    await page.reload();
    await el('orb').tap();await page.locator('[data-tab=sounds]').tap();
-   await el('mine').getByText('SFX_敲门',{exact:false}).waitFor();
+   await el('mine').getByText('敲门',{exact:false}).waitFor();
    await el('mine').getByText('试听',{exact:true}).tap();
    await page.waitForFunction(()=>played.length===1);
    assert.equal(audio.length,1);
@@ -165,7 +173,7 @@ test('测试音效库独立验证本次输入的密钥和 MP3 解码，不发剧
    });
    await page.route('https://cdn.freesound.org/**',route=>{
      assert.equal(route.request().headers().authorization,undefined);
-     return route.fulfill({headers,path:fileURLToPath(new URL('../audio/knock.mp3',import.meta.url))});
+     return route.fulfill({headers,contentType:'audio/wav',body:wav()});
    });
    await el('orb').tap();await page.locator('[data-tab=settings]').tap();
    await el('fs').fill('wrong');await el('testSound').tap();
@@ -177,48 +185,43 @@ test('测试音效库独立验证本次输入的密钥和 MP3 解码，不发剧
    assert.doesNotMatch(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage])),/demo-token/);
 }));
 
-test('内置剧情库不弹导入，分组搜索和跨刷新缓存可用，设置变更不影响内置目录',()=>withPanel(async(page,el)=>{
- const calls=[];
- await page.route('https://raw.githubusercontent.com/**',route=>{
-    calls.push(decodeURIComponent(route.request().url()));
-    return route.fulfill({path:fileURLToPath(new URL('../audio/knock.mp3',import.meta.url)),headers:{'access-control-allow-origin':'*'}});
- });
- const show=async()=>{
-   await el('orb').tap();await page.locator('[data-tab=sounds]').tap();
-   await el('builtinGroup').waitFor();
- };
+test('双文件入库、分组与单条开关、编辑、重载、试听和删除',()=>withPanel(async(page,el)=>{
+ const show=async()=>{await el('orb').tap();await page.locator('[data-tab=sounds]').tap()};
+ const library=el('mine'),group=library.locator('.group-head input'),use=library.locator('.clip-ops input');
  await show();
- assert.equal(await el('imports').evaluate(v=>v.open),false);
- assert.match(await el('packTotal').textContent(),/173 条/);
- assert.doesNotMatch(await el('builtinGroup').innerText(),/亲密/);
- assert.equal(await el('builtins').locator('.sound').count(),5);
- await el('builtinNext').tap();
- assert.match(await el('builtinPage').textContent(),/^2 \//);
- await el('builtinGroup').selectOption('日常动作');
- await el('builtinQuery').fill('键盘');
- assert.equal(await el('builtins').locator('button').count(),1);
- assert.equal(calls.length,0);
- await el('builtins').locator('button').tap();
+ assert.equal(await el('packCard').count(),0);
+ assert.match(await el('libraryCount').textContent(),/共 0/);
+ const file=(name,obj)=>({name:name+'.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(obj))});
+ const list=file('素材',{content:'SFX_敲门_L=https://guji.test/audio/knock.mp3'});
+ const settings=file('分组',{entries:[{name:'门窗',enabled:true,content:'SFX_敲门_L'}]});
+ await el('imports').locator('summary').tap();
+ await el('packInput').setInputFiles([settings,list]);
+ await el('packLink').tap();
+ await el('packStatus').filter({hasText:'新增 1'}).waitFor();
+ assert.match(await library.textContent(),/门窗/);
+ await group.uncheck();await page.reload();await show();
+ assert.equal(await group.isChecked(),false);assert.match(await el('libraryCount').textContent(),/启用 0/);
+ await library.getByText('试听',{exact:true}).tap();
  await page.waitForFunction(()=>played.length===1);
- assert.match(await el('builtins').textContent(),/已缓存/);
- assert.equal(calls.length,1);
- assert.match(calls[0],/\/SFX\/SFX_键盘打字.mp3$/);
+ await group.check();await use.uncheck();
+ await el('libraryCount').filter({hasText:'启用 0'}).waitFor();
  await page.reload();await show();
- await el('builtinQuery').fill('SFX_键盘打字_L');
- await el('builtins').locator('button').tap();
- await page.waitForFunction(()=>played.length===1);
- assert.equal(calls.length,1);
- assert.equal(await el('mine').locator('.sound').count(),0);
- await page.locator('[data-tab=settings]').tap();
- await el('intimate').check();await el('save').tap();
- await page.locator('[data-tab=sounds]').tap();
- assert.doesNotMatch(await el('builtinGroup').innerText(),/亲密/);
- await el('builtinQuery').fill('');
- assert.match(await el('packTotal').textContent(),/173 条/);
- assert.equal(await el('builtins').locator('.sound').count(),5);
- assert.equal(calls.length,1);
+ assert.equal(await use.isChecked(),false);await use.check();
+ await el('libraryCount').filter({hasText:'启用 1'}).waitFor();
+ await library.getByText('编辑',{exact:true}).tap();
+ await library.getByLabel('素材名称').fill('新名字');
+ await library.getByLabel('素材分组').fill('室内');
+ await library.getByText('保存',{exact:true}).tap();
+ await library.getByText('新名字',{exact:true}).waitFor();
+ await page.reload();await show();
+ assert.match(await library.textContent(),/室内/);assert.match(await library.textContent(),/新名字/);
  for(const width of [320,390,430]){
    await page.setViewportSize({width,height:780});
    assert.ok(await el('pages').evaluate(v=>v.scrollWidth<=v.clientWidth));
  }
+ page.once('dialog',dlg=>dlg.accept());
+ await library.getByText('删除',{exact:true}).tap();
+ await el('libraryCount').filter({hasText:'共 0'}).waitFor();
+ await page.reload();await show();
+ assert.equal(await library.locator('.sound-group').count(),0);
 }));

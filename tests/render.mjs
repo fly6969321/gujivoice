@@ -1,6 +1,6 @@
-// Optional offline Web Audio regression with real MP3 decoding.
+// Optional offline Web Audio regression with generated signals.
 import {createRequire} from 'node:module';
-import {readFileSync} from 'node:fs';
+
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {Player} from '../player.js';
@@ -13,8 +13,9 @@ function rms(a,start=0,end=a.length/rate){
 }
 async function render(id,params,seconds){
  const ac=new OfflineAudioContext(2,rate*seconds,rate);
- const bytes=readFileSync(new URL('../audio/'+id+'.mp3',import.meta.url));
- const decoded=await ac.decodeAudioData(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength));
+ const decoded=ac.createBuffer(1,rate*3,rate);
+ const data=decoded.getChannelData(0);
+ for(let i=0;i<data.length;i++)data[i]=.35*Math.sin(i*.081)+.17*Math.sin(i*.16);
  const player=new Player({master:85,fx:70,wait:65},null,()=>{});
  player.ac=ac;player.buses.fx=player.buses.wait=ac.destination;
  player.source({id,kind:'fx',gain:.8,...params},{...measure(decoded,'fx'),item:{id}},false);
@@ -23,7 +24,7 @@ async function render(id,params,seconds){
  for(const channel of a){assert.ok(channel.every(Number.isFinite));assert.ok(rms(channel)>.0001)}
  return a;
 }
-test('真实脚步音频经 HRTF 从左至右，两个声道先后变强',async()=>{
+test('测试波形经 HRTF 从左至右，两个声道先后变强',async()=>{
  const [left,right]=await render('walk',{spatial:'ltr'},4);
  assert.ok(rms(left,0,.65)>rms(right,0,.65));assert.ok(rms(left,2,2.8)<rms(right,2,2.8));
 });

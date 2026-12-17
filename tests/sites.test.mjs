@@ -1,7 +1,8 @@
+import {catalogue} from './fixtures.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {sites,siteBody,tavernRequest,modelNames,siteKey,chosenSite} from '../sites.js';
-import {analyze,catalogue,story} from '../score.js';
+import {analyze,story} from '../score.js';
 
 function host(){
  const profiles=[

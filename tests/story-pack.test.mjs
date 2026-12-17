@@ -1,83 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {storyPack,packItem} from '../story-pack.js';
-import {story,catalogue,analyze,parsePlan,offline} from '../score.js';
-import {normalizeCue,readPlan} from '../arrange.js';
-import {packLines} from '../packs.js';
+import {readPresets,packLines} from '../packs.js';
 import {Bank} from '../library.js';
+import {story,offline,analyze} from '../score.js';
+import {normalizeCue} from '../arrange.js';
 
-const signal=new AbortController().signal;
-const all=catalogue.concat(storyPack);
-function bank(){
- const b=Object.create(Bank.prototype);
- b.cfg={net:false,packEnabled:true,mb:50};
- b.info=[];
- const saved=new Map();
- b.db=async (store,method,data,key)=>{
-   if(method==='put')saved.set(store+key,structuredClone(data));
-   if(method==='get')return structuredClone(saved.get(store+data));
-   if(method==='delete')saved.delete(store+data);
- };
- return b;
-}
-test('内置目录按录音去重，保留预设原词、改名和循环标记，音源仅限固定版本',()=>{
- assert.equal(storyPack.length,173);
- assert.equal(storyPack.flatMap(i=>i.keys).length,175);
- assert.equal(new Set(storyPack.map(i=>i.id)).size,173);
- assert.equal(new Set(storyPack.map(i=>i.url)).size,173);
- assert.deepEqual(['music','ambient','fx'].map(k=>storyPack.filter(i=>i.kind===k).length),[73,42,58]);
- assert.equal(storyPack.filter(i=>i.explicit).length,0);
- for(const item of storyPack){
-   assert.equal(packItem(item.id),item);
-   assert.match(item.url,/^https:\/\/raw\.githubusercontent\.com\/(?:damoshen123\/ziyuan|20050719wys\/yp)\/[a-f0-9]{40}\/[^?#=]+\.(?:mp3|aac|wav)$/i);
-   assert.doesNotMatch(item.name,/^(Music|Ambiance|SFX)_|_[LO]$/);
-   assert.equal(item.loop,item.keys[0].endsWith('_L'));
-   for(const id of item.keys)assert.equal(normalizeCue({id,kind:item.kind,at:0},story(['他。']),all,false).id,item.id);
- }
- const book=story(['他敲击键盘。']);
- const raw='<SFX>[src=SFX_键盘打字_L, regex=敲击键盘]</SFX>';
- const cue=readPlan(raw,book,all,false)[0];
- assert.equal(cue.id,'p206');assert.equal(cue.at,1);
- const parsed=parsePlan({cues:[{word:'敲击键盘',kind:'fx',id:'SFX_键盘打字_L',seconds:6,line:1}]},book,all,false);
- assert.equal(parsed[0].id,cue.id);assert.equal(parsed[0].seconds,6);
-});
-test('不填 Key 就能匹配、解码并缓存长素材，关闭剧情库后拒绝旧引用',async t=>{
- const b=bank(),calls=[];
- const ac={async decodeAudioData(){return {duration:390,sampleRate:24000,getChannelData:()=>new Float32Array(8000).fill(.2)}}};
- t.mock.method(globalThis,'fetch',async(url,opts)=>{
-   calls.push(url);
-   assert.equal(opts.credentials,'omit');assert.equal(opts.referrerPolicy,'no-referrer');assert.equal(opts.headers,undefined);
-   return new Response(Uint8Array.of(1,2,3));
- });
- const book=story(['他走进办公室，敲击键盘。她没有按下快门。']);
- assert.deepEqual(offline(book,{},b.assets).map(c=>c.id),['still','p151','p206']);
- assert.equal(calls.length,0);
- const p=packItem('p206');
- const cue={id:p.id,kind:p.kind};
- assert.equal((await b.resolve(cue,ac,signal)).item,p);
- await b.read({...p,url:'https://example.invalid/evil'},ac,signal);
- assert.deepEqual(calls,[p.url]);assert.equal(b.size,3);
- await b.prune(true);assert.equal(b.size,0);
- assert.equal((await b.resolve({id:'p039',kind:'music'},ac,signal)).buffer.duration,390);
- b.cfg.intimate=true;
- assert.equal(b.assets.filter(i=>i.pack).length,173);
- await assert.rejects(b.resolve({kind:'fx',id:'p214'},ac,signal),/素材已移除/);
- b.cfg.packEnabled=false;assert.ok(!b.assets.some(i=>i.pack));
- await assert.rejects(b.resolve(cue,ac,signal),/素材已移除/);
- assert.equal(calls.length,2);
-});
-test('提取只发可选名称和 ID，关闭亲密后不泄露组名、路径、其他手动曲目',async t=>{
- let request;
- t.mock.method(globalThis,'fetch',async(url,params)=>{
-   request=JSON.parse(JSON.parse(params.body).messages[1].content);
-   return Response.json({choices:[{message:{content:'{"cues":[{"line":1,"kind":"fx","id":"p206","word":"键盘"}]}'}}]});
- });
- const cues=await analyze({rules:'',base:'https://example.org/v1',intimate:false},story(['他敲着键盘。']),all,{},signal);
- assert.equal(cues[0].id,'p206');
- assert.ok(request.available.some(i=>i.id==='p206'));
- assert.doesNotMatch(JSON.stringify(request),/githubusercontent|亲密音效|女声哼唱|喜欢你|letter/);
- assert.ok(request.available.every(i=>!packItem(i.id)?.manual));
-});
 test('预设震动列的 N/A、na 和 auto 不能变成下载地址的一部分',()=>{
  const raw=['N/A','na','auto-30-[10,50]-70-20'].map((v,i)=>'SFX_铃'+i+'_L=https://example.org/'+i+'.mp3=作者=70='+v).join('\n');
  const out=packLines(raw);
@@ -85,4 +12,50 @@ test('预设震动列的 N/A、na 和 auto 不能变成下载地址的一部分'
  out.items.forEach((item,i)=>{
    assert.equal(item.url,'https://example.org/'+i+'.mp3');assert.equal(item.volume,70);assert.equal(item.author,'作者');
  });
+});
+
+test('空库不会自动补旧素材，分组文件与链接顺序无关，按地址合并别名',async()=>{
+ const b=Object.assign(Object.create(Bank.prototype),{cfg:{disabledGroups:[]},info:[],db:async()=>{}});
+ const file=['列表',{content:'SFX_叩门_L=https://audio.example/x.wav=作者=70=0\nSFX_敲门_O=https://audio.example/x.wav'}];
+ const opts=['设定',{entries:[{name:'室内',enabled:false,content:'SFX_叩门_L'}]}];
+ for(const pair of [[file,opts],[opts,file]]){
+   const {profiles,errors}=readPresets(pair);
+   assert.deepEqual(errors,[]);
+   const rows=profiles[0][1];assert.equal(rows.length,1);
+   assert.equal(rows[0].group,'室内');assert.equal(rows[0].enabled,false);
+   assert.ok(rows[0].keys.includes('SFX_敲门_O'));
+   assert.equal(await b.link(rows[0]),pair[0]===file);
+ }
+ assert.equal(b.visible.length,1);
+ const book=story(['他轻轻敲门。']),v=b.visible[0];
+ assert.equal(normalizeCue({kind:'fx',at:3,id:'SFX_敲门_O'},book,b.assets,false).id,v.id);
+ assert.equal(offline(book,{},b.assets)[0].id,v.id);
+ await b.mute(v.id,true);assert.equal(b.assets.length,0);await b.mute(v.id,false);
+ b.cfg.disabledGroups.push('室内');
+ assert.equal(b.visible.length,1);assert.equal(b.assets.length,0);
+ assert.deepEqual(offline(book,{},b.assets),[]);
+ await assert.rejects(b.resolve({kind:'fx',id:v.id},{},new AbortController().signal),/移除/);
+});
+test('按需入库不预取，不向模型提供网址、作者及停用条目，改名保留原始别名',async t=>{
+ const b=Object.assign(Object.create(Bank.prototype),{cfg:{disabledGroups:['关闭']},info:[],db:async()=>{}});
+ let requests=0;
+ t.mock.method(globalThis,'fetch',async(url,params)=>{
+   requests++;assert.equal(url,'https://example.org/v1/chat/completions');
+   const input=JSON.parse(JSON.parse(params.body).messages[1].content);
+   assert.equal(input.available.length,1);
+   assert.doesNotMatch(JSON.stringify(input),/audio.example|木板|关闭|仅演示|原作者/);
+   return Response.json({choices:[{message:{content:'{"cues":[]}'}}]});
+ });
+ const raw={format:'guji-library-1',items:[
+   {name:'叩门',kind:'fx',url:'https://audio.example/a.wav',author:'原作者',keys:['木板']},
+   {name:'仅演示',kind:'fx',url:'https://audio.example/b.wav',group:'关闭'}
+ ]};
+ for(const item of readPresets([['test',raw]]).profiles[0][1])await b.link(item);
+ const first=b.visible[0];
+ await b.edit(first.id,'敲门','fx','门口');
+ assert.ok(b.assets[0].keys.includes('木板'));
+ assert.equal(requests,0);
+ await analyze({base:'https://example.org/v1',rules:''},story(['有人敲门。']),b.assets,{},new AbortController().signal);
+ assert.equal(requests,1);
+ await b.remove(first.id);assert.equal(b.assets.length,0);
 });

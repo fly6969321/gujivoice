@@ -1,3 +1,4 @@
+import {catalogue} from './fixtures.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {Player} from '../player.js';
@@ -40,7 +41,7 @@ test('声部、暂停、变速与跳段不补播',async()=>{
  try{
   await p.unlock();
   const book=story(['窗外是雨。','有人敲门，屋里一片寂静。','脚步声远了。']);
-  await p.load(book,offline(book),{},false,new AbortController().signal);
+  await p.load(book,offline(book,{},catalogue),{},false,new AbortController().signal);
   assert.equal(p.ac.log.length,2);assert.equal(p.loops.ambient.c.id,'window');
   p.ac.currentTime=1.32;p.tick();
   assert.equal(p.ac.log.at(-1).buffer.id,'knock');
@@ -59,7 +60,7 @@ test('同场续播不重开音轨，停止时清掉两层',async()=>{
    await p.unlock();
    const b=story(['窗上的雨。']);
    const s=new AbortController().signal;
-   await p.load(b,offline(b),{},true,s);
+   await p.load(b,offline(b,{},catalogue),{},true,s);
    p.ac.currentTime=3;p.tick();assert.equal(p.state,'ended');
    const prev=finalBeds(p.cues);
    await p.load(story(['他们坐在窗边。']),[],prev,true,s);
@@ -74,7 +75,7 @@ test('切歌淡出、环境静音和过期下载',async()=>{
    await p.unlock();const resolve=p.bank.resolve;
    p.bank.resolve=async c=>c.id==='late'?new Promise(resolve=>complete=resolve):resolve(c);
    const b=story(['窗上的雨。突然停了。']);
-   const plan=offline(b).concat([{id:'dusk',kind:'music',at:3,gain:.8},{id:'stop',kind:'ambient',at:4},{id:'late',at:6,kind:'ambient',gain:.7}]);
+   const plan=offline(b,{},catalogue).concat([{id:'dusk',kind:'music',at:3,gain:.8},{id:'stop',kind:'ambient',at:4},{id:'late',at:6,kind:'ambient',gain:.7}]);
    const ctrl=new AbortController();
    const task=p.load(b,plan,{},true,ctrl.signal);
    await new Promise(r=>setImmediate(r));
@@ -175,8 +176,8 @@ test('长剧情动作按片段淡出，循环素材只在指定时长内循环�
  try{
    await p.unlock();
    const play=(length,loop,params={})=>p.source({kind:'fx',id:'p206',gain:.8,...params},
-     {item:{pack:true,loop},buffer:{duration:length},scale:1,offset:0},false);
-   const long=play(63,true);assert.equal(long.ends,6);assert.equal(long.src.loop,false);
+     {item:{preset:true,loop},buffer:{duration:length},scale:1,offset:0},false);
+   const long=play(63,true);assert.equal(long.ends,12);assert.equal(long.src.loop,false);
    const repeated=play(1,true,{seconds:4});assert.equal(repeated.ends,4);assert.equal(repeated.src.loop,true);
    const once=play(1,false,{seconds:4});assert.equal(once.ends,1);assert.equal(once.src.loop,false);
  }finally{p.interrupt()}

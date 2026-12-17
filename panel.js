@@ -46,7 +46,7 @@ export function mount(){
  <div class="presets"><button data-speed="10">10</button><button data-speed="30">30</button><button data-speed="60">60</button><button data-speed="100">100</button><button data-speed="180">180</button></div>
  <label class="row mode">正文效果<select id="readMode"><option value="highlight">只高亮当前字</option><option value="reveal">逐字显现</option></select></label>
  </div>
- <div class="row duo"><button id="demo">试听 · 雨夜来信</button><button id="fresh">重新提取本楼</button></div>
+ <button id="fresh">重新提取本楼</button>
  <p id="planSource" role="status"></p>
  <div class="card"><div class="row"><h3>混音</h3><small>实时调节</small></div>
  ${range('master','总音量',100)}
@@ -94,16 +94,10 @@ export function mount(){
  <p>清理自动缓存会保留手动编排和素材。</p></div>
  </article>
  <article id="sounds" hidden>
- <div class="card" id="packCard">
- <div class="row"><h3>内置声音</h3><button id="quiet">停止试听</button></div>
- <small id="packTotal"></small>
- <div class="row"><input id="builtinQuery" type="search" placeholder="搜索内置声音" aria-label="搜索内置声音"><select id="builtinGroup" aria-label="内置声音分组"></select></div>
- <div id="builtins"></div>
- <div class="row" id="builtinPages"><button id="builtinPrev">上一页</button><small id="builtinPage"></small><button id="builtinNext">下一页</button></div>
- <p id="packTip">剧情素材首次使用时从 GitHub 加载并缓存，无需导入或填写密钥。</p>
- </div>
- <div class="card"><h3>我的声音</h3>
- <details id="imports"><summary>导入其他素材</summary><div class="fold">
+ <div class="card">
+ <div class="row"><h3>我的声音</h3><button id="quiet">停止试听</button></div>
+ <small id="libraryCount"></small>
+ <details id="imports"><summary>导入素材</summary><div class="fold">
  <div class="row duo">
  <label class="file-pick save" id="upload">导入音频 / ZIP<input type="file" multiple id="files" aria-label="导入音频或 ZIP"></label>
  <label class="file-pick save" id="packFile">导入预设<input type="file" multiple id="packInput" aria-label="导入声临其境预设"></label>
@@ -111,7 +105,7 @@ export function mount(){
  <div class="row duo import-tools">
  <label class="file-pick" id="folder">导入文件夹<input type="file" webkitdirectory multiple id="folderFiles" aria-label="导入文件夹"></label>
  <button id="fromST">读取已装插件</button><button id="pastePack" aria-expanded="false" aria-controls="packPaste">粘贴列表</button></div>
- <p>可多选音频、ZIP 或声临其境的 JSON / TXT。若手机打不开文件窗口，可点「粘贴列表」。</p>
+ <p>声临其境的资源列表和音效设定可以一起选。链接默认按需加载。</p>
  <div id="packPaste" class="fold" hidden>
  <textarea id="packText" rows="4" aria-label="粘贴预设或链接" placeholder="粘贴预设 JSON，或每行一条 HTTPS 链接、名称=链接"></textarea>
  <button id="packLoad">检查列表</button></div>
@@ -119,14 +113,14 @@ export function mount(){
  <div id="packReview" class="fold" hidden>
  <select id="packSelect" aria-label="资源预设" hidden></select>
  <div id="packItems"></div>
- <p>仅下载勾选的授权音频。下载后请在下方确认入库。</p>
- <div class="row duo"><button id="packFetch" disabled>下载所选</button><button id="packAbort" hidden>取消</button></div></div>
+ <p>只导入你有权使用的素材。按需入库会保存链接，第一次播放时联网。</p>
+ <div class="row duo"><button id="packLink" class="save" disabled>按需入库</button><button id="packFetch" disabled>离线入库</button><button id="packAbort" hidden>取消</button></div></div>
  <div id="importNotes" hidden></div>
  <div id="staging" hidden>
  <div class="row"><h3 id="stageCount">待确认</h3><button id="cancelImport">取消</button></div>
  <button id="commitImport" class="save">确认入库</button><div id="pending"></div>
  </div></div></details>
- <div class="row"><input id="localQuery" aria-label="搜索自定义素材" placeholder="搜索我的声音"><select id="filterKind" aria-label="筛选素材"><option value="">全部分类</option><option value="music">纯音乐</option><option value="ambient">环境声</option><option value="fx">动作音</option></select></div>
+ <div class="row"><input id="localQuery" aria-label="搜索自定义素材" placeholder="搜索分类或素材"><select id="filterKind" aria-label="筛选素材"><option value="">全部分类</option><option value="music">纯音乐</option><option value="ambient">环境声</option><option value="fx">动作音</option></select></div>
  <div id="mine"></div></div>
  <div class="card"><div class="row"><h3>在线搜索</h3><select id="kind" aria-label="素材类型"><option value="music">纯音乐</option><option value="ambient">环境声</option><option value="fx">动作音</option></select></div>
  <div class="row"><input id="query" placeholder="英文关键词，如 soft piano" aria-label="英文搜索词"><button id="search">在线搜索</button></div>
@@ -164,8 +158,7 @@ export function mount(){
  <input id="model" aria-label="手填副模型" placeholder="手动输入模型名">
  <button id="apiTest">用示例测试副 API</button>
  <label>提取提示词<textarea id="rules" rows="6" aria-label="提取提示词" placeholder="留空保存可恢复默认提示词"></textarea></label></div>
- <div class="card"><h3>剧情声音</h3>${toggle('packEnabled','使用内置剧情库')}
- <p>随读和试听按需加载 GitHub 音频，关闭后仍可用随插件安装的本地声音。</p>
+ <div class="card"><h3>剧情声音</h3>
  ${toggle('intimate','允许双方的亲密音效')}<p>仅用于成年双方自愿互动。此开关控制带成人标记的在线音效和自定义素材。</p></div>
  <div class="card"><h3>在线音效库</h3>${toggle('net','自动搜索缺少的音效')}<label>Freesound API Key<input id="fs" type="password" placeholder="留空使用 Openverse" autocomplete="off"></label>
  <button id="testSound">测试音效库</button><small id="soundTest" role="status" hidden></small>
@@ -180,9 +173,9 @@ export function mount(){
  <input id="prefsFile" type="file" accept=".json" hidden><p>仅备份阅读、声音设置与提示词。导入保留原有站点、模型及密钥。</p>
  <pre id="logs">暂无记录</pre><button id="clearLogs">清空记录</button></div></details>
  <p>酒馆站点沿用酒馆的密钥。手填密钥保存在当前标签页的会话存储中。关闭标签页后可能需要重填。其他设置和素材独立保存。</p>
- <small>咕叽留声机 0.2.5 · 钢琴采样 Alexander Holm，CC BY 3.0</small>
+ <small>咕叽留声机 0.3.0</small>
  </article></div>
- <div id="notice" role="status">点角色楼层的 ▶ 开始随读，或先试听「雨夜来信」</div>
+ <div id="notice" role="status">点角色楼层的 ▶ 开始随读</div>
  </section></div>
 `;
  const $=id=>root.getElementById(id);

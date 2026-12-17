@@ -1,3 +1,4 @@
+import {catalogue} from './fixtures.mjs';
 // Optional browser-DOM suite: install jsdom@26 and fake-indexeddb@6 in the test environment.
 import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
@@ -75,7 +76,7 @@ test('模拟酒馆实际面板，拉取竞态、独立副模型、调速和楼�
  ctx.ChatCompletionService={sendRequest:async data=>{
    requests++;generated=data;return {content:'{"cues":[{"line":3,"word":"敲门","kind":"fx","id":"knock"}]}'};
  }};
- Bank.prototype.init=async()=>{};
+ Bank.prototype.init=async function(){this.info=[...catalogue]};
  Bank.prototype.getScore=async()=>null;
  Bank.prototype.saveScore=async()=>{};
  Bank.prototype.resolve=async cue=>({item:cue,buffer:{},scale:1,offset:0});
@@ -123,8 +124,7 @@ test('模拟酒馆实际面板，拉取竞态、独立副模型、调速和楼�
    assert.equal(stop.hidden,true);
    play.click();await flush();assert.equal(current(),'风');
    const before=requests;
-   await el('demo').onclick();
-   assert.equal(player.loops.music.c.id,'letter');
+   assert.equal(el('demo'),null);
    assert.equal(requests,before);
    await el('fresh').onclick();
    assert.equal(requests,before+1);
@@ -139,8 +139,7 @@ test('模拟酒馆实际面板，拉取竞态、独立副模型、调速和楼�
    ctx.chat[1].mes='改过的剧情';hooks.MESSAGE_EDITED(1);assert.equal(CSS.highlights.size,0);
    ctx.chat.push({mes:'新楼'});main.insertAdjacentHTML('beforeend',mes(3,'新楼'));await flush();
    assert.equal(main.querySelectorAll('.guji-floor').length,3);
-   ctx.chat=[];hooks.CHAT_CHANGED();await el('demo').onclick();
-   assert.equal(player.loops.music.c.id,'letter');
+   ctx.chat=[];hooks.CHAT_CHANGED();
    await el('fresh').onclick();
    assert.equal(player.state,'idle');assert.equal(player.loops.music,undefined);
    globalThis.AudioContext=class {
@@ -158,12 +157,13 @@ test('模拟酒馆实际面板，拉取竞态、独立副模型、调速和楼�
    name.value='敲门声';name.dispatchEvent(new w.Event('input'));
    await el('commitImport').onclick();
    assert.equal(el('mine').childElementCount,3);
-   assert.match(el('mine').textContent,/敲门声/);
+
    change('filterKind','fx');assert.equal(el('mine').childElementCount,1);
-   el('mine').querySelectorAll('button')[1].click();
+   assert.match(el('mine').textContent,/敲门声/);
+   Array.from(el('mine').querySelectorAll('button')).find(b=>b.textContent==='编辑'&&b.closest('.library-item').textContent.includes('敲门声')).click();
    const type=el('mine').querySelector('select');type.value='ambient';type.dispatchEvent(new w.Event('change'));
    await Array.from(el('mine').querySelectorAll('button')).find(b=>b.textContent==='保存').onclick();
-   change('filterKind','ambient');assert.equal(el('mine').childElementCount,2);
+   change('filterKind','ambient');assert.equal(el('mine').childElementCount,1);assert.match(el('mine').textContent,/敲门声/);
    await input.onchange();assert.match(el('importNotes').textContent,/跳过重复 3/);
    // A long effect used to abort confirmation of the whole queue.
    const preset=el('packInput'),orig=globalThis.fetch;
@@ -172,10 +172,9 @@ test('模拟酒馆实际面板，拉取竞态、独立副模型、调速和楼�
      Object.defineProperty(preset,'files',{value:[new File([lines],'素材.txt')]});
      globalThis.fetch=async url=>new Response(Uint8Array.of(String(url).includes('long')?30:3,9));
      await preset.onchange();await el('packFetch').onclick();
-     assert.equal(el('pending').childElementCount,2);
-     await el('commitImport').onclick();
-     assert.match(el('mine').textContent,/SFX_快门/);assert.equal(el('pending').childElementCount,1);
-     assert.match(el('importNotes').textContent,/失败 1/);
+     assert.match(el('packStatus').textContent,/新增 2 条，已有 0 条，失败 0/);
+     change('filterKind','fx');assert.match(el('mine').textContent,/快门/);
+     assert.match(el('mine').textContent,/30 秒/);
    }finally{globalThis.fetch=orig}
  }finally{globalThis.GujiGramophone.stop()}
 });

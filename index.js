@@ -1,5 +1,4 @@
-import {packItem} from './story-pack.js';
-import {channels,story,demo,auditionPlan,auditionTrack,hash,rules,offline,analyze,request,clamp} from './score.js';
+import {channels,story,hash,rules,offline,analyze,request,clamp} from './score.js';
 import {bindMaterials} from './materials.js';
 import {mount,icon} from './panel.js';
 import {Bank,search,measure} from './library.js';
@@ -15,7 +14,7 @@ import {Player,keyOf} from './player.js';
 const context=()=>globalThis.SillyTavern?.getContext?.();
 const moduleName='gujiGramophone';
 const defaults={...extras,controlsVersion:1,speed:60,readMode:'highlight',site:'',siteModels:{},music:34,ambient:29,fx:55,mb:100,auto:false,follow:false,tap:true,night:false,
- ai:false,net:false,packEnabled:true,intimate:false,base:'',model:'',rules,hidden:[]};
+ ai:false,net:false,disabledGroups:[],intimate:false,base:'',model:'',rules,hidden:[]};
 function messageNode(id){return document.querySelector('#chat .mes[mesid="'+id+'"] .mes_text')}
 function room(){
  const c=context(),char=c.characters?.[c.characterId];
@@ -34,7 +33,6 @@ function buildTarget(id,cfg){
    return room()===key&&msg&&!msg.is_system&&!msg.is_user&&(msg.swipe_id??0)===swipe&&msg.mes===raw;
  }};
 }
-const demoTarget=()=>({id:-1,book:story(demo),identity:'demo',key:'demo',valid:()=>true});
 function init(){
  const c=context();if(!c||document.getElementById('guji-gramophone'))return;
  const {root,$,host,entry,close}=mount();
@@ -46,6 +44,7 @@ function init(){
  const upgrading=!previous.controlsVersion;
  if(upgrading)cfg.orbEnabled=true;
  if(typeof cfg.rules!=='string'||!cfg.rules.trim())cfg.rules=rules;
+ if(!Array.isArray(cfg.disabledGroups))cfg.disabledGroups=[];
  if(!cfg.site)cfg.site=previous.base?'manual':sites(c)[0].id;
  if(!previous.readMode&&cfg.speed===360)cfg.speed=defaults.speed;
  cfg.speed=clamp(Math.round(cfg.speed),10,1500,60);
@@ -71,7 +70,7 @@ function init(){
  };
  $('clearLogs').onclick=()=>{history.length=0;$('logs').textContent='暂无记录'};
  const bank=new Bank(cfg);
- const ready=bank.init().then(()=>true,()=>{say('当前浏览器无法使用本地声音库，仍可播放内置声音');return false});
+ const ready=bank.init().then(()=>true,()=>{say('当前浏览器的本地存储不可用，请检查权限');return false});
  let previousFloor=null,active=null,run=null,armed=false,findCtl=null;
  let revision=0,autoTimer,followTimer,preview=null,preCtl,previewCtx;
  const reader=new Reader();
@@ -148,7 +147,6 @@ function init(){
    host.toggleAttribute('night',cfg.night);$('theme').innerHTML=icon(cfg.night?'sun':'moon');
  }
  function clipName(cue){
-   if(cue.id===auditionTrack.id)return auditionTrack.name;
    return player.clips.get(keyOf(cue))?.item?.name||player.reports.get(keyOf(cue))?.name||bank.assets.find(i=>i.id===cue.id)?.name||cue.q||'淡出';
  }
  function row(parent,name,info,ops=[],link=''){
@@ -170,12 +168,10 @@ function init(){
    for(const cue of cues){
      const key=keyOf(cue),val=player.clips.get(key),report=player.reports.get(key);
      const error=val?.error||report?.error;
-     const fallback=report?.fallback?report.fallback+'，已改用内置音效':'';
      const provider=cfg.fs?'Freesound':'Openverse';
      const ready=report?.source?'已就绪 · '+report.source:report?.name?'本地素材':'';
-     const state=error||fallback||ready||(val?'正在搜索 · '+provider:'待加载');
-     const packState=error||fallback||(report?.name?'内置剧情库':val?'正在加载剧情音频':'待加载');
-     const note=[cue.id==='net'?[cue.q,state].join(' · '):packItem(cue.id)?packState:error,
+     const state=error||ready||(val?'正在搜索 · '+provider:'待加载');
+     const note=[cue.id==='net'?[cue.q,state].join(' · '):error||ready,
        cue.skipped&&!error?'已错过触发字，点段落重播':''].filter(Boolean).join(' · ');
      const ops=[['第 '+cue.line+' 段',()=>jump(cue.at)]];
      if(cue.id!=='stop'&&active?.floor)ops.unshift([error?'重试试听':'试听',()=>previewCue(cue)]);
@@ -210,14 +206,10 @@ function init(){
    $('pos').textContent=total?'第 '+Math.min(at+1,total)+' 字 · 共 '+total+' 字':'';
    const music=p.loops.music?.c,amb=p.loops.ambient?.c;
    const current=p.book?.rows.find(r=>r.end>at)||p.book?.rows.at(-1);
-   const header=active?.id===-1?'试听 · 雨夜来信':active?active.id+' 楼 · '+(current?'第 '+current.line+' 段':'准备中'):'等你翻开故事';
+   const header=active?active.id+' 楼 · '+(current?'第 '+current.line+' 段':'准备中'):'等你翻开故事';
    $('track').textContent=header;
    const text=current?.text||'随正文播放纯音乐、环境声和动作音';
-   if(current&&active?.id===-1&&p.state!=='ended'){
-     const letters=Array.from(text),i=at-current.start,mark=document.createElement('mark');
-     mark.textContent=letters[i]||'';
-     $('sub').replaceChildren(letters.slice(0,i).join(''),mark,cfg.readMode==='highlight'?letters.slice(i+1).join(''):'');
-   }else $('sub').textContent=text;
+   $('sub').textContent=text;
    const status={idle:'尚未开始',loading:'加载中',paused:'已暂停',ended:p.hold?'等下一楼':'已结束'};
    $('time').textContent=status[p.state]||[music&&clipName(music).split(' · ')[0],amb&&clipName(amb)].filter(Boolean).join(' / ')||'随读中';
    if(why==='ended'&&!p.hold){armed=false}
@@ -244,8 +236,8 @@ function init(){
  }
  async function preparePlan(goal,beds,signal,force=false){
    const assets=bank.assets,model=cfg.ai;
-   const key=goal.identity+':'+hash(JSON.stringify(['v7',model?[cfg.model,siteKey(context(),cfg),cfg.rules,cfg.net,cfg.intimate]:null,
-     assets.map(v=>[v.id,v.kind,v.name]),Object.values(beds).map(keyOf)]));
+   const key=goal.identity+':'+hash(JSON.stringify(['v8',model?[cfg.model,siteKey(context(),cfg),cfg.rules,cfg.net,cfg.intimate]:null,
+     assets.map(v=>[v.id,v.kind,v.name,v.group,v.manual,v.loop]),Object.values(beds).map(keyOf)]));
    const manualKey='edit:'+goal.identity;
    const mode=model?'副 API · '+cfg.model:'离线匹配';
    if(!force){
@@ -276,13 +268,10 @@ function init(){
  }
  async function start(id,force=false,carry=false,offset=null,provided=null){
    requireEnabled();editCtl?.abort();editor?.close();
-   if(id!==-1){
-     endPreview();
-     if(active?.id===-1){disarm();showSource()}
-   }
+   endPreview();
    reader.clear();
    let goal;
-   try{goal=id===-1?demoTarget():target(id)}catch(e){redraw();throw e}
+   try{goal=target(id)}catch(e){redraw();throw e}
    if(goal.floor&&streaming&&goal.id===context().chat.length-1){redraw();throw Error('请等这条回复生成完再随读')}
    const keep=!!(carry&&active&&goal.key===active.key&&goal.id>active.id&&player.state!=='paused');
    const beds=keep?Object.fromEntries(Object.entries(player.loops).map(([k,v])=>[k,v.c])):{};
@@ -291,30 +280,28 @@ function init(){
    const ver=++revision;
    const valid=()=>!signal.aborted&&ver===revision&&goal.valid();
    if(goal.floor)previousFloor={key:goal.key,id:goal.id};
-   active=goal;armed=goal.id!==-1&&cfg.auto;
+   active=goal;armed=cfg.auto;
    player.interrupt(keep);userScroll=0;
    if(goal.floor&&!carry)close();
    paint('begin');
-   const sample=goal.id===-1;
-   $('play').disabled=true;$('fresh').disabled=!sample;
-   say(sample?'准备试听…':cfg.ai?'正在整理本轮声音…':'正在加载本地素材…');
-   showSource(sample?'独立试听 · 雨夜来信':goal.id+' 楼 · 正在匹配声音…');
+   $('play').disabled=$('fresh').disabled=true;
+   say(cfg.ai?'正在整理本轮声音…':'正在加载本地素材…');
+   showSource(goal.id+' 楼 · 正在匹配声音…');
    try{
      // Mark the chosen character while the model and clips are loading.
      if(goal.floor&&offset!==null){reader.attach(goal.floor,cfg);reader.draw(offset)}
      await player.unlock();await ready;
      if(!valid())return;
-     const result=sample?{plan:auditionPlan(goal.book),status:'独立试听 · 雨夜来信'}:
-       provided?.identity===goal.identity?{plan:provided.plan,status:'本楼手动编排'}:await preparePlan(goal,beds,signal,force);
+     const result=provided?.identity===goal.identity?{plan:provided.plan,status:'本楼手动编排'}:await preparePlan(goal,beds,signal,force);
      const {plan,failed}=result;
-     const status=(sample?'':goal.id+' 楼 · ')+result.status;
+     const status=(goal.id+' 楼 · ')+result.status;
      if(!valid())return;
      const online=plan.filter(c=>c.id==='net').length;
      const detail=online?' · '+(cfg.fs?'Freesound':'Openverse')+' 检索 '+online+' 处':'';
      showSource(status+(plan.length?' · '+plan.length+' 处声音':' · 无新增声音')+detail);
      await player.load(goal.book,plan,beds,armed,signal,offset??0);
      if(!valid())return;
-     if(failed)warn(status);else say(status);
+     if(failed)warn(status);else say(!plan.length&&!bank.assets.length&&!cfg.net?'声音库为空或分类已关闭，可到「声音库」导入或开启分类':status);
    }catch(e){
      if(!signal.aborted&&ver===revision){disarm();showSource();warn(message(e))}
    }finally{
@@ -334,7 +321,6 @@ function init(){
  });
  $('play').onclick=togglePlay;
  $('stop').onclick=stop;
- $('demo').onclick=guard(()=>start(-1));
  $('redo').onclick=guard(()=>start(active?.id));
  $('fresh').onclick=guard(()=>{
    return start(selectedId(),true);
@@ -370,7 +356,7 @@ function init(){
  }
  toggleTheme();
  $('theme').onclick=()=>{cfg.night=!cfg.night;toggleTheme();redraw();persist()};
- const checks=[...flags,'auto','ai','net','packEnabled','intimate','tap','follow'],fields=[...texts,'base','key','fs','rules'];
+ const checks=[...flags,'auto','ai','net','intimate','tap','follow'],fields=[...texts,'base','key','fs','rules'];
  for(const k of checks)$(k).checked=cfg[k];
  for(const k of fields)$(k).value=cfg[k];
  const prefs=bindPreferences({$,cfg,persist,entry,guard,say,apply(data){
@@ -400,7 +386,7 @@ function init(){
    if(!val.auto){armed=false;player.hold=false;if(player.state==='ended')disarm()}else if(active?.id>=0){armed=true;player.hold=true}
    if(run&&(cfg.site!==val.site||cfg.model!==val.model||cfg.ai!==val.ai||cfg.net!==val.net||cfg.intimate!==val.intimate||cfg.base!==val.base||cfg.fs!==val.fs||cfg.key!==val.key))disarm();
    if(cfg.intimate!==val.intimate||cfg.fs!==val.fs){findCtl?.abort();results=[];drawResults();endPreview()}
-   if(cfg.intimate!==val.intimate||cfg.packEnabled!==val.packEnabled||!val.enabled||['readFrom','readTo','omitLines'].some(k=>cfg[k]!==val[k]))stop();
+   if(cfg.intimate!==val.intimate||!val.enabled||['readFrom','readTo','omitLines'].some(k=>cfg[k]!==val[k]))stop();
    if(!val.enabled)findCtl?.abort();
    editCtl?.abort();editor?.close();testCtl?.abort();
    resetGestures();Object.assign(cfg,val);prefs.refresh();scan();
@@ -426,13 +412,13 @@ function init(){
    const src=previewCtx.createBufferSource(),gain=previewCtx.createGain();
    src.buffer=clip.buffer;gain.gain.value=clip.scale*.48*cfg.master/100*(item.volume??100)/100;src.connect(gain).connect(previewCtx.destination);
    preview=src;
-   if(item.pack){
-     const duration=Math.min(item.kind==='fx'?10:18,clip.buffer.duration-clip.offset);
+   if(item.preset){
+     const duration=clip.buffer.duration-clip.offset;
      const end=previewCtx.currentTime+duration;
      gain.gain.setValueAtTime(gain.gain.value,end-Math.min(.15,duration*.2));
      gain.gain.linearRampToValueAtTime(0,end);
      src.start(0,clip.offset,duration);
-     renderBuiltins();updateUsage();
+     updateUsage();
    }else src.start(0,clip.offset);
    src.onended=()=>{if(preview===src){preview=null;say('试听结束')}};
    if(item.link)lastHeard={ref:item.ref,bytes:clip.bytes};
@@ -534,7 +520,7 @@ function init(){
    testCtl?.abort();const {signal}=testCtl=new AbortController();
    const book=story(['窗外下着雨。','忽然有人敲门。']);
    say('正在发送两句测试文本…');
-   const cues=await analyze({...conf,net:false,intimate:false},book,bank.assets.filter(i=>i.builtin&&!i.pack),{},signal);
+   const cues=await analyze({...conf,net:false,intimate:false},book,[],{},signal);
    signal.throwIfAborted();say('副 API 测试成功 · '+(cues.map(clipName).join(' / ')||'模型选择留白'));
  });
  let checkCtl;
@@ -569,7 +555,7 @@ function init(){
  });
  let lastHeard=null,results=[];
  function reference(item){
-   return item.source?item.source+' · '+item.credit+' · CC0':item.builtin?'内置':item.author?'导入 · '+item.author:'本地导入';
+   return item.source?item.source+' · '+item.credit+' · CC0':item.url?'按需加载':item.author?'导入 · '+item.author:'本地导入';
  }
  function drawResults(){
    const found=$('found');found.replaceChildren();
@@ -587,43 +573,6 @@ function init(){
    for(const meta of bank.info.filter(i=>i.ref===item.ref&&i.temporary))await bank.remove(meta.id);
    results=results.filter(i=>i.ref!==item.ref);drawResults();renderLibrary();say('已屏蔽在线素材，手动收录的副本仍保留');
  }
- let builtinPage=0;
- function renderBuiltins(){
-   const list=bank.assets.filter(i=>i.builtin).sort((a,b)=>Number(!a.pack)-Number(!b.pack)||
-     Number(!!a.manual)-Number(!!b.manual));
-   const preset=list.filter(i=>i.pack),local=list.length-preset.length;
-   const groups=['日常配乐','日常环境','日常动作','悬疑配乐','悬疑动作','其他配乐','本地内置'];
-   const groupOf=i=>i.group||'本地内置';
-   const picker=$('builtinGroup'),selected=picker.value;
-   const choices=['',...groups.filter(g=>list.some(i=>groupOf(i)===g))];
-   picker.replaceChildren(...choices.map(key=>{
-     const opt=document.createElement('option');opt.value=key;
-     opt.textContent=key?key+' · '+list.filter(i=>groupOf(i)===key).length:'全部分组';
-     return opt;
-   }));
-   picker.value=choices.includes(selected)?selected:'';
-   $('packTotal').textContent=cfg.packEnabled?
-    '剧情库 '+preset.length+' 条 · 离线 '+local+' 条':'本地 '+local+' 条 · 剧情库已关闭';
-   $('packTip').hidden=!cfg.packEnabled;
-   const q=$('builtinQuery').value.trim().toLowerCase();
-   const matches=list.filter(i=>(!picker.value||groupOf(i)===picker.value)&&
-     [i.name,...(i.keys||[])].some(name=>name.toLowerCase().includes(q)));
-   const size=5,pages=Math.max(1,Math.ceil(matches.length/size));
-   builtinPage=Math.max(0,Math.min(builtinPage,pages-1));
-   const area=$('builtins');area.replaceChildren();
-   if(!matches.length)area.textContent='当前分组没有匹配的声音';
-   for(const item of matches.slice(builtinPage*size,builtinPage*size+size)){
-     const cached=item.pack&&bank.info.some(v=>v.id==='pack-'+hash(item.url));
-     const info=[item.group||channels[item.kind],item.manual?'仅手动':'',cached?'已缓存':''].filter(Boolean).join(' · ');
-     row(area,item.name,info,[['试听',()=>listen(item)]]);
-   }
-   $('builtinPages').hidden=pages===1;
-   $('builtinPage').textContent=(builtinPage+1)+' / '+pages;
-   $('builtinPrev').disabled=!builtinPage;$('builtinNext').disabled=builtinPage>=pages-1;
- }
- $('builtinQuery').oninput=$('builtinGroup').onchange=()=>{builtinPage=0;renderBuiltins()};
- $('builtinPrev').onclick=()=>{builtinPage--;renderBuiltins()};
- $('builtinNext').onclick=()=>{builtinPage++;renderBuiltins()};
  function updateUsage(){
    const temp=bank.info.filter(i=>i.temporary);
    $('usage').textContent=(bank.size/1048576).toFixed(1)+' MB · '+temp.length+' 条';
@@ -631,8 +580,8 @@ function init(){
  function renderLibrary(){
    updateUsage();
    $('source').textContent=(cfg.fs?'Freesound':'Openverse')+' · 仅搜索 CC0 素材，请试听后再收录';
-   materials.render();$('cached').replaceChildren();renderBuiltins();
-   for(const item of bank.info.filter(i=>i.temporary&&!i.pack&&(!i.explicit||cfg.intimate)))row($('cached'),item.name,reference(item),[
+   materials.render();$('cached').replaceChildren();
+   for(const item of bank.info.filter(i=>i.temporary&&!i.forUrl&&!i.pack&&(!i.explicit||cfg.intimate)))row($('cached'),item.name,reference(item),[
      ['试听',()=>listen(item)],['收录',async()=>{
       const data=await bank.db('clips','get',item.id);
       await bank.add(item,data);await bank.remove(item.id);renderLibrary();say('已保存到我的声音');
@@ -653,17 +602,17 @@ function init(){
    results=items;drawResults();say(items.length?'找到 '+items.length+' 条候选，收录前请先试听':'未找到可用音频，试试更短的英文关键词');
  });
  const materials=bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,reference,redraw:renderLibrary,measure,
-   decoder:()=>previewCtx??=new AudioContext()});
+   change:()=>{if(active||run||editor)stop();else endPreview();persist();renderLibrary()},
+   decoder:()=>typeof OfflineAudioContext==='function'?new OfflineAudioContext(2,1,24000):previewCtx??=new AudioContext()});
  bindPacks({$,ctx:context,guard,say,materials});
  ready.then(renderLibrary);
  root.querySelector('[data-tab="sounds"]').addEventListener('click',renderLibrary);
  $('layer').addEventListener('click',e=>{
    if($('layer').hidden||e.target.closest('nav')){
      endPreview();
-     if(active?.id===-1)stop();
    }
  });
- root.addEventListener('keydown',e=>{if(e.key==='Escape'){endPreview();if(active?.id===-1)stop()}});
+ root.addEventListener('keydown',e=>{if(e.key==='Escape')endPreview()});
  function anchor(p){
    if(!p||!active||active.id<0||!player.book||!['playing','paused'].includes(player.state))return null;
    const node=messageNode(active.id);

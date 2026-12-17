@@ -1,3 +1,4 @@
+import {catalogue} from './fixtures.mjs';
 import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
@@ -21,6 +22,8 @@ Player.prototype.unlock=async function(){player=this;this.ac??={currentTime:0,su
 Player.prototype.source=c=>({c,ends:player.ac.currentTime+1});
 Player.prototype.stopItem=()=>{};
 Bank.prototype.resolve=async item=>({item,buffer:{},scale:.5,offset:0});
+const initialize=Bank.prototype.init;
+Bank.prototype.init=async function(){await initialize.call(this);this.info.push(...catalogue);return this};
 await import('../index.js');
 const host=document.getElementById('guji-gramophone'),root=host.shadowRoot,$=id=>root.getElementById(id);
 const open=()=>document.getElementById('guji-gramophone-open').click();
@@ -170,9 +173,8 @@ test('读取已安装插件的音频预设，检查时不请求音源，确认�
    assert.equal(urls.length,0);
    await $('packFetch').onclick();
    assert.deepEqual(urls,[['https://audio.example/bell.mp3','omit']]);
-   assert.equal($('pending').children.length,1);
-   await $('commitImport').onclick();
-   assert.match($('mine').textContent,/SFX_铃声/);assert.match($('mine').textContent,/小白/);
+   assert.match($('packStatus').textContent,/新增 1/);change('filterKind','fx');$('localQuery').value='铃声';$('localQuery').oninput();
+   assert.match($('mine').textContent,/铃声/);assert.match($('mine').textContent,/小白/);
  }finally{globalThis.fetch=orig;stop()}
 });
 

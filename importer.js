@@ -1,5 +1,5 @@
 // Metadata and audio stay in the browser. Decode and release one file at a time.
-export const limits={music:360,ambient:150,fx:18};
+export const limits={music:600,ambient:600,fx:600};
 const mb=1024*1024, maxFile=24*mb;
 export const audioExtension=/\.(?:mp3|m4a|aac|wav|wave|flac|ogg|oga|opus|webm|aiff?|caf|mp4)$/i;
 const clues=[
@@ -127,7 +127,8 @@ export async function prepare(files,ac,known,progress=()=>{},validate=()=>{}){
      const {kind,reason}=classify(entry.path,duration);
      checkLength(kind,duration);validate(buffer,kind);
      const name=label.replace(/\.[^.]+$/,'').trim().slice(0,90)||'未命名音频';
-     items.push({name,kind,duration,reason,digest,read:entry.read});
+     const folder=entry.path.split(/[\\/]/).at(-2)?.trim().slice(0,48)||'';
+     items.push({name,kind,duration,reason,digest,folder:/^(?:fx|sfx|music|bgm|ambient|ambience)$/i.test(folder)?'':folder,read:entry.read});
      seen.add(digest);
    }catch(e){errors.push(label+' · '+(e.name==='EncodingError'?'浏览器无法解码':e.message))}
  }
