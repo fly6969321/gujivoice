@@ -9,7 +9,10 @@ const {JSDOM}=require('jsdom');
 const {indexedDB}=require('fake-indexeddb');
 const html='<div id="extensions_settings2"></div><div id="chat"><div class="mes" mesid="0"><div class="mes_buttons"></div><div class="mes_text"><p>🌙雨夜。有人敲门。</p><p>她走近了。</p></div></div></div>';
 const win=new JSDOM(html,{url:'https://test.invalid/'}).window;
-const hooks={},ctx={extensionSettings:{},eventTypes:new Proxy({},{get:(_,key)=>key}),eventSource:{on:(event,cb)=>hooks[event]=cb},
+const hooks={},ctx={extensionSettings:{gujiGramophone:{
+ scope:'old-version',readMode:'highlight',orbEnabled:false,temperature:'1.2',top_p:'0.1',max_tokens:600,
+ promptPresets:[{name:'旧版',rules:'待用规则'}],rules:'用户保存的规则'
+}},eventTypes:new Proxy({},{get:(_,key)=>key}),eventSource:{on:(event,cb)=>hooks[event]=cb},
  saveSettingsDebounced(){},chatId:'chat-1',characterId:1,chat:[{mes:'🌙雨夜。有人敲门。\n她走近了。'}]};
 for(const key of ['document','MutationObserver','sessionStorage','getComputedStyle','getSelection'])globalThis[key]=win[key];
 Object.assign(globalThis,{SillyTavern:{getContext:()=>ctx},indexedDB,confirm:()=>true,CSS:{highlights:new Map()},Highlight:class extends Set{}});
@@ -26,6 +29,18 @@ const change=(id,v)=>{$(id).value=v;$(id).dispatchEvent(new win.Event('change'))
 const stop=()=>GujiGramophone.stop();
 const current=()=>[...(CSS.highlights.get('guji-current')||[])].join('');
 const waitFor=async check=>{for(let i=0;i<100;i++){if(check())return;await wait(10)}throw Error($('notice').textContent)};
+test('旧版默认隐藏的小鸡首次升级后可见，保留已生效的规则，移除定时播放和模型选项',async()=>{
+ assert.equal($('orb').hidden,false);assert.equal($('orbEnabled').checked,true);
+ assert.equal($('orb').style.width,'38px');
+ assert.equal($('rules').value,'用户保存的规则');
+ assert.equal($('rules').closest('.card').querySelectorAll('textarea').length,1);
+ assert.doesNotMatch(root.textContent,/助眠|提取预设|模型参数/);
+ for(const id of ['sleepGo','sleepTime','promptList','promptName','savePrompt','dropPrompt','temperature','top_p','max_tokens']){
+   assert.equal($(id),null);assert.ok(!(id in ctx.extensionSettings.gujiGramophone));
+ }
+ $('orb').click();assert.equal($('layer').hidden,false);$('close').click();
+ assert.equal($('layer').hidden,true);
+});
 test('编排页可独立生成、查词、修改并播放，保留手动缓存，重新提取替换',async()=>{
  try{
    const ids=Array.from(root.querySelectorAll('[id]'),el=>el.id);
@@ -73,15 +88,39 @@ test('移动端双击准确跳到原文，暂停后双击继续，关闭总开�
    assert.ok(document.querySelector('.guji-floor'));
  }finally{stop()}
 });
-test('定时混音按时钟独立播放三轨，正文过滤不改楼层',async()=>{
+test('仅有触摸事件的浏览器可跳到所点段落，划动、双指和换楼不触发，换聊天容器仍可用',async()=>{
+ const original=document.getElementById('chat');
+ const replacement=original.cloneNode(true);
+ const old=document.caretPositionFromPoint;
+ function touch(el,type,x=20,two=false){
+   const point={clientX:x,clientY:50,identifier:4},event=new win.Event(type,{bubbles:true,cancelable:true});
+   Object.assign(event,{changedTouches:[point],touches:type==='touchend'?[]:two?[point,point]:[point]});
+   el.dispatchEvent(event);
+ }
  try{
-   open();tab('player');$('sleepB').value='fire';$('sleepTime').value='5';
-   await $('sleepGo').onclick();
-   assert.equal(player.book.sleep,true);
-   assert.deepEqual(Object.keys(player.loops),['music','ambient','ambient2']);
-   player.ac.currentTime+=299;player.tick();assert.equal(player.state,'playing');
-   player.ac.currentTime+=1;player.tick();assert.equal(player.state,'ended');
-   assert.equal(current(),'');stop();
+   $('close').click();
+   original.replaceWith(replacement);
+   const p=replacement.querySelector('.mes_text p:nth-child(2)');
+   p.addEventListener('touchend',e=>e.stopPropagation());
+   document.caretPositionFromPoint=()=>{throw Error('不支持')};
+   const tap=()=>{touch(p,'touchstart');touch(p,'touchend')};
+   touch(p,'touchstart');touch(p,'touchmove',61);touch(p,'touchend');
+   tap();assert.equal(player.state,'idle');
+   touch(p,'touchstart',20,true);touch(p,'touchend');tap();assert.equal(player.state,'idle');
+   hooks.CHAT_CHANGED();tap();assert.equal(player.state,'idle');
+   tap();await waitFor(()=>player.state==='playing');
+   assert.equal(current(),'她');
+   const pause=replacement.querySelector('.guji-floor button');
+   pause.click();assert.equal(player.state,'paused');
+   stop();
+   open();tab('settings');$('doubleTap').checked=false;await $('save').onclick();$('close').click();
+   tap();tap();await wait(15);assert.equal(player.state,'idle');
+   open();$('doubleTap').checked=true;await $('save').onclick();$('close').click();
+ }finally{stop();replacement.replaceWith(original);document.caretPositionFromPoint=old;hooks.CHAT_CHANGED()}
+});
+test('正文过滤不改楼层',async()=>{
+ try{
+   open();tab('settings');
    const text=document.querySelector('.mes_text').innerHTML;
    $('readFrom').value='雨夜。';$('readTo').value='她';$('omitLines').value='有人';
    await $('testRead').onclick();assert.match($('cleanResult').textContent,/敲门/);
@@ -89,25 +128,27 @@ test('定时混音按时钟独立播放三轨，正文过滤不改楼层',async(
    assert.equal(document.querySelector('.mes_text').innerHTML,text);
  }finally{stop()}
 });
-test('独立模型参数和测试请求仅发送示例，预设可存取，本地空白编排不调用模型',async()=>{
+test('单框编辑与清空恢复默认，测试仅发示例且不传模型参数，本地空白编排不调用模型',async()=>{
  const orig=globalThis.fetch,sent=[];
  try{
    open();tab('settings');
    $('site').value='manual';$('site').onchange();
    $('base').value='https://example.org/v1';$('base').oninput();$('model').value='test-model';
-   $('temperature').value='0.35';$('max_tokens').value='1200';
-   $('rules').value='定制本轮音效';$('promptName').value='测试预设';await $('savePrompt').onclick();
-   $('rules').value='另一套规则';$('usePrompt').click();
-   assert.equal($('rules').value,'定制本轮音效');
+   $('rules').value='定制本轮音效';
    globalThis.fetch=async(url,opts)=>{
      sent.push(JSON.parse(opts.body));
      return Response.json({choices:[{message:{content:'{"cues":[]}'}}]});
    };
    await $('apiTest').onclick();
-   assert.equal(sent.length,1);assert.equal(sent[0].temperature,.35);assert.equal(sent[0].max_tokens,1200);
+   assert.equal(sent.length,1);assert.deepEqual(Object.keys(sent[0]).sort(),['messages','model','stream']);
+   assert.match(sent[0].messages[0].content,/定制本轮音效/);
    assert.doesNotMatch(sent[0].messages[1].content,/🌙|她走近了/);
    $('readFrom').value='';$('readTo').value='';$('omitLines').value='';
    $('ai').checked=true;await $('save').onclick();
+   assert.equal(ctx.extensionSettings.gujiGramophone.rules,'定制本轮音效');
+   $('rules').value='  ';await $('save').onclick();
+   assert.match($('rules').value,/轻音乐/);
+   assert.equal(ctx.extensionSettings.gujiGramophone.rules,$('rules').value);
    tab('edit');await $('emptyPlan').onclick();
    assert.equal(sent.length,1);
    assert.equal($('cueLines').children.length,2);

@@ -1,4 +1,3 @@
-import {parameters} from './parameters.js';
 import {attributes,locationHint} from './acoustics.js';
 import {tavernRequest} from './sites.js';
 // 全部定位按可见正文的 Unicode 字符计算。模型只提供句子锚点，不负责数字计数。
@@ -248,7 +247,7 @@ export async function analyze(cfg,book,assets,previous,signal){
  '音乐或环境在指定段落结束可填 endLine（包含最后一段），否则延续。环境并存可另用 layer:2，停止时标明相同层。fx 可选 delay 秒数 0~4，只有重要的声音必须听完才能继续阅读时才设 wait:true。'+
  '若没有变化可返回空 cues。输出按发生顺序排列。';
  const user=JSON.stringify({available:assets.map(({kind,name,id,builtin})=>({kind,name,id,...(!builtin?{custom:true}:{})})),playing:previous,paragraphs:book.rows.map(({line,text})=>({line,text}))});
- const res=await request(cfg,signal,{...parameters(cfg),model:cfg.model,stream:false,messages:[{role:'system',content:system},{role:'user',content:user}]});
+ const res=await request(cfg,signal,{model:cfg.model,stream:false,messages:[{role:'system',content:system},{role:'user',content:user}]});
  let reply=res?.choices?.[0]?.message?.content??res?.content??(typeof res==='string'?res:'');
  if(Array.isArray(reply))reply=reply.map(part=>typeof part==='string'?part:part?.text||'').join('');
  if(typeof reply!=='string'||!reply.trim())throw Error('副 API 未返回文本');

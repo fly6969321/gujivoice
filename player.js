@@ -141,7 +141,7 @@ export class Player{
    const now=this.ac.currentTime,old=this.position;
    if(this.waitUntil>now){this.last=now;return}
    const delta=Math.max(0,now-Math.max(this.waitUntil,this.last));this.waitUntil=0;this.last=now;
-   const next=Math.min(this.book.total,old+delta*(this.book.sleep?1:this.cfg.speed/60));
+   const next=Math.min(this.book.total,old+delta*this.cfg.speed/60);
    const blocking=this.cues.find(c=>c.kind==='fx'&&c.wait&&c.at>old&&c.at<=next&&this.clips.get(keyOf(c))?.buffer);
    this.position=blocking?.at??next;
    if(this.position-this.lastPreload>Math.max(12,this.cfg.speed/10)){

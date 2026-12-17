@@ -3,7 +3,7 @@ import {clamp} from './score.js';
 
 export const extras={...fadeDefaults,enabled:true,spatial:true,musicSpace:true,ambientSpace:true,fxSpace:true,
  reverb:true,vibration:false,buzzMs:55,master:90,wait:55,doubleTap:true,hiBg:'#7653b2',hiInk:'#ffffff',hiAlpha:100,
- orbEnabled:false,orbSize:38,orbX:1,orbY:.68,readFrom:'',readTo:'',omitLines:''};
+ orbEnabled:true,orbSize:38,orbX:1,orbY:.68,readFrom:'',readTo:'',omitLines:''};
 export const flags=['enabled','doubleTap','spatial','musicSpace','ambientSpace','fxSpace','reverb','vibration','orbEnabled'];
 export const texts=['hiBg','hiInk','readFrom','readTo','omitLines'];
 const ranges={speed:[10,1500],master:[0,100],music:[0,100],ambient:[0,100],fx:[0,100],wait:[0,100],
@@ -26,36 +26,60 @@ export function readPrefs(obj,cfg){
  }
  return data;
 }
-export function bindPreferences({$,cfg,persist,chat,entry,guard,say,apply}){
+export function bindPreferences({$,cfg,persist,entry,guard,say,apply}){
  const orb=$('orb');
  let start,drag=false;
+ const viewport=globalThis.visualViewport;
+ function bounds(){
+   const size=clamp(cfg.orbSize,28,56,38);
+   const w=viewport?.width||globalThis.innerWidth||360,h=viewport?.height||globalThis.innerHeight||600;
+   return {size,x:(viewport?.offsetLeft||0)+6,y:(viewport?.offsetTop||0)+6,
+     dx:Math.max(1,w-size-12),dy:Math.max(1,h-size-12)};
+ }
  function place(){
    if(orb.hidden)return;
-   const w=globalThis.innerWidth||360,h=globalThis.innerHeight||600,size=cfg.orbSize;
+   const {size,x,y,dx,dy}=bounds();
    orb.style.width=orb.style.height=size+'px';
-   orb.style.left=(6+(w-size-12)*cfg.orbX)+'px';orb.style.top=(6+(h-size-12)*cfg.orbY)+'px';
+   orb.style.left=(x+dx*clamp(cfg.orbX,0,1,1))+'px';
+   orb.style.top=(y+dy*clamp(cfg.orbY,0,1,.68))+'px';
  }
  function refresh(){
    orb.hidden=!cfg.enabled||!cfg.orbEnabled;place();
+   const chat=document.getElementById('chat');
+   chat?.classList.toggle('guji-double-tap',cfg.enabled&&cfg.doubleTap);
    chat?.style.setProperty('--guji-hi',cfg.hiBg+Math.round(cfg.hiAlpha*2.55).toString(16).padStart(2,'0'));
    chat?.style.setProperty('--guji-ink',cfg.hiInk);
    for(const key of Object.keys(fadeDefaults))$('fade'+key).value=timing(cfg,key);
  }
  orb.onpointerdown=e=>{
-   const r=orb.getBoundingClientRect();start={x:e.clientX,y:e.clientY,left:r.left,top:r.top};drag=false;
-   orb.setPointerCapture(e.pointerId);
+   if(e.button!==0||e.isPrimary===false)return;
+   const r=orb.getBoundingClientRect();
+   start={id:e.pointerId,x:e.clientX,y:e.clientY,left:r.left,top:r.top};drag=false;
+   try{orb.setPointerCapture?.(e.pointerId)}catch{}
  };
  orb.onpointermove=e=>{
-   if(!start)return;
-   const dx=e.clientX-start.x,dy=e.clientY-start.y;
-   if(!drag&&Math.hypot(dx,dy)<6)return;
+   if(!start||start.id!==e.pointerId)return;
+   const mx=e.clientX-start.x,my=e.clientY-start.y;
+   if(!drag&&Math.hypot(mx,my)<6)return;
    drag=true;
-   cfg.orbX=clamp((start.left+dx-6)/(innerWidth-cfg.orbSize-12),0,1);
-   cfg.orbY=clamp((start.top+dy-6)/(innerHeight-cfg.orbSize-12),0,1);place();
+   const {x,y,dx,dy}=bounds();
+   cfg.orbX=clamp((start.left+mx-x)/dx,0,1);
+   cfg.orbY=clamp((start.top+my-y)/dy,0,1);place();
  };
- orb.onpointerup=orb.onpointercancel=()=>{if(drag)persist();start=null};
- orb.onclick=()=>{if(!drag)entry.click();drag=false};
+ orb.onpointerup=orb.onpointercancel=orb.onlostpointercapture=e=>{
+   if(!start||start.id!==e.pointerId)return;
+   start=null;
+   if(drag)persist();
+   else if(e.type==='pointerup')entry.click();
+ };
+ // The pointer-up above opens immediately even if a WebView suppresses click.
+ orb.onclick=()=>{
+   if(!drag&&$('layer').hidden)entry.click();
+   drag=false;
+ };
  globalThis.addEventListener?.('resize',place);
+ viewport?.addEventListener('resize',place);
+ viewport?.addEventListener('scroll',place);
  for(const k of Object.keys(fadeDefaults)){
    const input=$('fade'+k);
    input.onchange=()=>{cfg[k]=timing({[k]:input.value},k);input.value=cfg[k];persist()};

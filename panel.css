@@ -96,8 +96,8 @@ summary{cursor:pointer;color:var(--head)}
 .sound-editor input,.sound-editor select{padding:7px}
 #mine:empty:before{content:"还没有收录素材";font-size:13px;color:var(--hint)}
 #commitImport{width:100%}
-#orb{position:fixed;z-index:1;pointer-events:auto;touch-action:none;display:grid;place-items:center;padding:2px;background:var(--card);border:1px solid var(--line);box-shadow:0 3px 12px #39275833;border-radius:36%;opacity:.93;cursor:grab}
-#orb svg{height:100%;width:100%}
+#orb{position:fixed;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;z-index:1;pointer-events:auto;touch-action:none;display:grid;place-items:center;padding:2px;background:var(--card);border:1px solid var(--line);box-shadow:0 3px 12px #39275833;border-radius:36%;opacity:.93;cursor:grab}
+#orb svg{display:block;pointer-events:none;height:100%;width:100%}
 #layer{z-index:2}
 .fold{display:grid;gap:9px;grid-template-columns:minmax(0,1fr)}
 details>.fold{margin-top:10px}

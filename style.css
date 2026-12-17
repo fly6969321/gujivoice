@@ -3,6 +3,7 @@
 #guji-gramophone-open strong{flex:1;font-family:"DrawGen Round","DrawGen Common",sans-serif}
 #guji-gramophone-open span{font-size:21px;line-height:1}
 #guji-gramophone{position:fixed!important;inset:0!important;z-index:2147482000!important;pointer-events:none!important;display:block!important;background:none!important;}
+#chat.guji-double-tap .mes_text{touch-action:manipulation}
 /* Native text ranges preserve the layout and leave the message DOM intact. */
 #chat .mes_text::highlight(guji-current),#chat .mes_text *::highlight(guji-current){color:var(--guji-ink,#fff);background-color:var(--guji-hi,#7653b2);text-shadow:none;text-decoration:underline}
 #chat .mes_text::highlight(guji-unread),#chat .mes_text *::highlight(guji-unread){color:transparent;text-shadow:none;text-decoration-color:transparent}

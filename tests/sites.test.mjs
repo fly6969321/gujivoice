@@ -17,7 +17,7 @@ test('同名站点按档案区分，列表和正文使用同一站点，不改�
  const ctx=host(),signal=new AbortController().signal;
  const main=structuredClone(ctx.chatCompletionSettings);
  assert.deepEqual(sites(ctx).map(item=>item.source),['custom','custom','manual']);
- const cfg={site:'profile:a',model:'second',rules:'配音'};
+ const cfg={site:'profile:a',model:'second',rules:'配音',temperature:.4,top_p:.9,max_tokens:1500};
  const before=structuredClone(ctx.extensionSettings);
  globalThis.SillyTavern={getContext:()=>ctx};
  const sent=[];

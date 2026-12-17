@@ -1,0 +1,90 @@
+// Optional standalone Chromium test. All requests, including the MP3s, stay local.
+import {createRequire} from 'node:module';
+import {test} from 'node:test';
+import {fileURLToPath} from 'node:url';
+import assert from 'node:assert/strict';
+const {chromium}=createRequire(import.meta.url)('playwright');
+const html=`<!doctype html>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<style>body{margin:10px} .mes_text{font:22px/2 sans-serif}#chat{height:92vh;overflow:auto}</style>
+<div id="extensions_settings2"></div>
+<div id="chat">
+ <div class="mes" mesid="0"><div class="mes_buttons"></div><div class="mes_text">
+   <p>窗外下雨。<b>有人敲门。</b></p><p>她走近了，抬起手。</p><button>不读按钮</button>
+ </div></div>
+</div>
+<script>
+const cfg=JSON.parse(localStorage.getItem('preferences')||'{"orbEnabled":false,"speed":10}');
+const ctx={extensionSettings:{gujiGramophone:cfg},chatId:'fixture',characterId:1,
+ chat:[{mes:'窗外下雨。有人敲门。她走近了，抬起手。'}],
+ saveSettingsDebounced(){localStorage.setItem('preferences',JSON.stringify(ctx.extensionSettings.gujiGramophone))}};
+window.SillyTavern={getContext:()=>ctx};
+for(const type of ['click','dblclick','touchend','pointerup'])
+ document.querySelector('#chat').addEventListener(type,e=>e.stopPropagation());
+window.played=[];
+const orig=AudioBufferSourceNode.prototype.start;
+AudioBufferSourceNode.prototype.start=function(...args){played.push(this.buffer.duration);return orig.apply(this,args)};
+</script>
+<script type="module" src="/index.js"></script>`;
+test('手机触摸开启小鸡，正文连点从指定字开始，同一次手势只播放一次，暂停后可跳读',async()=>{
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM||undefined});
+ try{
+   const page=await browser.newPage({viewport:{width:390,height:804},hasTouch:true,isMobile:true,locale:'zh-CN'});
+   const errors=[];
+   page.on('pageerror',e=>errors.push(e.message));
+   page.setDefaultTimeout(4600);
+   await page.route('**/*',route=>{
+     const url=new URL(route.request().url());
+     if(url.origin!=='https://guji.test')return route.abort();
+     if(url.pathname==='/')return route.fulfill({contentType:'text/html;charset=utf-8',body:html});
+     if(!/^\/(?:[\w.-]+\.(?:js|css)|audio\/[\w.-]+\.mp3)$/.test(url.pathname))return route.abort();
+     return route.fulfill({path:fileURLToPath(new URL('..'+url.pathname,import.meta.url))});
+   });
+   const el=id=>page.locator('#guji-gramophone').locator('#'+id);
+   const status=()=>page.evaluate(()=>GujiGramophone.getProgress());
+   const current=()=>page.evaluate(()=>[...CSS.highlights.get('guji-current')].join(''));
+   const point=async(selector,n)=>page.locator(selector).evaluate((el,n)=>{
+     const r=document.createRange();r.setStart(el.firstChild,n);r.setEnd(el.firstChild,n+1);
+     const b=r.getBoundingClientRect();return [b.left+b.width*.68,b.top+b.height/2];
+   },n);
+   const pair=async xy=>{await page.touchscreen.tap(...xy);await page.touchscreen.tap(...xy)};
+   await page.goto('https://guji.test/');
+   await el('orb').waitFor({state:'visible'});
+   const box=await el('orb').boundingBox();
+   assert.equal(box.width,38);assert.ok(box.x>300&&box.x+box.width<=390&&box.y<766);
+   await page.mouse.move(box.x+19,box.y+19);
+   await page.mouse.down();await page.mouse.move(80,440,{steps:6});await page.mouse.up();
+   assert.equal(await el('layer').isVisible(),false);
+   const moved=await el('orb').boundingBox();assert.ok(moved.x<90&&moved.y<445);
+   await page.reload();await el('orb').waitFor({state:'visible'});
+   assert.ok(Math.abs((await el('orb').boundingBox()).x-moved.x)<2);
+   await el('orb').tap();await el('layer').waitFor({state:'visible'});await el('close').tap();
+   await page.locator('.mes_text button').tap();await page.locator('.mes_text button').tap();
+   assert.equal((await status()).state,'idle');
+   const knock=await point('.mes_text b',2);
+   await pair(knock);
+   await page.waitForFunction(()=>GujiGramophone.getProgress().state==='playing');
+   assert.equal(await current(),'敲');
+   await page.waitForTimeout(520);
+   assert.equal(await current(),'敲');
+   assert.equal(Math.floor((await status()).position),7);
+   assert.equal(await page.evaluate(()=>played.filter(duration=>duration<4).length),1);
+   await page.locator('.guji-floor button').first().tap();
+   assert.equal((await status()).state,'paused');
+   await pair(await point('.mes_text p:nth-child(2)',2));
+   await page.waitForFunction(()=>GujiGramophone.getProgress().state==='playing');
+   assert.equal(await current(),'近');
+   await page.evaluate(()=>GujiGramophone.stop());
+   await page.mouse.dblclick(...knock);
+   await page.waitForFunction(()=>GujiGramophone.getProgress().state==='playing');
+   assert.equal(await current(),'敲');
+   await page.evaluate(()=>GujiGramophone.stop());
+   await el('orb').tap();await page.locator('[data-tab=settings]').tap();
+   await el('orbEnabled').uncheck();await el('save').tap();
+   await page.reload();
+   await page.waitForFunction(()=>!!window.GujiGramophone);
+   assert.equal(await el('orb').isVisible(),false);
+   assert.deepEqual(errors,[]);
+ }finally{await browser.close()}
+});

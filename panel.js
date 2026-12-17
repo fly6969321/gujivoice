@@ -31,7 +31,7 @@ export function mount(){
  const host=document.createElement('div');host.id='guji-gramophone';document.body.append(host);
  const root=host.attachShadow({mode:'open'});
  root.innerHTML=`<link rel="stylesheet" href="${new URL('./panel.css',import.meta.url).href}">
- <button id="orb" title="咕叽留声机" aria-label="打开咕叽留声机" hidden>${art}</button>
+ <button type="button" id="orb" title="咕叽留声机" aria-label="打开咕叽留声机" hidden>${art}</button>
  <div id="layer" hidden>
  <section id="main" role="dialog" aria-modal="true" aria-label="${title}">
  <header class="row"><div class="brand">${art}</div><h1>${title}</h1>${button('theme','moon','切换日夜')}${button('close','close','收起')}</header>
@@ -56,12 +56,6 @@ export function mount(){
  ${[['music','纯音乐'],['ambient','环境声'],['fx','动作音'],['wait','等待音']].map(([id,label])=>`<span>${label}</span><input type="number" id="fade${id}In" aria-label="${label}淡入" min="0" max="8" step="0.01"><input type="number" id="fade${id}Out" aria-label="${label}淡出" min="0" max="8" step="0.01">`).join('')}
  </div><button id="fadeReset">恢复默认淡入淡出</button></div></details></div>
  <div class="card" id="queue"><div class="row"><h3>本轮声音</h3><button id="editCurrent">调整本楼</button></div><div id="list"></div></div>
- <details class="card"><summary>助眠 · 定时混音</summary><div class="fold">
- <label>配乐<select id="sleepMusic"></select></label>
- <div class="row duo"><label>环境一<select id="sleepA"></select></label><label>环境二<select id="sleepB"></select></label></div>
- <label class="row mode">播放时长<select id="sleepTime"><option value="5">5 分钟</option><option value="15" selected>15 分钟</option><option value="30">30 分钟</option><option value="60">60 分钟</option></select></label>
- <p>只播放选中的声音，不读聊天。切到后台会暂停。</p>
- <div class="row duo"><button class="save" id="sleepGo">开始混音</button><button id="sleepStop">停止</button></div></div></details>
  </article>
  <article id="edit" hidden>
  <div class="card">
@@ -155,13 +149,7 @@ export function mount(){
  <div class="row"><select id="modelList" aria-label="副模型"></select><button id="fetchModels">拉取模型</button></div>
  <input id="model" aria-label="手填副模型" placeholder="手动输入模型名">
  <button id="apiTest">用示例测试副 API</button>
- <details><summary>提取预设与模型参数</summary><div class="fold">
- <div class="row"><select id="promptList" aria-label="提取预设"></select><button id="usePrompt">套用</button></div>
- <div class="row duo"><label>温度<input id="temperature" type="number" min="0" max="2" step="0.05" placeholder="默认"></label>
- <label>Top P<input id="top_p" type="number" min="0" max="1" step="0.05" placeholder="默认"></label>
- <label>输出上限<input id="max_tokens" type="number" min="1" placeholder="默认"></label></div>
- <textarea id="rules" rows="6" aria-label="提取提示词"></textarea><div class="row"><input id="promptName" maxlength="48" placeholder="我的预设名" aria-label="预设名称"><button id="savePrompt">存为预设</button></div>
- <div class="row duo"><button id="reset">恢复提示词</button><button id="dropPrompt">删除预设</button></div></div></details></div>
+ <label>提取提示词<textarea id="rules" rows="6" aria-label="提取提示词" placeholder="留空保存可恢复默认提示词"></textarea></label></div>
  <div class="card"><h3>在线音效库</h3>${toggle('net','自动搜索缺少的音效')}
  ${toggle('intimate','允许双方的亲密音效')}<p>开启后允许搜索带成人标记的动作音。标签可能不准，建议先试听再收录。</p><label>Freesound API Key<input id="fs" type="password" placeholder="留空使用 Openverse" autocomplete="off"></label>
  <p>留空即用 Openverse，免注册，有限流。Freesound 非商用免费，填入 Client secret/Api key 后保存，播放 MP3 预览版。</p>
@@ -174,7 +162,7 @@ export function mount(){
  <input id="prefsFile" type="file" accept=".json" hidden><p>仅备份阅读、声音设置与提示词。导入保留原有站点、模型及密钥。</p>
  <pre id="logs">暂无记录</pre><button id="clearLogs">清空记录</button></div></details>
  <p>酒馆站点沿用酒馆的密钥。手填密钥保存在当前标签页的会话存储中。关闭标签页后可能需要重填。其他设置和素材独立保存。</p>
- <small>咕叽留声机 0.2.0 · 钢琴采样 Alexander Holm，CC BY 3.0</small>
+ <small>咕叽留声机 0.2.1 · 钢琴采样 Alexander Holm，CC BY 3.0</small>
  </article></div>
  <div id="notice" role="status">点角色楼层的 ▶ 开始随读，或先试听「雨夜来信」</div>
  </section></div>

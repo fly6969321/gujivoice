@@ -1,5 +1,4 @@
 import {channels,story,demo,auditionPlan,auditionTrack,hash,rules,offline,analyze,request,clamp} from './score.js';
-import {parameters,bindPresets,tuning} from './prompts.js';
 import {bindMaterials} from './materials.js';
 import {mount,icon} from './panel.js';
 import {Bank,search,measure} from './library.js';
@@ -8,12 +7,13 @@ import {route} from './acoustics.js';
 import {bindArrangement,normalizeCue} from './arrange.js';
 import {bindPacks} from './packs.js';
 import {extras,flags,texts,bindPreferences} from './preferences.js';
-import {Reader,readFloor,pointInFloor,maskStory} from './reader.js';
+import {bindReadingGestures} from './gestures.js';
+import {Reader,readFloor,pointInFloor,maskStory,omit} from './reader.js';
 import {Player,keyOf} from './player.js';
 
 const context=()=>globalThis.SillyTavern?.getContext?.();
 const moduleName='gujiGramophone';
-const defaults={...extras,...tuning,promptPresets:[],speed:60,readMode:'highlight',site:'',siteModels:{},music:34,ambient:29,fx:55,mb:100,auto:false,follow:false,tap:true,night:false,
+const defaults={...extras,controlsVersion:1,speed:60,readMode:'highlight',site:'',siteModels:{},music:34,ambient:29,fx:55,mb:100,auto:false,follow:false,tap:true,night:false,
  ai:false,net:false,intimate:false,base:'',model:'',rules,hidden:[]};
 function messageNode(id){return document.querySelector('#chat .mes[mesid="'+id+'"] .mes_text')}
 function room(){
@@ -39,19 +39,28 @@ function init(){
  const {root,$,host,entry,close}=mount();
  const previous=c.extensionSettings?.[moduleName]||{};
  const scope=previous.scope||Math.random().toString(36).slice(2)+Date.now();
- const cfg={...defaults,...previous,scope};
+ const cfg={...defaults,scope};
+ for(const k of Object.keys(defaults))if(Object.hasOwn(previous,k))cfg[k]=previous[k];
+ // 0.2.0 saved false even when the user had never touched the floating button.
+ const upgrading=!previous.controlsVersion;
+ if(upgrading)cfg.orbEnabled=true;
+ if(typeof cfg.rules!=='string'||!cfg.rules.trim())cfg.rules=rules;
  if(!cfg.site)cfg.site=previous.base?'manual':sites(c)[0].id;
  if(!previous.readMode&&cfg.speed===360)cfg.speed=defaults.speed;
  cfg.speed=clamp(Math.round(cfg.speed),10,1500,60);
  const target=id=>buildTarget(id,cfg);
  const tokenSlot='gujiAudio.session.'+scope;
+ // Retain inactive, user-authored text without loading it into the editor or requests.
+ const oldPrompts=Array.isArray(previous.promptPresets)?previous.promptPresets
+   .filter(p=>typeof p?.rules==='string').map(({name,rules})=>({name,rules})):[];
  function persist(){
    const values={scope};for(const k of Object.keys(defaults))values[k]=cfg[k];
+   if(oldPrompts.length)values.promptPresets=oldPrompts;
    context().extensionSettings[moduleName]=values;context().saveSettingsDebounced();
  }
  let secrets={};try{secrets=JSON.parse(sessionStorage.getItem(tokenSlot)||'{}')}catch{}
  cfg.key=secrets.base===cfg.base?secrets.key||'':'';cfg.fs=secrets.fs||'';
- if(!previous.scope||!previous.readMode)persist();
+ if(upgrading||!previous.scope||!previous.readMode)persist();
  const history=[];
  const say=t=>{
    $('notice').textContent=t;
@@ -64,8 +73,9 @@ function init(){
  const ready=bank.init().then(()=>true,()=>{say('当前浏览器无法使用本地声音库，仍可播放内置声音');return false});
  let previousFloor=null,active=null,run=null,armed=false,findCtl=null;
  let revision=0,autoTimer,followTimer,preview=null,preCtl,previewCtx;
- const reader=new Reader(),chat=document.getElementById('chat');
- let lastPaint=-1,userScroll=0,editCtl,editor,clickTimer,testCtl;
+ const reader=new Reader();
+ let chat,observer,resetGestures;
+ let lastPaint=-1,userScroll=0,editCtl,editor,testCtl;
 
  const player=new Player(cfg,bank,paint);
  function showSource(result=''){
@@ -101,7 +111,8 @@ function init(){
    if(!bar)return;
    const found=bar.querySelector('.guji-floor');
    if(!cfg.enabled||!msg||msg.is_user||msg.is_system){found?.remove();return}
-   if(found){updateFloor(found);return}
+   if(found?.firstElementChild?.onclick){updateFloor(found);return}
+   found?.remove();
    const el=document.createElement('span'),toggle=document.createElement('button'),cancel=document.createElement('button');
    el.className='guji-floor';toggle.type=cancel.type='button';
    cancel.innerHTML=icon('stop');cancel.title='停止随读，恢复全文';cancel.setAttribute('aria-label',cancel.title);
@@ -114,7 +125,17 @@ function init(){
    });
    el.append(toggle,cancel);bar.prepend(el);updateFloor(el);
  }
- function scan(){chat?.querySelectorAll('.mes[mesid]').forEach(addButtons)}
+ function scan(){
+   const current=document.getElementById('chat');
+   if(current!==chat){
+     observer?.disconnect();chat=current;
+     if(chat){
+       prefs.refresh();
+       observer?.observe(chat,{subtree:true,childList:true,attributes:true,attributeFilter:['mesid']});
+     }
+   }
+   chat?.querySelectorAll('.mes[mesid]').forEach(addButtons);
+ }
  function redraw(){
    if(!active?.floor||!['playing','paused'].includes(player.state))return;
    reader.attach(active.floor,cfg);reader.draw(Math.floor(player.position));
@@ -144,7 +165,6 @@ function init(){
  function timeline(){
    const l=$('list');l.replaceChildren();
    const cues=player.cues;
-   if(player.book?.sleep){l.textContent='定时播放中，可随时暂停或停止';return}
    if(!cues.length)l.textContent=player.book?'沿用当前环境，暂无新音效':'播放后显示声音和触发段落';
    for(const cue of cues){
      const val=player.clips.get(keyOf(cue));
@@ -179,15 +199,6 @@ function init(){
      if(!reader.view)reader.attach(active.floor,cfg);
      reader.draw(at,playing&&$('layer').hidden&&performance.now()>=userScroll);
    }
-   if(p.book?.sleep){
-     const t=total-at;
-     $('pos').textContent='剩余 '+Math.floor(t/60)+' 分 '+t%60+' 秒';
-     $('track').textContent='定时混音';
-     $('sub').textContent=p.cues.map(clipName).join(' · ');
-     $('time').textContent=p.state==='ended'?'已结束':p.state==='paused'?'已暂停':'助眠';
-     if(why==='ended')say('定时混音已结束');
-     return;
-   }
    $('pos').textContent=total?'第 '+Math.min(at+1,total)+' 字 · 共 '+total+' 字':'';
    const music=p.loops.music?.c,amb=p.loops.ambient?.c;
    const current=p.book?.rows.find(r=>r.end>at)||p.book?.rows.at(-1);
@@ -205,7 +216,7 @@ function init(){
    if(why==='ended'&&p.hold)say('本楼读完，音乐和环境声延续到下一楼');
  }
  function disarm(){
-   clearTimeout(autoTimer);clearTimeout(followTimer);clearTimeout(clickTimer);armed=false;reader.clear();
+   clearTimeout(autoTimer);clearTimeout(followTimer);resetGestures?.();armed=false;reader.clear();
    run?.abort();run=null;revision++;active=null;player.interrupt();
    $('play').disabled=$('fresh').disabled=false;paint('stop');
  }
@@ -225,7 +236,7 @@ function init(){
  }
  async function preparePlan(goal,beds,signal,force=false){
    const assets=bank.assets,model=cfg.ai;
-   const key=goal.identity+':'+hash(JSON.stringify(['v5',model?[cfg.model,siteKey(context(),cfg),cfg.rules,parameters(cfg),cfg.net,cfg.intimate]:null,
+   const key=goal.identity+':'+hash(JSON.stringify(['v5',model?[cfg.model,siteKey(context(),cfg),cfg.rules,cfg.net,cfg.intimate]:null,
      assets.map(v=>[v.id,v.kind,v.name]),Object.values(beds).map(keyOf)]));
    const manualKey='edit:'+goal.identity;
    const mode=model?'副 API · '+cfg.model:'离线匹配';
@@ -255,7 +266,7 @@ function init(){
    }
    return {plan,status:mode};
  }
- async function start(id,force=false,carry=false,offset=0,provided=null){
+ async function start(id,force=false,carry=false,offset=null,provided=null){
    requireEnabled();editCtl?.abort();editor?.close();
    if(id!==-1){
      endPreview();
@@ -281,6 +292,8 @@ function init(){
    say(sample?'准备试听…':cfg.ai?'正在整理本轮声音…':'正在加载本地素材…');
    showSource(sample?'独立试听 · 雨夜来信':goal.id+' 楼 · 正在匹配声音…');
    try{
+     // Mark the chosen character while the model and clips are loading.
+     if(goal.floor&&offset!==null){reader.attach(goal.floor,cfg);reader.draw(offset)}
      await player.unlock();await ready;
      if(!valid())return;
      const result=sample?{plan:auditionPlan(goal.book),status:'独立试听 · 雨夜来信'}:
@@ -289,7 +302,7 @@ function init(){
      const status=(sample?'':goal.id+' 楼 · ')+result.status;
      if(!valid())return;
      showSource(status+(plan.length?' · '+plan.length+' 处声音':' · 无新增声音'));
-     await player.load(goal.book,plan,beds,armed,signal,offset);
+     await player.load(goal.book,plan,beds,armed,signal,offset??0);
      if(!valid())return;
      if(failed)warn(status);else say(status);
    }catch(e){
@@ -312,7 +325,7 @@ function init(){
  $('play').onclick=togglePlay;
  $('stop').onclick=stop;
  $('demo').onclick=guard(()=>start(-1));
- $('redo').onclick=guard(()=>active?.id===-2?startSleep():start(active?.id));
+ $('redo').onclick=guard(()=>start(active?.id));
  $('fresh').onclick=guard(()=>{
    return start(selectedId(),true);
  });
@@ -347,17 +360,16 @@ function init(){
  }
  toggleTheme();
  $('theme').onclick=()=>{cfg.night=!cfg.night;toggleTheme();redraw();persist()};
- const checks=[...flags,'auto','ai','net','intimate','tap','follow'],fields=[...texts,...Object.keys(tuning),'base','key','fs','rules'];
+ const checks=[...flags,'auto','ai','net','intimate','tap','follow'],fields=[...texts,'base','key','fs','rules'];
  for(const k of checks)$(k).checked=cfg[k];
  for(const k of fields)$(k).value=cfg[k];
- const prefs=bindPreferences({$,cfg,persist,chat,entry,guard,say,apply(data){
+ const prefs=bindPreferences({$,cfg,persist,entry,guard,say,apply(data){
    stop();Object.assign(cfg,data);toggleTheme();setSpeed(cfg.speed,false);
    $('readMode').value=cfg.readMode;refreshRanges.forEach(fn=>fn());
    for(const k of checks)if(k in data)$(k).checked=cfg[k];
    for(const k of texts)$(k).value=cfg[k];
    scan();
  }});
- bindPresets({$,cfg,guard,say,persist});
  const siteControls=bindSites({$,ctx:context,cfg,say,guard,request});
  root.querySelector('[data-tab="settings"]').addEventListener('click',siteControls.refresh);
  entry.addEventListener('click',siteControls.refresh);
@@ -373,24 +385,19 @@ function init(){
    }
    maskStory('',{omitLines:val.omitLines});
    if(!val.rules)val.rules=rules;
-   const params=parameters(val);
-   for(const k of Object.keys(tuning)){
-     val[k]=String(params[k]??'');$(k).value=val[k];
-   }
+   $('rules').value=val.rules;
    if(!val.auto){armed=false;player.hold=false;if(player.state==='ended')disarm()}else if(active?.id>=0){armed=true;player.hold=true}
    if(run&&(cfg.site!==val.site||cfg.model!==val.model||cfg.ai!==val.ai||cfg.net!==val.net||cfg.intimate!==val.intimate||cfg.base!==val.base||cfg.fs!==val.fs||cfg.key!==val.key))disarm();
    if(cfg.intimate!==val.intimate||cfg.fs!==val.fs){findCtl?.abort();results=[];drawResults();endPreview()}
    if(!val.enabled||['readFrom','readTo','omitLines'].some(k=>cfg[k]!==val[k]))stop();
    if(!val.enabled)findCtl?.abort();
    editCtl?.abort();editor?.close();testCtl?.abort();
-   Object.assign(cfg,val);prefs.refresh();scan();
+   resetGestures();Object.assign(cfg,val);prefs.refresh();scan();
    persist();
    sessionStorage.setItem(tokenSlot,JSON.stringify({base:val.base,key:val.key,fs:val.fs}));
    if(!active)showSource();
    renderLibrary();say('已保存，提取设置在下次分析时生效');
  });
- $('reset').onclick=()=>{$('rules').value=rules;say('已填入默认提示词，保存后生效')};
-
  function endPreview(){
    preCtl?.abort();
    if(preview){preview.stop();preview=null}
@@ -428,32 +435,6 @@ function init(){
    src.onended=()=>{graph.disconnect();if(preview===src){preview=null;say('试听结束')}};
    src.start(start,clip.offset,seconds);say('效果试听 · '+clip.item.name);
  }
- function populateSleep(){
-   for(const [id,kind,initial] of [['sleepMusic','music','still'],['sleepA','ambient','window'],['sleepB','ambient','']]){
-     const select=$(id),last=select.dataset?.ready?select.value:initial;
-     select.replaceChildren();
-     for(const item of [{id:'',name:'关闭'},...bank.assets.filter(i=>i.kind===kind)]){
-       const option=document.createElement('option');option.value=item.id;option.textContent=item.name;select.append(option);
-     }
-     if(select.dataset)select.dataset.ready='1';
-     select.value=last;if(!select.value)select.value='';
-   }
- }
- async function startSleep(){
-   requireEnabled();
-   const ids=[$('sleepMusic').value,$('sleepA').value,$('sleepB').value];
-   const cues=ids.flatMap((id,i)=>id&&ids.indexOf(id)===i?[{kind:i?'ambient':'music',id,at:0,line:1,gain:.74,layer:i===2?2:1}]:[]);
-   if(!cues.length)throw Error('至少选择一个声音');
-   const book={rows:[],total:60*clamp($('sleepTime').value,1,120,15),sleep:true};
-   stop();const signal=(run=new AbortController()).signal;
-   active={id:-2,book,valid:()=>true};armed=false;
-   try{
-     await player.unlock();await ready;signal.throwIfAborted();
-     await player.load(book,cues,{},false,signal);
-     signal.throwIfAborted();showSource('定时混音 · 不读取剧情');say('定时混音已开始');
-   }catch(e){if(!signal.aborted)stop();throw e}
- }
- $('sleepGo').onclick=guard(startSleep);$('sleepStop').onclick=stop;
  async function counts(){
    if(!await ready)return;
    try{
@@ -554,7 +535,7 @@ function init(){
  function renderLibrary(){
    $('usage').textContent=(bank.size/1048576).toFixed(1)+' MB · '+bank.info.filter(i=>i.temporary).length+' 条';
    $('source').textContent=(cfg.fs?'Freesound':'Openverse')+' · 仅搜索 CC0 素材，请试听后再收录';
-   populateSleep();materials.render();$('cached').replaceChildren();$('builtins').replaceChildren();
+   materials.render();$('cached').replaceChildren();$('builtins').replaceChildren();
    for(const item of bank.assets.filter(i=>i.builtin)){
      row($('builtins'),item.name,channels[item.kind],[['试听',()=>listen(item)]]);
    }
@@ -596,9 +577,8 @@ function init(){
    if(!node||!node.contains(p)||p.closest('details,pre,button,textarea,a,.sdg-slot'))return null;
    return reader.lineAt(p);
  }
- scan();
- if(chat&&globalThis.MutationObserver){
-   const observer=new MutationObserver(changes=>{
+ if(globalThis.MutationObserver){
+   observer=new MutationObserver(changes=>{
      for(const change of changes){
        if(change.type==='attributes'){addButtons(change.target);continue}
        for(const node of change.addedNodes){
@@ -609,48 +589,39 @@ function init(){
        }
      }
    });
-   observer.observe(chat,{subtree:true,childList:true,attributes:true,attributeFilter:['mesid']});
  }
- let lastTap=null,lastDouble=0;
- function tapTarget(e){
-   const el=e.target;
-   if(!cfg.enabled||!$('layer').hidden||el.closest('button,input,select,a,summary,details,pre,code,.sdg-slot,.jijiphone-embed,[data-jijiphone],.statusbar,[data-status-bar]'))return null;
-   const mes=el.closest('.mes_text')?.closest('.mes[mesid]');if(!mes)return null;
-   const id=Number(mes.getAttribute('mesid')),m=context().chat[id];
-   return m&&!m.is_user&&!m.is_system?id:null;
- }
- const doubleStart=guard(async(e,id)=>{
-   clearTimeout(clickTimer);lastTap=null;
-   if(!cfg.doubleTap||id==null)return;
-   const now=performance.now();
-   if(lastDouble&&now-lastDouble<180)return;
-   lastDouble=now;
-   const same=active?.id===id&&active.valid()&&reader.view;
-   const floor=same?{...reader.floor,runs:reader.runs}:target(id).floor;
-   const at=pointInFloor(floor,e);if(at==null)return;
-   getSelection()?.removeAllRanges?.();
-   if(same){
-     player.seek(at,true);
-     if(player.state==='paused')await player.resume();
-   }else await start(id,false,false,at);
- });
- chat?.addEventListener('dblclick',e=>doubleStart(e,tapTarget(e)));
- chat?.addEventListener('click',e=>{
-   const id=tapTarget(e);if(id==null)return;
-   const now=performance.now(),t=lastTap;
-   if(cfg.doubleTap&&t&&t.id===id&&now-t.time<=330&&Math.hypot(e.clientX-t.x,e.clientY-t.y)<26){
-     doubleStart(e,id);return;
+ scan();
+ resetGestures=bindReadingGestures({
+   cfg,
+   eligible(id,el){
+     if(!$('layer').hidden||el.closest(omit))return false;
+     const m=context().chat[id];
+     return m&&!m.is_user&&!m.is_system;
+   },
+   double:guard(async(e,id)=>{
+     if(chat!==document.getElementById('chat'))scan();
+     const same=active?.id===id&&active.valid()&&reader.view&&reader.floor.node===e.floor&&reader.connected();
+     const floor=same?{...reader.floor,runs:reader.runs}:target(id).floor;
+     const at=pointInFloor(floor,e);
+     if(at==null){warn('请双击可读的剧情正文');return}
+     document.getSelection()?.removeAllRanges();
+     clearTimeout(followTimer);userScroll=0;
+     if(same&&['playing','paused'].includes(player.state)){
+       player.seek(at,true);
+       if(player.state==='paused')await player.resume();
+     }else await start(id,false,false,at);
+   }),
+   single(e,id){
+     if(active?.id!==id||!active.valid())return;
+     const r=anchor(e.target.closest('p,li,blockquote'));
+     if(r)player.seek(r.start,true);
    }
-   lastTap={time:now,x:e.clientX,y:e.clientY,id};
-   if(!cfg.tap||!getSelection()?.isCollapsed)return;
-   const r=anchor(e.target.closest('p,li,blockquote'));
-   if(!r)return;
-   clearTimeout(clickTimer);
-   const ver=revision,seek=()=>{if(ver===revision&&active?.id===id&&getSelection()?.isCollapsed)player.seek(r.start,true)};
-   if(cfg.doubleTap&&e.detail)clickTimer=setTimeout(seek,340);else seek();
  });
- for(const name of ['touchmove','wheel'])chat?.addEventListener(name,()=>userScroll=performance.now()+1200,{passive:true});
- chat?.addEventListener('scroll',()=>{
+ for(const name of ['touchmove','wheel'])document.addEventListener(name,e=>{
+   if(chat?.contains(e.target))userScroll=performance.now()+1200;
+ },{passive:true,capture:true});
+ document.addEventListener('scroll',e=>{
+   if(e.target!==chat)return;
    if(!cfg.follow||!$('layer').hidden||performance.now()>userScroll||!active||active.id<0)return;
    clearTimeout(followTimer);
    followTimer=setTimeout(()=>{
@@ -663,14 +634,14 @@ function init(){
        break;
      }
    },320);
- },{passive:true});
+ },{passive:true,capture:true});
  const events=c.eventTypes||c.event_types;
  const on=(key,cb)=>{if(events?.[key])c.eventSource?.on(events[key],cb)};
  on('CONNECTION_PROFILE_LOADED',siteControls.refresh);
- on('CHAT_CHANGED',()=>{previousFloor=null;lastTap=null;$('cleanResult').textContent='';$('cleanResult').hidden=true;stop();scan();say('已切换聊天，点播放开始新故事')});
+ on('CHAT_CHANGED',()=>{previousFloor=null;streaming=false;pending=undefined;$('cleanResult').textContent='';$('cleanResult').hidden=true;stop();scan();say('已切换聊天，点播放开始新故事')});
  on('CHARACTER_DELETED',()=>stop());
  const invalidated=()=>{
-   clearTimeout(autoTimer);
+   clearTimeout(autoTimer);resetGestures();
    if(previousFloor&&!context().chat[previousFloor.id])previousFloor=null;
    if(editCtl&&!editCtl.signal.aborted&&!editor.valid()){editCtl.abort();editor.close()}
    if(active&&active.id>=0&&!active.valid()){
@@ -710,7 +681,7 @@ function init(){
  on('GENERATION_ENDED',()=>{streaming=false;invalidated();upcoming(pending);pending=undefined});
  on('GENERATION_STOPPED',()=>{streaming=false;pending=undefined;invalidated()});
  document.addEventListener('visibilitychange',()=>{
-   if(document.hidden){endPreview();clearTimeout(autoTimer);if(player.state==='playing')player.pause();else if(player.state!=='paused')disarm()}
+   if(document.hidden){resetGestures();endPreview();clearTimeout(autoTimer);if(player.state==='playing')player.pause();else if(player.state!=='paused')disarm()}
  });
  // Local extension hook only. No voice vendor, prompt or upload is enabled by this plug-in.
  let voice;

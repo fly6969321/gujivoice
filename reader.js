@@ -1,6 +1,6 @@
 import {clean,story} from './score.js';
 
-const omit='script,style,iframe,pre,code,svg,details,button,textarea,select,input,[hidden],[aria-hidden=true],.mes_reasoning,.mes_buttons,.sdg-slot,.sdg-marker,.mes_img_container,.statusbar,[data-status-bar],[data-jijiphone],.jijiphone-embed';
+export const omit='script,style,iframe,pre,code,svg,details,button,textarea,select,input,[hidden],[aria-hidden=true],.mes_reasoning,.mes_buttons,.sdg-slot,.sdg-marker,.mes_img_container,.statusbar,[data-status-bar],[data-jijiphone],.jijiphone-embed';
 const blocks='p,div,li,blockquote,h1,h2,h3,h4,h5,h6,tr';
 // The very same walk supplies both the sound cues and the on-screen letters.
 // Offsets inside a DOM Text are UTF-16. The audio clock counts Unicode code points.
@@ -55,7 +55,11 @@ export function positionAt(floor,node,offset){
 }
 export function pointInFloor(floor,event){
  const x=event.clientX,y=event.clientY;
- const caret=document.caretPositionFromPoint?.(x,y)||document.caretRangeFromPoint?.(x,y);
+ let caret;
+ try{caret=document.caretPositionFromPoint?.(x,y)}catch{}
+ if(caret?.offsetNode?.nodeType!==3){
+   try{caret=document.caretRangeFromPoint?.(x,y)}catch{}
+ }
  const node=caret?.offsetNode||caret?.startContainer;
  let offset=caret?.offset??caret?.startOffset;
  if(node?.nodeType===3&&floor.node.contains(node)){
@@ -73,8 +77,10 @@ export function pointInFloor(floor,event){
      return positionAt(floor,run.node,run.offsets[0]+extra+offset);
    }
  }
- const p=event.target.closest('p,li,blockquote,div');
- return floor.runs.find(r=>r.parent&&p?.contains(r.parent))?.row.start??null;
+ // Some mobile WebViews return the container or no caret for styled text.
+ const p=event.target.closest(blocks);
+ const block=p&&floor.node.contains(p)?p:floor.node;
+ return floor.runs.find(r=>r.parent&&block.contains(r.parent))?.row.start??null;
 }
 export function readFloor(node,cfg){
  if(!node||node.closest('[hidden],[aria-hidden=true]'))throw Error('该楼正文尚未显示，等加载完成再播放');
