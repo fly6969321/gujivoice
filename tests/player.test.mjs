@@ -169,3 +169,15 @@ test('正常跟读小幅迟到可播放，超过时限和切换楼层不补播',
    }finally{p.interrupt()}
  }
 });
+
+test('长剧情动作按片段淡出，循环素材只在指定时长内循环，单次素材不重复',async()=>{
+ const p=harness();
+ try{
+   await p.unlock();
+   const play=(length,loop,params={})=>p.source({kind:'fx',id:'p206',gain:.8,...params},
+     {item:{pack:true,loop},buffer:{duration:length},scale:1,offset:0},false);
+   const long=play(63,true);assert.equal(long.ends,6);assert.equal(long.src.loop,false);
+   const repeated=play(1,true,{seconds:4});assert.equal(repeated.ends,4);assert.equal(repeated.src.loop,true);
+   const once=play(1,false,{seconds:4});assert.equal(once.ends,1);assert.equal(once.src.loop,false);
+ }finally{p.interrupt()}
+});

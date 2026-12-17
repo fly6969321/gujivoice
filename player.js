@@ -1,3 +1,4 @@
+import {packItem} from './story-pack.js';
 import {route,timing,buzz} from './acoustics.js';
 import {finalBeds,clamp} from './score.js';
 const cueBus=c=>c.kind==='fx'&&c.wait?'wait':c.kind;
@@ -34,9 +35,15 @@ export class Player{
  }
  source(c,clip,loop){
    const a=this.ac,src=a.createBufferSource(),bus=cueBus(c);
-   src.buffer=clip.buffer;src.loop=loop;
+   const packFx=!loop&&clip.item?.pack;
+   // Loopable actions are short, bounded cues. A one-shot never repeats.
+   const repeat=packFx&&clip.item.loop;
+   const duration=clip.buffer.duration-clip.offset||3;
+   const cap=packFx?Math.min(c.seconds||Infinity,c.wait?18:clip.item.explicit?10:6):c.seconds||Infinity;
+   const len=Math.max(.01,repeat&&c.seconds?cap:Math.min(duration,cap));
+   src.buffer=clip.buffer;src.loop=loop||!!(repeat&&len>duration);
+   if(src.loop&&!loop)src.loopStart=clip.offset;
    const start=a.currentTime+(loop?0:c.delay||0);
-   const len=Math.max(.01,Math.min(clip.buffer.duration-clip.offset||3,c.seconds||Infinity));
    const {vol,pan,disconnect}=route(a,src,this.buses[bus],c,this.cfg,start,len);
    const level=clip.scale*c.gain*(clip.item?.volume??100)/100;
    vol.gain.value=0;
@@ -47,7 +54,7 @@ export class Player{
    }
    const item={c,clip,vol,src,pan,ends:start+len};
    src.onended=()=>{clearTimeout(item.timer);this.fx.delete(item);disconnect(item.stopped)};
-   if(!loop&&c.seconds)src.start(start,clip.offset,c.seconds);
+   if(!loop&&(c.seconds||packFx))src.start(start,clip.offset,len);
    else src.start(start,clip.offset);
    if(!loop&&this.cfg.vibration&&(c.vibrate??(clip.item?.vibration||/^(?:thunder|knock|lock|ping|doorClose_1)$/.test(c.id)))){
      const trigger=()=>{if(this.state==='playing')buzz(this.cfg,clip.item?.vibration||this.cfg.buzzMs||55)};
@@ -85,7 +92,10 @@ export class Player{
    const wanted=Object.values(finalBeds(this.cues,this.startState,pos));
    // Keep distant network lookups out of the way of early retries.
    const horizon=Math.max(this.cfg.speed*.55,30);
-   const list=wanted.concat(this.cues.filter(c=>c.id!=='stop'&&c.at>=pos&&c.at<=pos+(c.id==='net'?horizon:Math.max(horizon,160))));
+   const list=wanted.concat(this.cues.filter(c=>{
+     const ahead=packItem(c.id)?Math.max(18,this.cfg.speed*.32):c.id==='net'?horizon:Math.max(horizon,160);
+     return c.id!=='stop'&&c.at>=pos&&c.at<=pos+ahead;
+   }));
    const needed=new Set(list.map(keyOf));
    for(const [k,value] of this.clips)if(!needed.has(k)){
      value.controller?.abort();this.clips.delete(k);
@@ -104,7 +114,7 @@ export class Player{
        if(signal.aborted||this.clips.get(k)!==pending)return;
        this.clips.set(k,clip);
        // Keep the result after large decoded buffers leave the preload window.
-       this.reports.set(k,{name:clip.item?.name,source:clip.item?.source,fallback:clip.fallback});
+       this.reports.set(k,{name:clip.item?.name,source:clip.source||clip.item?.source,fallback:clip.fallback});
        if(this.state==='playing'&&cue.kind!=='fx')this.syncLoops();
        this.paint('clip');
      }).catch(e=>{
@@ -122,7 +132,7 @@ export class Player{
    this.preload(this.position,current);
    this.paint('load');
    const early=[...Object.values(finalBeds(cues,previous,this.position)),...cues.filter(c=>c.at>=this.position&&c.at<this.position+Math.max(1,this.cfg.speed/30))];
-   const timeoutMs=early.some(c=>c.id==='net')?5200:2400;
+   const timeoutMs=early.some(c=>c.id==='net'||packItem(c.id))?5200:2400;
    let timeout;
    try{
      await Promise.race([Promise.all(early.map(c=>this.clips.get(keyOf(c))?.ready)),new Promise(f=>timeout=setTimeout(f,timeoutMs))]);

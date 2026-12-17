@@ -1,3 +1,4 @@
+import {packItem} from './story-pack.js';
 import {channels,story,demo,auditionPlan,auditionTrack,hash,rules,offline,analyze,request,clamp} from './score.js';
 import {bindMaterials} from './materials.js';
 import {mount,icon} from './panel.js';
@@ -14,7 +15,7 @@ import {Player,keyOf} from './player.js';
 const context=()=>globalThis.SillyTavern?.getContext?.();
 const moduleName='gujiGramophone';
 const defaults={...extras,controlsVersion:1,speed:60,readMode:'highlight',site:'',siteModels:{},music:34,ambient:29,fx:55,mb:100,auto:false,follow:false,tap:true,night:false,
- ai:false,net:false,intimate:false,base:'',model:'',rules,hidden:[]};
+ ai:false,net:false,packEnabled:true,intimate:false,base:'',model:'',rules,hidden:[]};
 function messageNode(id){return document.querySelector('#chat .mes[mesid="'+id+'"] .mes_text')}
 function room(){
  const c=context(),char=c.characters?.[c.characterId];
@@ -173,7 +174,8 @@ function init(){
      const provider=cfg.fs?'Freesound':'Openverse';
      const ready=report?.source?'已就绪 · '+report.source:report?.name?'本地素材':'';
      const state=error||fallback||ready||(val?'正在搜索 · '+provider:'待加载');
-     const note=[cue.id==='net'?[cue.q,state].join(' · '):error,
+     const packState=error||fallback||(report?.name?'内置剧情库':val?'正在加载剧情音频':'待加载');
+     const note=[cue.id==='net'?[cue.q,state].join(' · '):packItem(cue.id)?packState:error,
        cue.skipped&&!error?'已错过触发字，点段落重播':''].filter(Boolean).join(' · ');
      const ops=[['第 '+cue.line+' 段',()=>jump(cue.at)]];
      if(cue.id!=='stop'&&active?.floor)ops.unshift([error?'重试试听':'试听',()=>previewCue(cue)]);
@@ -242,7 +244,7 @@ function init(){
  }
  async function preparePlan(goal,beds,signal,force=false){
    const assets=bank.assets,model=cfg.ai;
-   const key=goal.identity+':'+hash(JSON.stringify(['v6',model?[cfg.model,siteKey(context(),cfg),cfg.rules,cfg.net,cfg.intimate]:null,
+   const key=goal.identity+':'+hash(JSON.stringify(['v7',model?[cfg.model,siteKey(context(),cfg),cfg.rules,cfg.net,cfg.intimate]:null,
      assets.map(v=>[v.id,v.kind,v.name]),Object.values(beds).map(keyOf)]));
    const manualKey='edit:'+goal.identity;
    const mode=model?'副 API · '+cfg.model:'离线匹配';
@@ -368,7 +370,7 @@ function init(){
  }
  toggleTheme();
  $('theme').onclick=()=>{cfg.night=!cfg.night;toggleTheme();redraw();persist()};
- const checks=[...flags,'auto','ai','net','intimate','tap','follow'],fields=[...texts,'base','key','fs','rules'];
+ const checks=[...flags,'auto','ai','net','packEnabled','intimate','tap','follow'],fields=[...texts,'base','key','fs','rules'];
  for(const k of checks)$(k).checked=cfg[k];
  for(const k of fields)$(k).value=cfg[k];
  const prefs=bindPreferences({$,cfg,persist,entry,guard,say,apply(data){
@@ -398,7 +400,7 @@ function init(){
    if(!val.auto){armed=false;player.hold=false;if(player.state==='ended')disarm()}else if(active?.id>=0){armed=true;player.hold=true}
    if(run&&(cfg.site!==val.site||cfg.model!==val.model||cfg.ai!==val.ai||cfg.net!==val.net||cfg.intimate!==val.intimate||cfg.base!==val.base||cfg.fs!==val.fs||cfg.key!==val.key))disarm();
    if(cfg.intimate!==val.intimate||cfg.fs!==val.fs){findCtl?.abort();results=[];drawResults();endPreview()}
-   if(!val.enabled||['readFrom','readTo','omitLines'].some(k=>cfg[k]!==val[k]))stop();
+   if(cfg.intimate!==val.intimate||cfg.packEnabled!==val.packEnabled||!val.enabled||['readFrom','readTo','omitLines'].some(k=>cfg[k]!==val[k]))stop();
    if(!val.enabled)findCtl?.abort();
    editCtl?.abort();editor?.close();testCtl?.abort();
    resetGestures();Object.assign(cfg,val);prefs.refresh();scan();
@@ -423,7 +425,15 @@ function init(){
    const clip=await bank.read(item,previewCtx,signal,true);signal.throwIfAborted();
    const src=previewCtx.createBufferSource(),gain=previewCtx.createGain();
    src.buffer=clip.buffer;gain.gain.value=clip.scale*.48*cfg.master/100*(item.volume??100)/100;src.connect(gain).connect(previewCtx.destination);
-   preview=src;src.start(0,clip.offset);
+   preview=src;
+   if(item.pack){
+     const duration=Math.min(item.kind==='fx'?10:18,clip.buffer.duration-clip.offset);
+     const end=previewCtx.currentTime+duration;
+     gain.gain.setValueAtTime(gain.gain.value,end-Math.min(.15,duration*.2));
+     gain.gain.linearRampToValueAtTime(0,end);
+     src.start(0,clip.offset,duration);
+     renderBuiltins();updateUsage();
+   }else src.start(0,clip.offset);
    src.onended=()=>{if(preview===src){preview=null;say('试听结束')}};
    if(item.link)lastHeard={ref:item.ref,bytes:clip.bytes};
    say('试听中 · '+item.name);
@@ -436,7 +446,7 @@ function init(){
    signal.throwIfAborted();
    if(player.cues.includes(cue)&&existing?.error&&player.clips.get(key)===existing){
      player.clips.set(key,clip);
-     player.reports.set(key,{name:clip.item.name,source:clip.item.source,fallback:clip.fallback});
+     player.reports.set(key,{name:clip.item.name,source:clip.source||clip.item.source,fallback:clip.fallback});
      timeline();
    }
    const ac=previewCtx,src=ac.createBufferSource(),start=ac.currentTime+(cue.delay||0);
@@ -524,7 +534,7 @@ function init(){
    testCtl?.abort();const {signal}=testCtl=new AbortController();
    const book=story(['窗外下着雨。','忽然有人敲门。']);
    say('正在发送两句测试文本…');
-   const cues=await analyze({...conf,net:false,intimate:false},book,bank.assets.filter(i=>i.builtin),{},signal);
+   const cues=await analyze({...conf,net:false,intimate:false},book,bank.assets.filter(i=>i.builtin&&!i.pack),{},signal);
    signal.throwIfAborted();say('副 API 测试成功 · '+(cues.map(clipName).join(' / ')||'模型选择留白'));
  });
  let checkCtl;
@@ -577,14 +587,52 @@ function init(){
    for(const meta of bank.info.filter(i=>i.ref===item.ref&&i.temporary))await bank.remove(meta.id);
    results=results.filter(i=>i.ref!==item.ref);drawResults();renderLibrary();say('已屏蔽在线素材，手动收录的副本仍保留');
  }
- function renderLibrary(){
-   $('usage').textContent=(bank.size/1048576).toFixed(1)+' MB · '+bank.info.filter(i=>i.temporary).length+' 条';
-   $('source').textContent=(cfg.fs?'Freesound':'Openverse')+' · 仅搜索 CC0 素材，请试听后再收录';
-   materials.render();$('cached').replaceChildren();$('builtins').replaceChildren();
-   for(const item of bank.assets.filter(i=>i.builtin)){
-     row($('builtins'),item.name,channels[item.kind],[['试听',()=>listen(item)]]);
+ let builtinPage=0;
+ function renderBuiltins(){
+   const list=bank.assets.filter(i=>i.builtin).sort((a,b)=>Number(!a.pack)-Number(!b.pack)||
+     Number(!!a.manual)-Number(!!b.manual));
+   const preset=list.filter(i=>i.pack),local=list.length-preset.length;
+   const groups=['日常配乐','日常环境','日常动作','悬疑配乐','悬疑动作','亲密音效','其他配乐','本地内置'];
+   const groupOf=i=>i.group||'本地内置';
+   const picker=$('builtinGroup'),selected=picker.value;
+   const choices=['',...groups.filter(g=>list.some(i=>groupOf(i)===g))];
+   picker.replaceChildren(...choices.map(key=>{
+     const opt=document.createElement('option');opt.value=key;
+     opt.textContent=key?key+' · '+list.filter(i=>groupOf(i)===key).length:'全部分组';
+     return opt;
+   }));
+   picker.value=choices.includes(selected)?selected:'';
+   $('packTotal').textContent=cfg.packEnabled?
+    '剧情库 '+preset.length+' 条 · 离线 '+local+' 条'+(cfg.intimate?'':' · 亲密组已隐藏'):'本地 '+local+' 条 · 剧情库已关闭';
+   $('packTip').hidden=!cfg.packEnabled;
+   const q=$('builtinQuery').value.trim().toLowerCase();
+   const matches=list.filter(i=>(!picker.value||groupOf(i)===picker.value)&&
+     [i.name,...(i.keys||[])].some(name=>name.toLowerCase().includes(q)));
+   const size=5,pages=Math.max(1,Math.ceil(matches.length/size));
+   builtinPage=Math.max(0,Math.min(builtinPage,pages-1));
+   const area=$('builtins');area.replaceChildren();
+   if(!matches.length)area.textContent='当前分组没有匹配的声音';
+   for(const item of matches.slice(builtinPage*size,builtinPage*size+size)){
+     const cached=item.pack&&bank.info.some(v=>v.id==='pack-'+hash(item.url));
+     const info=[item.group||channels[item.kind],item.manual?'仅手动':'',cached?'已缓存':''].filter(Boolean).join(' · ');
+     row(area,item.name,info,[['试听',()=>listen(item)]]);
    }
-   for(const item of bank.info.filter(i=>i.temporary))row($('cached'),item.name,reference(item),[
+   $('builtinPages').hidden=pages===1;
+   $('builtinPage').textContent=(builtinPage+1)+' / '+pages;
+   $('builtinPrev').disabled=!builtinPage;$('builtinNext').disabled=builtinPage>=pages-1;
+ }
+ $('builtinQuery').oninput=$('builtinGroup').onchange=()=>{builtinPage=0;renderBuiltins()};
+ $('builtinPrev').onclick=()=>{builtinPage--;renderBuiltins()};
+ $('builtinNext').onclick=()=>{builtinPage++;renderBuiltins()};
+ function updateUsage(){
+   const temp=bank.info.filter(i=>i.temporary);
+   $('usage').textContent=(bank.size/1048576).toFixed(1)+' MB · '+temp.length+' 条';
+ }
+ function renderLibrary(){
+   updateUsage();
+   $('source').textContent=(cfg.fs?'Freesound':'Openverse')+' · 仅搜索 CC0 素材，请试听后再收录';
+   materials.render();$('cached').replaceChildren();renderBuiltins();
+   for(const item of bank.info.filter(i=>i.temporary&&!i.pack&&(!i.explicit||cfg.intimate)))row($('cached'),item.name,reference(item),[
      ['试听',()=>listen(item)],['收录',async()=>{
       const data=await bank.db('clips','get',item.id);
       await bank.add(item,data);await bank.remove(item.id);renderLibrary();say('已保存到我的声音');

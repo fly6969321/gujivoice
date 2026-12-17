@@ -98,6 +98,7 @@ test('手机原生选文件支持声临其境预设、列表和重新选同一�
    page.on('request',r=>{if(r.url().includes('/audio/'))audio.push(r.url())});
    await el('orb').tap();
    await page.locator('[data-tab=sounds]').tap();
+   await el('imports').locator('summary').tap();
    // A native input still works when a WebView suppresses scripted clicks.
    await page.evaluate(()=>{HTMLInputElement.prototype.click=function(){throw Error('脚本点击已被拦截')}});
    const pick=async(button,files)=>{
@@ -140,6 +141,7 @@ test('手机原生选文件支持声临其境预设、列表和重新选同一�
    await el('mine').getByText('试听',{exact:true}).tap();
    await page.waitForFunction(()=>played.length===1);
    assert.equal(audio.length,1);
+   await el('imports').locator('summary').tap();
    await el('pastePack').tap();
    await el('packText').fill('https://guji.test/audio/walk.mp3\n新提示=https://guji.test/audio/ping.mp3');
    await el('packLoad').tap();
@@ -173,4 +175,50 @@ test('测试音效库独立验证本次输入的密钥和 MP3 解码，不发剧
    assert.deepEqual(calls,[['knock','Token wrong'],['knock','Token demo-token']]);
    assert.equal(await page.evaluate(()=>played.length),0);
    assert.doesNotMatch(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage])),/demo-token/);
+}));
+
+test('内置剧情库不弹导入，分组搜索和跨刷新缓存可用，默认不展示亲密分组',()=>withPanel(async(page,el)=>{
+ const calls=[];
+ await page.route('https://raw.githubusercontent.com/**',route=>{
+    calls.push(decodeURIComponent(route.request().url()));
+    return route.fulfill({path:fileURLToPath(new URL('../audio/knock.mp3',import.meta.url)),headers:{'access-control-allow-origin':'*'}});
+ });
+ const show=async()=>{
+   await el('orb').tap();await page.locator('[data-tab=sounds]').tap();
+   await el('builtinGroup').waitFor();
+ };
+ await show();
+ assert.equal(await el('imports').evaluate(v=>v.open),false);
+ assert.match(await el('packTotal').textContent(),/173 条/);
+ assert.doesNotMatch(await el('builtinGroup').innerText(),/亲密/);
+ assert.equal(await el('builtins').locator('.sound').count(),5);
+ await el('builtinNext').tap();
+ assert.match(await el('builtinPage').textContent(),/^2 \//);
+ await el('builtinGroup').selectOption('日常动作');
+ await el('builtinQuery').fill('键盘');
+ assert.equal(await el('builtins').locator('button').count(),1);
+ assert.equal(calls.length,0);
+ await el('builtins').locator('button').tap();
+ await page.waitForFunction(()=>played.length===1);
+ assert.match(await el('builtins').textContent(),/已缓存/);
+ assert.equal(calls.length,1);
+ assert.match(calls[0],/\/SFX\/SFX_键盘打字.mp3$/);
+ await page.reload();await show();
+ await el('builtinQuery').fill('SFX_键盘打字_L');
+ await el('builtins').locator('button').tap();
+ await page.waitForFunction(()=>played.length===1);
+ assert.equal(calls.length,1);
+ assert.equal(await el('mine').locator('.sound').count(),0);
+ await page.locator('[data-tab=settings]').tap();
+ await el('intimate').check();await el('save').tap();
+ await page.locator('[data-tab=sounds]').tap();
+ await el('builtinGroup').selectOption('亲密音效');
+ await el('builtinQuery').fill('');
+ assert.match(await el('packTotal').textContent(),/236 条/);
+ assert.equal(await el('builtins').locator('.sound').count(),5);
+ assert.equal(calls.length,1);
+ for(const width of [320,390,430]){
+   await page.setViewportSize({width,height:780});
+   assert.ok(await el('pages').evaluate(v=>v.scrollWidth<=v.clientWidth));
+ }
 }));

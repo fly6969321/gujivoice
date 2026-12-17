@@ -131,3 +131,15 @@ nav button{white-space:nowrap}
 #cueLines button{white-space:pre-line;overflow-wrap:anywhere;text-align:left;font-size:13px;line-height:1.65}
 #cueReference summary{font-size:13px}
 #cueForm .row label{overflow-wrap:anywhere}
+
+#packCard .row>input{flex:1;width:0}
+#builtinGroup{width:45%;max-width:155px}
+#builtins .sound{padding-block:6px}
+#builtins .sound button{padding:7px 12px}
+#builtinPages{justify-content:center;gap:16px}
+#builtinPages small{min-width:4em;text-align:center;font-variant-numeric:tabular-nums}
+#builtinPages button:disabled{cursor:default}
+#packTotal{color:var(--head)}
+#pending{max-height:36dvh;overflow:auto}
+#commitImport{width:100%;margin-block:8px}
+#packStatus{white-space:pre-line}

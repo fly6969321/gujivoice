@@ -94,7 +94,16 @@ export function mount(){
  <p>清理自动缓存会保留手动编排和素材。</p></div>
  </article>
  <article id="sounds" hidden>
- <div class="card"><div class="row"><h3>自定义素材库</h3><button id="quiet">停止试听</button></div>
+ <div class="card" id="packCard">
+ <div class="row"><h3>内置声音</h3><button id="quiet">停止试听</button></div>
+ <small id="packTotal"></small>
+ <div class="row"><input id="builtinQuery" type="search" placeholder="搜索内置声音" aria-label="搜索内置声音"><select id="builtinGroup" aria-label="内置声音分组"></select></div>
+ <div id="builtins"></div>
+ <div class="row" id="builtinPages"><button id="builtinPrev">上一页</button><small id="builtinPage"></small><button id="builtinNext">下一页</button></div>
+ <p id="packTip">剧情素材首次使用时从 GitHub 加载并缓存，无需导入或填写密钥。</p>
+ </div>
+ <div class="card"><h3>我的声音</h3>
+ <details id="imports"><summary>导入其他素材</summary><div class="fold">
  <div class="row duo">
  <label class="file-pick save" id="upload">导入音频 / ZIP<input type="file" multiple id="files" aria-label="导入音频或 ZIP"></label>
  <label class="file-pick save" id="packFile">导入预设<input type="file" multiple id="packInput" aria-label="导入声临其境预设"></label>
@@ -115,14 +124,14 @@ export function mount(){
  <div id="importNotes" hidden></div>
  <div id="staging" hidden>
  <div class="row"><h3 id="stageCount">待确认</h3><button id="cancelImport">取消</button></div>
- <div id="pending"></div><button id="commitImport" class="save">确认入库</button>
- </div>
+ <button id="commitImport" class="save">确认入库</button><div id="pending"></div>
+ </div></div></details>
  <div class="row"><input id="localQuery" aria-label="搜索自定义素材" placeholder="搜索我的声音"><select id="filterKind" aria-label="筛选素材"><option value="">全部分类</option><option value="music">纯音乐</option><option value="ambient">环境声</option><option value="fx">动作音</option></select></div>
  <div id="mine"></div></div>
  <div class="card"><div class="row"><h3>在线搜索</h3><select id="kind" aria-label="素材类型"><option value="music">纯音乐</option><option value="ambient">环境声</option><option value="fx">动作音</option></select></div>
  <div class="row"><input id="query" placeholder="英文关键词，如 soft piano" aria-label="英文搜索词"><button id="search">在线搜索</button></div>
  <p id="source"></p><div id="found"></div></div>
- <details class="card"><summary>内置声音</summary><div id="builtins"></div></details>
+
  <div class="card"><h3>在线缓存</h3><div class="row"><small id="usage"></small><button id="clear">清空临时音频</button></div>
  ${range('mb','缓存上限',500,0,25)}<p>按需暂存七天，优先清理旧音频。手动收录与导入的素材会保留。</p>
  <div id="cached"></div><button id="unhide">解除全部屏蔽</button></div>
@@ -155,8 +164,10 @@ export function mount(){
  <input id="model" aria-label="手填副模型" placeholder="手动输入模型名">
  <button id="apiTest">用示例测试副 API</button>
  <label>提取提示词<textarea id="rules" rows="6" aria-label="提取提示词" placeholder="留空保存可恢复默认提示词"></textarea></label></div>
- <div class="card"><h3>在线音效库</h3>${toggle('net','自动搜索缺少的音效')}
- ${toggle('intimate','允许双方的亲密音效')}<p>开启后允许搜索带成人标记的动作音。标签可能不准，建议先试听再收录。</p><label>Freesound API Key<input id="fs" type="password" placeholder="留空使用 Openverse" autocomplete="off"></label>
+ <div class="card"><h3>剧情声音</h3>${toggle('packEnabled','使用内置剧情库')}
+ <p>随读和试听按需加载 GitHub 音频，关闭后仍可用随插件安装的本地声音。</p>
+ ${toggle('intimate','允许双方的亲密音效')}<p>仅用于成年双方自愿互动。此开关同时控制内置亲密分组和在线成人标签。</p></div>
+ <div class="card"><h3>在线音效库</h3>${toggle('net','自动搜索缺少的音效')}<label>Freesound API Key<input id="fs" type="password" placeholder="留空使用 Openverse" autocomplete="off"></label>
  <button id="testSound">测试音效库</button><small id="soundTest" role="status" hidden></small>
  <p>留空使用 Openverse。Freesound 非商用免费，填入 Client secret/Api key 后保存。测试只搜索敲门声并检查能否解码。</p>
  <p>自动补音效需要开启副 API。纯音乐请先试听再收录。</p>
@@ -169,7 +180,7 @@ export function mount(){
  <input id="prefsFile" type="file" accept=".json" hidden><p>仅备份阅读、声音设置与提示词。导入保留原有站点、模型及密钥。</p>
  <pre id="logs">暂无记录</pre><button id="clearLogs">清空记录</button></div></details>
  <p>酒馆站点沿用酒馆的密钥。手填密钥保存在当前标签页的会话存储中。关闭标签页后可能需要重填。其他设置和素材独立保存。</p>
- <small>咕叽留声机 0.2.3 · 钢琴采样 Alexander Holm，CC BY 3.0</small>
+ <small>咕叽留声机 0.2.4 · 钢琴采样 Alexander Holm，CC BY 3.0</small>
  </article></div>
  <div id="notice" role="status">点角色楼层的 ▶ 开始随读，或先试听「雨夜来信」</div>
  </section></div>

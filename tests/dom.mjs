@@ -165,5 +165,17 @@ test('模拟酒馆实际面板，拉取竞态、独立副模型、调速和楼�
    await Array.from(el('mine').querySelectorAll('button')).find(b=>b.textContent==='保存').onclick();
    change('filterKind','ambient');assert.equal(el('mine').childElementCount,2);
    await input.onchange();assert.match(el('importNotes').textContent,/跳过重复 3/);
+   // A long effect used to abort confirmation of the whole queue.
+   const preset=el('packInput'),orig=globalThis.fetch;
+   try{
+     const lines='SFX_过长_L=https://example.org/long.mp3=作者=60=N/A\nSFX_快门_O=https://example.org/short.mp3=作者=80=na';
+     Object.defineProperty(preset,'files',{value:[new File([lines],'素材.txt')]});
+     globalThis.fetch=async url=>new Response(Uint8Array.of(String(url).includes('long')?30:3,9));
+     await preset.onchange();await el('packFetch').onclick();
+     assert.equal(el('pending').childElementCount,2);
+     await el('commitImport').onclick();
+     assert.match(el('mine').textContent,/SFX_快门/);assert.equal(el('pending').childElementCount,1);
+     assert.match(el('importNotes').textContent,/失败 1/);
+   }finally{globalThis.fetch=orig}
  }finally{globalThis.GujiGramophone.stop()}
 });

@@ -49,7 +49,7 @@ export function packLines(content){
      if(seen.has(name))throw Error('重名 · '+name);
      const cols=direct?[line]:line.slice(eq+1).split('=').map(v=>v.trim());
      let volume=100,vibration,author='';
-     if(cols.length>=4&&/^(?:\d+(?:\.\d+)?|)$/.test(cols.at(-2))&&/^(?:\d+|\[[\d,\s]+\]|)$/.test(cols.at(-1))){
+     if(cols.length>=4&&/^(?:\d+(?:\.\d+)?|)$/.test(cols.at(-2))&&/^(?:\d+|\[[\d,\s]+\]|n\/?a|auto-[\d,\s\[\]-]+|)$/i.test(cols.at(-1))){
        const pattern=cols.pop();volume=Math.min(150,Number(cols.pop()||100));author=cols.pop();
        if(/^\d+$/.test(pattern))vibration=Math.min(350,Number(pattern));
        else if(/^\[[01],/.test(pattern))vibration=Math.min(350,Number(pattern.split(',')[1].replace(']',''))||0);

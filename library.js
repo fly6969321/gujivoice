@@ -1,3 +1,4 @@
+import {storyPack,packItem} from './story-pack.js';
 import {checkLength} from './importer.js';
 import {catalogue,auditionTrack,hash,queryText} from './score.js';
 function database(name){
@@ -86,7 +87,25 @@ export function matchingClip(c,assets){
  if(!match)return null;
  const [id,pattern,cn]=match;
  return user.find(a=>cn.test(a.name)||pattern.test(a.name.toLowerCase().replace(/[_-]+/g,' ')))||
-   assets.find(a=>a.builtin&&a.kind===c.kind&&a.id===id)||null;
+   assets.find(a=>a.builtin&&a.kind===c.kind&&a.id===id)||
+   // A generic search must not choose a gendered breath, a scream, or an intimate recording.
+   assets.find(a=>a.pack&&!a.manual&&!a.explicit&&a.kind===c.kind&&cn.test(a.name)&&
+     /^(键盘打字|平稳的心跳声|接吻声)$/.test(a.name))||null;
+}
+// Strictly equivalent offline backups for unreachable pack URLs. Direct auditions still report the error.
+function packBackup(item){
+ if(!item.pack||item.manual||item.explicit)return;
+ const {kind,name}=item;
+ const alternatives=kind==='music'?[
+    [/悲伤|忧伤|伤感/,'dusk'],[/浪漫|温柔|爱恋|恋爱/,'lilac'],[/轻快|欢快|愉悦|阳光|活泼/,'sunday'],[/轻音乐|宁静|放松|舒缓/,'still']
+ ]:kind==='ambient'?[
+    [/雨声 · (窗户|室内)/,'window'],[/^雨声 · (大雨|小雨)$/,'rain'],[/海浪/,'waves'],[/咖啡馆/,'town'],
+    [/森林/,'forest'],[/鸟鸣/,'birds'],[/蟋蟀/,'crickets']
+ ]:[
+    [/敲门声/,'knock'],[/纯雷声|惊雷/,'thunder'],[/^脚步/,'walk'],[/^翻书$/,'bookFlip1']
+ ];
+ const id=alternatives.find(([re])=>re.test(name))?.[1];
+ return catalogue.find(v=>v.id===id&&v.kind===kind);
 }
 const badTag=/\b(speech|talking|narration|voiceover|voice-over|dialogue|spoken|lyrics|vocal|choir|singing|humming|rapper)\b/;
 export async function search(kind,query,cfg,signal,manual=false){
@@ -151,7 +170,11 @@ export class Bank{
    this.queue=Promise.resolve();
  }
  async init(){this.info=await this.db('info','getAll');await this.prune();return this}
- get assets(){return catalogue.concat(this.info.filter(i=>!i.temporary&&(!i.explicit||this.cfg.intimate)))}
+ get assets(){
+   const allowed=i=>this.cfg.intimate||!(i.explicit||/^SFX_(?:性爱|前戏)_/i.test(i.name));
+   const pack=this.cfg.packEnabled===false?[]:storyPack.filter(allowed);
+   return catalogue.concat(pack,this.info.filter(i=>!i.temporary&&allowed(i)));
+ }
  get size(){return this.info.reduce((s,i)=>s+(i.temporary?i.bytes:0),0)}
  async remove(id){
    await Promise.all(['clips','info'].map(k=>this.db(k,'delete',id)));
@@ -197,7 +220,50 @@ export class Bank{
    const keys=await this.planKeys();
    for(const key of keys)if(prefix?key.startsWith(prefix):!key.startsWith('edit:'))await this.removePlan(key);
  }
+ // Only the fixed catalogue supplies URLs. A saved plan can only refer to a known ID.
+ async readPack(id,ac,signal){
+   const item=packItem(id);
+   if(!item||this.cfg.packEnabled===false||item.explicit&&!this.cfg.intimate)throw Error('未启用这组剧情素材');
+   signal.throwIfAborted();
+   const key='pack-'+hash(item.url),cached=this.info.find(v=>v.id===key);
+   let bytes=cached&&await this.db('clips','get',key).catch(()=>null);
+   const decode=async data=>{
+     // Decode long recordings at a bounded rate on mobile. Keep a single compressed copy in the cache.
+     const decoder=typeof OfflineAudioContext==='function'?new OfflineAudioContext(2,1,24000):ac;
+     const buffer=await decoder.decodeAudioData(data);
+     signal.throwIfAborted();
+     if(!(buffer.duration>0&&buffer.duration<=600))throw Error('剧情音频时长异常');
+     return {...measure(buffer,item.kind),item,source:'内置剧情库'};
+   };
+   if(bytes){
+     try{
+       const clip=await decode(bytes);
+       cached.used=Date.now();this.db('info','put',cached,key).catch(()=>{});
+       return clip;
+     }catch{signal.throwIfAborted();await this.remove(key).catch(()=>{})}
+   }
+   signal.throwIfAborted();
+   try{
+     const res=await fetch(item.url,{...opt,signal:AbortSignal.any([signal,AbortSignal.timeout(24000)])});
+     if(!res.ok)throw Error('剧情音源 HTTP '+res.status);
+     if(Number(res.headers.get('Content-Length'))>24*mb)throw Error('音频过大');
+     bytes=await res.arrayBuffer();
+   }catch(e){
+     signal.throwIfAborted();
+     if(e.name==='TypeError')throw Error('无法访问 GitHub 剧情音源，请检查网络');
+     if(e.name==='TimeoutError')throw Error('剧情音频加载超时，请重试');
+     throw e;
+   }
+   signal.throwIfAborted();
+   if(!bytes.byteLength||bytes.byteLength>24*mb)throw Error('剧情音频大小异常');
+   const keep=bytes.byteLength<=this.cfg.mb*mb;
+   const clip=await decode(keep?bytes.slice(0):bytes);
+   if(keep)await this.add({pack:true,explicit:item.explicit},bytes,key,true).catch(()=>{});
+   signal.throwIfAborted();
+   return clip;
+ }
  async read(item,ac,signal,keep=false){
+   if(item.pack)return this.readPack(item.id,ac,signal);
    let bytes;
    if(typeof item.read==='function')bytes=await item.read();
    else if(item.builtin||(!item.id&&item.link)){
@@ -236,19 +302,26 @@ export class Bank{
    if(c.id!=='net'){
     const item=c.id===auditionTrack.id&&c.kind==='music'?auditionTrack:this.assets.find(v=>v.id===c.id&&v.kind===c.kind);
     if(!item)throw Error('素材已移除');
-    return this.read(item,ac,signal);
+    const backup=packBackup(item);
+    if(!backup)return this.read(item,ac,signal);
+    try{return await this.read(item,ac,signal)}
+    catch(e){
+      signal.throwIfAborted();
+      const clip=await this.read(backup,ac,signal);
+      return {...clip,fallback:e.message};
+    }
    }
    if(!this.cfg.net||!c.q||c.kind==='music')throw Error('在线选音已关闭');
    const local=matchingClip(c,this.assets);
-   if(local&&!local.builtin){
+   if(local&&(!local.builtin||local.pack)){
      try{return await this.read(local,ac,signal)}catch{signal.throwIfAborted()}
    }
    // Leave time to decode a matching built-in before the opening cue.
-   const budget=urgent&&local?.builtin?AbortSignal.timeout(3800):null;
+   const budget=urgent&&local?.builtin&&!local.pack?AbortSignal.timeout(3800):null;
    try{return await this.remote(c,ac,budget?AbortSignal.any([signal,budget]):signal)}
    catch(e){
      signal.throwIfAborted();
-     if(!local?.builtin)throw e;
+     if(!local?.builtin||local.pack)throw e;
      const clip=await this.read(local,ac,signal);
      return {...clip,fallback:budget?.aborted?'在线加载较慢':e.message};
    }

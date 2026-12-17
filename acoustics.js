@@ -98,8 +98,7 @@ export function route(ac,src,dest,cue,cfg,start,duration){
    ring=ir.duration;conv.buffer=ir;mix.gain.value=wet;vol.connect(conv);conv.connect(mix);mix.connect(dest);
  }
  return {vol,pan,disconnect(stopped=false){
-   src.disconnect();
-   const release=()=>{for(const n of nodes)n.disconnect()};
+   const release=()=>{src.disconnect();for(const n of nodes)n.disconnect()};
    // BufferSource.onended precedes the final samples of a room response.
    // Preserve the tail of natural endings only. Explicit stops stay immediate.
    if(ring&&!stopped)setTimeout(release,Math.ceil(ring*1000)+40).unref?.();

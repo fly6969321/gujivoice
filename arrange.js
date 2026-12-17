@@ -1,3 +1,4 @@
+import {matchAsset,packItem} from './story-pack.js';
 import {channels,clamp,lengthOf,queryText} from './score.js';
 import {attributes,directions,rooms,filters} from './acoustics.js';
 
@@ -60,7 +61,7 @@ export function normalizeCue(raw,book,assets,online){
  if(net&&(!online||!q))throw Error('请开启在线搜索并检查英文搜索词');
  if(!stop&&!net){
    const set=assets.filter(v=>v.kind===kind);
-   const item=set.find(v=>v.id===id)||set.find(v=>v.name===id)||set.find(v=>v.name.split(' · ')[0]===id);
+   const item=matchAsset(set,kind,id)||set.find(v=>v.name.split(' · ')[0]===id);
    if(!item)throw Error('声音库中没有匹配的「'+String(id||'未选素材')+'」');
    id=item.id;
  }
@@ -70,6 +71,7 @@ export function normalizeCue(raw,book,assets,online){
    if(!Number.isInteger(until)||until<=at||until>book.total)throw Error('结束位置应在触发位置之后，且不能超过本楼');
    cue.until=until;
  }
+ if(kind==='fx'&&packItem(id)&&raw.seconds>0)cue.seconds=clamp(raw.seconds,.1,18);
  if(id==='knock'&&raw.seconds>0)cue.seconds=clamp(raw.seconds,.05,4);
  if(raw.away&&!cue.spatial)cue.spatial='away';
  if(raw.matched&&typeof raw.matched==='string')cue.matched=raw.matched;
@@ -129,7 +131,7 @@ export function bindArrangement({$,bank,cfg,say,guard,preview,quiet,commit,aband
  }
  function source(c){
    const kind=$('cueKind').value;
-   const items=bank.assets.filter(i=>i.kind===kind).map(i=>[i.id,i.name]);
+   const items=bank.assets.filter(i=>i.kind===kind).map(i=>[i.id,i.pack?i.group+' · '+i.name:i.name]);
    if(kind!=='fx')items.push(['stop','淡出本声部']);
    if(c?.id==='net')items.push(['net','在线 · '+c.q]);
    options($('cueAsset'),items,c?.id);

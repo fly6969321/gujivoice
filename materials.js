@@ -102,16 +102,14 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
  $('commitImport').onclick=guard(async()=>{
    if(busy||!pending.length)return;
    const errors=[],left=[],totals={music:0,ambient:0,fx:0};
-   for(const item of pending){
-     if(!item.name.trim())throw Error('请补全素材名，再确认入库');
-     try{checkLength(item.kind,item.duration)}catch(e){throw Error(item.name+' · '+e.message)}
-   }
    if(pending.some(v=>v.kind==='music')&&!musicOK())return;
    lock(true);endPreview();
    try{
      for(const item of pending){
        const {kind,digest,duration,read}=item,name=item.name.trim();
        try{
+         if(!name)throw Error('请补全素材名');
+         checkLength(kind,duration);
          say('正在入库 · '+name);
          await bank.add({name,kind,duration,digest,...item.metadata},await read());totals[kind]++;
        }catch(e){errors.push(name+' · '+e.message);left.push(item)}
@@ -127,7 +125,8 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
    const item=batch.items[0];
    if(/^(music|ambiance|sfx)[_ -]/i.test(source.name))item.kind=source.kind;
    item.name=source.name;item.reason='预设 · '+(source.author||'未署名');
-   item.metadata={author:source.author,volume:source.volume,vibration:source.vibration};
+   item.metadata={author:source.author,volume:source.volume,vibration:source.vibration,
+     explicit:/^SFX_(?:性爱|前戏)_/i.test(source.name)};
    pending.push(item);$('pending').append(editor(item));count();return true;
  }
  return {render,addResource,stage,get busy(){return busy}};
