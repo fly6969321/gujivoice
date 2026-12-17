@@ -2,7 +2,7 @@
 
 ## 钢琴
 
-letter.mp3、sunday.mp3、dusk.mp3 分别是《窗边来信》《周日晴》《暮色》。三首为本插件编写的无歌词器乐曲，使用分音采样重新编曲、移调、均衡、混响、循环处理并编码。试听曲《雨夜来信》采用《窗边来信》的节选。
+letter.mp3、sunday.mp3、dusk.mp3 分别是《窗边来信》《周日晴》《暮色》。新增 still.mp3《白茶》、lilac.mp3《丁香》和 mist.mp3《雾巷》。六首均为本插件编写的无歌词器乐曲，使用分音采样重新编曲、移调、均衡、混响、循环处理并编码。《窗边来信》只用于《雨夜来信》试听，不参与剧情选曲。
 
 **Salamander Grand Piano v3** by **Alexander Holm**. Licensed under [Creative Commons Attribution 3.0 Unported](https://creativecommons.org/licenses/by/3.0/). [Original collection](https://archive.org/details/SalamanderGrandPianoV3) · [Tone.js MP3 sample distribution](https://github.com/Tonejs/audio/tree/master/salamander). Samples were resampled, pitched, arranged into new compositions, equalized, mixed with reverb and encoded as MP3. No endorsement is implied.
 

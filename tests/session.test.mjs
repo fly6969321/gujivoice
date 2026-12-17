@@ -39,7 +39,7 @@ test('只提取一次完整正文，编辑、重摇、切卡时清理旧分支',
    const text=input.paragraphs[0].text;
    payloads.push(text);
    if(text==='过时的请求')await new Promise(r=>late=r);
-   return Response.json({choices:[{message:{content:JSON.stringify({cues:[{line:1,id:'letter',kind:'music'}]})}}]});
+   return Response.json({choices:[{message:{content:JSON.stringify({cues:[{line:1,id:'still',kind:'music'}]})}}]});
  };
  await import('../index.js');
  const el=k=>fields.get(k);

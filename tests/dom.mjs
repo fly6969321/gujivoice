@@ -28,10 +28,10 @@ test('嵌套正文与表情按字定位，跳段、回退与停止均保留原�
  reader.attach(floor,{readMode:'highlight'});
  reader.draw(0);assert.equal(current(),'风');
  reader.draw(2);assert.equal(current(),'🌸');
- assert.equal([...CSS.highlights.get('guji-done')].join(''),'风起');
+ assert.deepEqual([...CSS.highlights.keys()],['guji-current']);
  reader.draw(floor.book.rows[2].start);assert.equal(current(),'敲');
  reader.draw(1);assert.equal(current(),'起');
- assert.equal([...CSS.highlights.get('guji-done')].join(''),'风');
+ assert.deepEqual([...CSS.highlights.keys()],['guji-current']);
  assert.equal(node.innerHTML,original);
  reader.clear();assert.equal(CSS.highlights.size,0);
  reader.attach(floor,{readMode:'reveal'});reader.draw(2);
@@ -53,6 +53,7 @@ test('旧版浏览器逐字显示及正文过滤，重复字、占位符和混�
      assert.equal(container.querySelector('b').textContent,'门');
      assert.equal([...container.querySelectorAll('.guji-now')].map(e=>e.textContent).join(''),Array.from('门门🌸  入夜门')[at]);
      assert.equal(container.textContent,txt);
+     assert.equal(container.querySelector('[class*=guji-done]'),null);
    }
    reader.clear();assert.equal(container.innerHTML,saved);
  }
@@ -65,14 +66,14 @@ test('模拟酒馆实际面板，拉取竞态、独立副模型、调速和楼�
    eventSource:{on:(k,cb)=>hooks[k]=cb},eventTypes:new Proxy({},{get:(_,k)=>k}),chatId:'A',characterId:0,
    chat:[{is_user:true,mes:'问他'},{mes:article},{mes:'另一个故事'}],saveSettingsDebounced(){}};
  globalThis.SillyTavern={getContext:()=>ctx};
- let release,generated,player;
+ let release,generated,player,requests=0;
  globalThis.fetch=async(_,options)=>{
    const body=JSON.parse(options.body);
    if(body.secret_id==='a')await new Promise(resolve=>{release=resolve});
    return Response.json({data:[body.secret_id+'1',body.secret_id+'2']});
  };
  ctx.ChatCompletionService={sendRequest:async data=>{
-   generated=data;return {content:'{"cues":[{"line":3,"word":"敲门","kind":"fx","id":"knock"}]}'};
+   requests++;generated=data;return {content:'{"cues":[{"line":3,"word":"敲门","kind":"fx","id":"knock"}]}'};
  }};
  Bank.prototype.init=async()=>{};
  Bank.prototype.getScore=async()=>null;
@@ -82,7 +83,7 @@ test('模拟酒馆实际面板，拉取竞态、独立副模型、调速和楼�
  Player.prototype.unlock=async function(){
    player=this;this.ac??={currentTime:0,suspend:async()=>{}};
  };
- Player.prototype.source=c=>{fired.push(c.id);return {}};
+ Player.prototype.source=c=>{fired.push(c.id);return {c}};
  Player.prototype.stopItem=()=>{};
  await import('../index.js');
  const root=document.getElementById('guji-gramophone').shadowRoot;
@@ -121,8 +122,48 @@ test('模拟酒馆实际面板，拉取竞态、独立副模型、调速和楼�
    stop.click();assert.equal(CSS.highlights.size,0);assert.equal(node.innerHTML,original);
    assert.equal(stop.hidden,true);
    play.click();await flush();assert.equal(current(),'风');
+   const before=requests;
+   await el('demo').onclick();
+   assert.equal(player.loops.music.c.id,'letter');
+   assert.equal(requests,before);
+   await el('fresh').onclick();
+   assert.equal(requests,before+1);
+   assert.equal(GujiGramophone.getProgress().messageId,1);
+   assert.equal(current(),'风');assert.equal(player.loops.music,undefined);
+   assert.doesNotMatch(JSON.stringify(generated.messages),/窗边来信|雨夜来信|letter/);
+   assert.match(el('planSource').textContent,/副 API · b2/);
+   ctx.ChatCompletionService.sendRequest=async()=>{throw Error('模拟断线')};
+   await el('fresh').onclick();
+   assert.equal(player.loops.music.c.id,'still');
+   assert.match(el('planSource').textContent,/已改用离线匹配/);
    ctx.chat[1].mes='改过的剧情';hooks.MESSAGE_EDITED(1);assert.equal(CSS.highlights.size,0);
    ctx.chat.push({mes:'新楼'});main.insertAdjacentHTML('beforeend',mes(3,'新楼'));await flush();
    assert.equal(main.querySelectorAll('.guji-floor').length,3);
+   ctx.chat=[];hooks.CHAT_CHANGED();await el('demo').onclick();
+   assert.equal(player.loops.music.c.id,'letter');
+   await el('fresh').onclick();
+   assert.equal(player.state,'idle');assert.equal(player.loops.music,undefined);
+   globalThis.AudioContext=class {
+     async decodeAudioData(buf){return {duration:new Uint8Array(buf)[0],sampleRate:1000,getChannelData:()=>new Float32Array(1000).fill(.2)}}
+   };
+   globalThis.confirm=()=>true;
+   const input=el('files');
+   Object.defineProperty(input,'files',{value:[
+     new File([Uint8Array.of(2)],'敲门.wav'),new File([Uint8Array.of(20)],'海浪.wav'),
+     new File([Uint8Array.of(120)],'温柔钢琴.mp3')
+   ]});
+   await input.onchange();
+   assert.equal(el('pending').childElementCount,3);
+   const name=el('pending').querySelector('input');
+   name.value='敲门声';name.dispatchEvent(new w.Event('input'));
+   await el('commitImport').onclick();
+   assert.equal(el('mine').childElementCount,3);
+   assert.match(el('mine').textContent,/敲门声/);
+   change('filterKind','fx');assert.equal(el('mine').childElementCount,1);
+   el('mine').querySelectorAll('button')[1].click();
+   const type=el('mine').querySelector('select');type.value='ambient';type.dispatchEvent(new w.Event('change'));
+   await Array.from(el('mine').querySelectorAll('button')).find(b=>b.textContent==='保存').onclick();
+   change('filterKind','ambient');assert.equal(el('mine').childElementCount,2);
+   await input.onchange();assert.match(el('importNotes').textContent,/跳过重复 3/);
  }finally{globalThis.GujiGramophone.stop()}
 });

@@ -82,3 +82,17 @@ summary{cursor:pointer;color:var(--head)}
 #modelList{flex:1}
 #siteNote{overflow-wrap:anywhere}
 #sub mark{background:var(--accent);color:white;border-radius:3px}
+
+#planSource{padding:0 5px;overflow-wrap:anywhere}
+#staging{display:grid;gap:8px}
+#pending,#mine,#builtins,#importNotes{max-height:38dvh;overflow-y:auto;overflow-wrap:anywhere}
+#pending:empty,#importNotes:empty{display:none}
+#importNotes{color:var(--hint);font-size:13px;white-space:pre-line}
+#filterKind,#kind,.sound-editor select{width:auto;max-width:43%}
+.sound-editor{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;padding:9px 0;border-top:1px solid var(--line)}
+.sound-editor .row{gap:5px}
+.sound-editor button{font-size:13px;padding:5px 9px}
+.sound-editor small{flex:1;min-width:0;font-size:12px}
+.sound-editor input,.sound-editor select{padding:7px}
+#mine:empty:before{content:"还没有收录素材";font-size:13px;color:var(--hint)}
+#commitImport{width:100%}

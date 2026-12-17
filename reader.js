@@ -53,10 +53,10 @@ function rangeOf(node,a,b){
  const range=document.createRange();
  range.setStart(node,a);range.setEnd(node,b);return range;
 }
-function highlights(mode,night){
+function highlights(mode){
  const registry=globalThis.CSS.highlights,sets=new Map();
- for(const kind of ['done','current','unread']){
-   const name='guji-'+kind+(night&&kind==='done'?'-night':'');
+ for(const kind of mode==='reveal'?['current','unread']:['current']){
+   const name='guji-'+kind;
    const set=new Highlight();registry.set(name,set);sets.set(kind,{name,set});
  }
  return {
@@ -70,8 +70,7 @@ function highlights(mode,night){
        sets.get(kind).set.add(r);run.marks.push([kind,r]);
        if(kind==='current')return r;
      }
-     if(mode==='highlight')add('done',0,i);
-     else add('unread',i+1,offsets.length-1);
+     if(mode==='reveal')add('unread',i+1,offsets.length-1);
      if(i>=0&&i<offsets.length-1)return add('current',i,i+1);
    },
    clear(){for(const {name,set} of sets.values())if(registry.get(name)===set)registry.delete(name)}
@@ -79,7 +78,7 @@ function highlights(mode,night){
 }
 // Older WebViews lack the CSS Highlight API. Only wrap the original Text nodes,
 // group each run into three slices, and preserve the original inline elements.
-function spans(runs,mode,night){
+function spans(runs,mode){
  const groups=new Map();
  for(const run of runs){
    let group=groups.get(run.node);
@@ -94,8 +93,7 @@ function spans(runs,mode,night){
    const [before,now,after]=run.parts=['guji-read','guji-now','guji-next'].map(cls=>{
      const span=document.createElement('span');span.className=cls;el.append(span);return span;
    });
-   if(mode==='highlight')before.classList.add(night?'guji-done-night':'guji-done');
-   else after.classList.add('guji-unread');
+   if(mode==='reveal')after.classList.add('guji-unread');
    run.content=original;group.end=run.endOffset;
  }
  for(const [node,group] of groups){
@@ -123,7 +121,7 @@ export class Reader{
  attach(floor,cfg){
    this.clear();
    this.floor=floor;this.runs=floor.runs.map(run=>({...run}));
-   this.view=globalThis.CSS?.highlights&&globalThis.Highlight?highlights(cfg.readMode,cfg.night):spans(this.runs,cfg.readMode,cfg.night);
+   this.view=globalThis.CSS?.highlights&&globalThis.Highlight?highlights(cfg.readMode):spans(this.runs,cfg.readMode);
    this.index=0;this.initialized=false;
  }
  lineAt(element){

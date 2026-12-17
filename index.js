@@ -1,4 +1,5 @@
-import {channels,story,demo,hash,rules,offline,analyze,request,clamp} from './score.js';
+import {channels,story,demo,auditionPlan,auditionTrack,hash,rules,offline,analyze,request,clamp} from './score.js';
+import {bindMaterials} from './materials.js';
 import {mount,icon} from './panel.js';
 import {Bank,search,measure} from './library.js';
 import {sites,chosenSite,bindSites,siteKey} from './sites.js';
@@ -48,12 +49,16 @@ function init(){
  const say=t=>{$('notice').textContent=t};
  const bank=new Bank(cfg);
  const ready=bank.init().then(()=>true,()=>{say('当前浏览器无法使用本地声音库，仍可播放内置声音');return false});
- let active=null,run=null,armed=false,findCtl=null;
+ let previousFloor=null,active=null,run=null,armed=false,findCtl=null;
  let revision=0,autoTimer,followTimer,preview=null,preCtl,previewCtx;
  const reader=new Reader(),chat=document.getElementById('chat');
  let lastPaint=-1,userScroll=0;
 
  const player=new Player(cfg,bank,paint);
+ function showSource(result=''){
+   $('planSource').textContent=result||(cfg.ai?'副 API · '+(cfg.model||'请选择中转站和模型'):'离线匹配 · 需要副模型时，请在设置中开启副 API');
+ }
+ showSource();
  function warn(text){
    say(text);
    if($('layer').hidden)globalThis.toastr?.warning?.(text,'咕叽留声机');
@@ -108,6 +113,7 @@ function init(){
    host.toggleAttribute('night',cfg.night);$('theme').innerHTML=icon(cfg.night?'sun':'moon');
  }
  function clipName(cue){
+   if(cue.id===auditionTrack.id)return auditionTrack.name;
    return player.clips.get(keyOf(cue))?.item?.name||bank.assets.find(i=>i.id===cue.id)?.name||cue.q||'淡出';
  }
  function row(parent,name,info,ops=[],link=''){
@@ -179,7 +185,7 @@ function init(){
    $('play').disabled=$('fresh').disabled=false;paint('stop');
  }
  function stop(){
-   endPreview();disarm();say('已停止播放');
+   endPreview();disarm();showSource();say('已停止播放');
  }
  function jump(pos){
    if(active?.id>=0)close();
@@ -187,6 +193,10 @@ function init(){
    player.seek(pos,true);
  }
  async function start(id,force=false,carry=false,offset=0){
+   if(id!==-1){
+     endPreview();
+     if(active?.id===-1){disarm();showSource()}
+   }
    reader.clear();
    let goal;
    try{goal=id===-1?demoTarget():target(id)}catch(e){redraw();throw e}
@@ -197,37 +207,49 @@ function init(){
    const controller=run=new AbortController(),signal=controller.signal;
    const ver=++revision;
    const valid=()=>!signal.aborted&&ver===revision&&goal.valid();
+   if(goal.floor)previousFloor={key:goal.key,id:goal.id};
    active=goal;armed=goal.id!==-1&&cfg.auto;
    player.interrupt(keep);userScroll=0;
    if(goal.floor&&!carry)close();
    paint('begin');
-   $('play').disabled=$('fresh').disabled=true;
-   say(goal.id===-1?'准备试听…':cfg.ai?'正在整理本轮声音…':'正在加载本地素材…');
+   const sample=goal.id===-1;
+   $('play').disabled=true;$('fresh').disabled=!sample;
+   say(sample?'准备试听…':cfg.ai?'正在整理本轮声音…':'正在加载本地素材…');
+   showSource(sample?'独立试听 · 雨夜来信':goal.id+' 楼 · 正在匹配声音…');
    try{
      await player.unlock();await ready;
      if(!valid())return;
-     const model=cfg.ai&&goal.id!==-1;
-     const key=hash(JSON.stringify(['v3',goal.identity,model?[cfg.model,siteKey(context(),cfg),cfg.rules,cfg.net,cfg.intimate]:null,bank.assets.map(v=>v.id),
-        Object.values(beds).map(keyOf)]));
-     let plan=force?null:await bank.getScore(key).catch(()=>null),status=plan?'已使用本楼记录':'';
-     if(!plan){
-       let save=true;
-       try{
-        if(model&&(!cfg.model||(cfg.site==='manual'&&!cfg.base)))throw Error('请先选择副 API 站点和模型');
-        plan=model?await analyze(cfg,goal.book,bank.assets,beds,signal):offline(goal.book,beds);
-        status=model?'副 API 已提取本轮声音':goal.id===-1?'内置试听 · 轻点段号可跳转':'离线规则 · 可在设置中开启副 API';
-       }catch(e){
-        if(!valid())return;
-        plan=offline(goal.book,beds);save=false;status=message(e)+'，已改用离线规则';
+     let plan,status,failed=false;
+     if(sample){
+       plan=auditionPlan(goal.book);status='独立试听 · 雨夜来信';
+     }else{
+       const assets=bank.assets;
+       const key=hash(JSON.stringify(['v4',goal.identity,cfg.ai?[cfg.model,siteKey(context(),cfg),cfg.rules,cfg.net,cfg.intimate]:null,
+          assets.map(v=>[v.id,v.kind,v.name]),Object.values(beds).map(keyOf)]));
+       if(!force)plan=await bank.getScore(key).catch(()=>null);
+       if(!valid())return;
+       const mode=cfg.ai?'副 API · '+cfg.model:'离线匹配';
+       status=plan?mode+' · 已使用本楼记录':mode;
+       if(!plan){
+         try{
+           if(cfg.ai&&(!cfg.model||(cfg.site==='manual'&&!cfg.base)))throw Error('请先选择中转站和模型');
+           plan=cfg.ai?await analyze(cfg,goal.book,assets,beds,signal):offline(goal.book,beds,assets);
+         }catch(e){
+           if(!valid())return;
+           failed=true;plan=offline(goal.book,beds,assets);
+           status='副 API 提取失败，已改用离线匹配 · '+message(e);
+         }
+         if(valid()&&!failed)bank.saveScore(key,plan).catch(()=>{});
        }
-       if(valid()&&save)bank.saveScore(key,plan).catch(()=>{});
+       status=goal.id+' 楼 · '+status;
      }
      if(!valid())return;
+     showSource(status+(plan.length?' · '+plan.length+' 处声音':' · 无新增声音'));
      await player.load(goal.book,plan,beds,armed,signal,offset);
      if(!valid())return;
-     if(status.endsWith('已改用离线规则'))warn(status);else say(status);
+     if(failed)warn(status);else say(status);
    }catch(e){
-     if(!signal.aborted&&ver===revision){disarm();warn(message(e))}
+     if(!signal.aborted&&ver===revision){disarm();showSource();warn(message(e))}
    }finally{
      if(ver===revision){
        if(!goal.valid())disarm();
@@ -247,7 +269,10 @@ function init(){
  $('stop').onclick=stop;
  $('demo').onclick=guard(()=>start(-1));
  $('redo').onclick=guard(()=>start(active?.id));
- $('fresh').onclick=guard(()=>start(active?.id===-1?undefined:active?.id,true));
+ $('fresh').onclick=guard(()=>{
+   const id=active?.id>=0?active.id:previousFloor?.key===room()&&context().chat[previousFloor.id]?previousFloor.id:undefined;
+   return start(id,true);
+ });
  function setSpeed(value,save=true){
    if(save)player.tick();
    cfg.speed=clamp(Math.round(value),10,1500,cfg.speed);
@@ -299,6 +324,7 @@ function init(){
    Object.assign(cfg,val);
    persist();
    sessionStorage.setItem(tokenSlot,JSON.stringify({base:val.base,key:val.key,fs:val.fs}));
+   if(!active)showSource();
    renderLibrary();say('已保存，提取设置在下次分析时生效');
  });
  $('reset').onclick=()=>{$('rules').value=rules;say('已填入默认提示词，保存后生效')};
@@ -347,11 +373,9 @@ function init(){
  function renderLibrary(){
    $('usage').textContent=(bank.size/1048576).toFixed(1)+' MB · '+bank.info.filter(i=>i.temporary).length+' 条';
    $('source').textContent=(cfg.fs?'Freesound':'Openverse')+' · 仅搜索 CC0 素材，请试听后再收录';
-   $('mine').replaceChildren();$('cached').replaceChildren();
-   for(const item of bank.assets.filter(i=>i.kind===$('kind').value)){
-     const ops=[['试听',()=>listen(item)]];
-     if(!item.builtin)ops.push(['移除',async()=>{if(confirm('移除「'+item.name+'」？')){endPreview();await bank.remove(item.id);renderLibrary()}}]);
-     row($('mine'),item.name,reference(item),ops,item.homepage);
+   materials.render();$('cached').replaceChildren();$('builtins').replaceChildren();
+   for(const item of bank.assets.filter(i=>i.builtin)){
+     row($('builtins'),item.name,channels[item.kind],[['试听',()=>listen(item)]]);
    }
    for(const item of bank.info.filter(i=>i.temporary))row($('cached'),item.name,reference(item),[
      ['试听',()=>listen(item)],['收录',async()=>{
@@ -373,30 +397,17 @@ function init(){
    if(signal.aborted)return;
    results=items;drawResults();say(items.length?'找到 '+items.length+' 条候选，收录前请先试听':'未找到可用音频，试试更短的英文关键词');
  });
- $('upload').onclick=()=>{$('files').click()};
- $('files').onchange=guard(async()=>{
-   const files=Array.from($('files').files);$('files').value='';
-   const kind=$('kind').value;if(!files.length)return;
-   if(kind==='music'&&!confirm('确认选中的配乐都是无歌词、无人声的纯音乐？'))return;
-   if(!previewCtx)previewCtx=new AudioContext();
-   let count=0,reason='';
-   for(const f of files)try{
-     if(f.size>24*1048576)throw Error('单个文件不能超过 24 MB');
-     const bytes=await f.arrayBuffer();
-     const buf=await previewCtx.decodeAudioData(bytes.slice(0));
-     const max={music:360,ambient:150,fx:18}[kind];
-     if(buf.duration>max)throw Error('该类音频最长 '+max+' 秒');
-     measure(buf,kind);
-     await bank.add({name:f.name.replace(/\.[^.]+$/,'').slice(0,90),kind},bytes);count++;
-   }catch(e){reason=e.message}
-   renderLibrary();say('成功导入 '+count+' / '+files.length+' 条'+(reason?' · '+reason:''));
- });
+ const materials=bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,reference,redraw:renderLibrary,measure,
+   decoder:()=>previewCtx??=new AudioContext()});
  ready.then(renderLibrary);
  root.querySelector('[data-tab="sounds"]').addEventListener('click',renderLibrary);
  $('layer').addEventListener('click',e=>{
-   if($('layer').hidden||e.target.closest('nav'))endPreview();
+   if($('layer').hidden||e.target.closest('nav')){
+     endPreview();
+     if(active?.id===-1)stop();
+   }
  });
- root.addEventListener('keydown',e=>{if(e.key==='Escape')endPreview()});
+ root.addEventListener('keydown',e=>{if(e.key==='Escape'){endPreview();if(active?.id===-1)stop()}});
  function anchor(p){
    if(!p||!active||active.id<0||!player.book||!['playing','paused'].includes(player.state))return null;
    const node=messageNode(active.id);
@@ -441,10 +452,11 @@ function init(){
  const events=c.eventTypes||c.event_types;
  const on=(key,cb)=>{if(events?.[key])c.eventSource?.on(events[key],cb)};
  on('CONNECTION_PROFILE_LOADED',siteControls.refresh);
- on('CHAT_CHANGED',()=>{stop();scan();say('已切换聊天，点播放开始新故事')});
+ on('CHAT_CHANGED',()=>{previousFloor=null;stop();scan();say('已切换聊天，点播放开始新故事')});
  on('CHARACTER_DELETED',()=>stop());
  const invalidated=()=>{
    clearTimeout(autoTimer);
+   if(previousFloor&&!context().chat[previousFloor.id])previousFloor=null;
    if(active&&active.id>=0&&!active.valid()){
      const was=armed;disarm();armed=was;say('正文内容已变更，已停止旧声音');
    }
@@ -454,7 +466,8 @@ function init(){
    if(current)upcoming(id);
  });
  on('MESSAGE_UPDATED',()=>{if(active&&!active.valid())invalidated()});
- for(const name of ['MESSAGE_DELETED','MESSAGE_SWIPE_DELETED'])on(name,invalidated);
+ on('MESSAGE_DELETED',()=>{previousFloor=null;invalidated()});
+ on('MESSAGE_SWIPE_DELETED',invalidated);
  let streaming=false,pending;
  function upcoming(id){
    if(document.hidden||!armed||!cfg.auto||player.state==='paused'||id==null||streaming)return;

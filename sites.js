@@ -1,39 +1,56 @@
 // 按请求单独选择站点和模型，绝不执行 /profile 或改动聊天页面的选择。
-const staticCatalog=new Set(['claude','ai21','vertexai','perplexity','zai','minimax']);
+const staticCatalog=new Set(['claude','vertexai','zai']);
 const proxySources=new Set(['openai','claude','mistralai','makersuite','vertexai','deepseek','xai','zai','moonshot']);
-const regional={vertexai:'vertexai_region',zai:'zai_endpoint',siliconflow:'siliconflow_endpoint',minimax:'minimax_endpoint',pollinations:'pollinations_endpoint'};
-const manual={id:'manual',name:'手填 OpenAI 兼容接口',source:'manual',model:''};
+const regional={vertexai:'vertexai_region',zai:'zai_endpoint'};
+const manual={id:'manual',name:'手填中转地址',source:'manual',model:''};
 function hostName(url){
  try{return new URL(url).host}catch{return ''}
 }
+// 只认已填好的兼容地址和实际代理，不从提供商下拉框枚举直连服务。
+let hostModule;
+function relay(url){
+ try{
+   const u=new URL(url);
+   return ['https:','http:'].includes(u.protocol)&&!u.username&&!u.password&&
+     !/^(?:api\.(?:openai|anthropic|deepseek|mistral|groq|x|moonshot)\.(?:com|ai|cn)|generativelanguage\.googleapis\.com|[^.]+\.openai\.azure\.com)$/i.test(u.hostname);
+ }catch{return false}
+}
+function presets(ctx){return ctx.proxies??hostModule?.proxies}
 export function sites(ctx){
- const result=[];
- const saved=ctx.extensionSettings?.connectionManager?.profiles||[];
+ const result=[],saved=ctx.extensionSettings?.connectionManager?.profiles||[],proxies=presets(ctx);
+ const seen=new Set();
  for(const profile of saved){
    const route=ctx.CONNECT_API_MAP?.[profile.api];
    if(!profile.id||!profile.api||(route?route.selected!=='openai':profile.mode!=='cc'))continue;
    const source=route?.source||profile.api;
+   if(source==='custom'){
+     if(!relay(profile['api-url']))continue;
+   }else{
+     if(!proxySources.has(source)||!profile.proxy||profile.proxy==='None')continue;
+     const proxy=proxies?.find(v=>v.name===profile.proxy);
+     if(proxies&&!relay(proxy?.url))continue;
+     if(proxy)seen.add(proxy.url);
+   }
    result.push({id:'profile:'+profile.id,name:profile.name||profile.id,source,model:profile.model||'',profile});
  }
  const settings=ctx.chatCompletionSettings;
  if(settings){
-   const select=globalThis.document?.getElementById?.('chat_completion_source');
-   const labels=new Map(Array.from(select?.options||[]).filter(o=>o.value&&!o.disabled).map(o=>[o.value,o.textContent.trim()]));
    const primary=settings.chat_completion_source;
-   for(const source of new Set([primary,...labels.keys()])){
-     if(!source||source==='custom'&&!settings.custom_url)continue;
-     const selected=source===primary;
+   for(const source of new Set([primary,'custom'])){
+     const addr=source==='custom'?settings.custom_url:proxySources.has(source)?settings.reverse_proxy:'';
+     if(!relay(addr))continue;
      const live={...settings,chat_completion_source:source};
-     // A reverse proxy belongs to the active connection, not to every provider.
-     if(!selected){delete live.reverse_proxy;delete live.proxy_password}
-     const addr=source==='custom'?live.custom_url:proxySources.has(source)?live.reverse_proxy:'';
-     const region=live[regional[source]]||'';
-     const azure=source==='azure_openai'?[live.azure_base_url,live.azure_deployment_name]:null;
-     const workers=source==='workers_ai'?live.workers_ai_account_id:null;
-     const id='live:'+source+':'+fingerprint(JSON.stringify([addr||'',region,azure,workers]));
-     const name=(selected?'酒馆当前站点 · ':'酒馆 · ')+(hostName(addr)||labels.get(source)||source);
+     const id='live:'+source+':'+fingerprint(JSON.stringify([addr,live[regional[source]]||'',null,null]));
+     const name=(primary===source?'当前中转 · ':'酒馆中转 · ')+hostName(addr);
      result.push({id,source,name,model:ctx.getChatCompletionModel?.(live)||live[source+'_model']||'',live});
+     seen.add(addr);
    }
+ }
+ // Unbound proxy presets use the OpenAI-compatible route with their own password.
+ for(const proxy of proxies||[]){
+   if(!relay(proxy.url)||!proxy.name||proxy.name==='None'||seen.has(proxy.url))continue;
+   const id='proxy:'+fingerprint(JSON.stringify([proxy.name,proxy.url]));
+   result.push({id,source:'openai',name:proxy.name+' · '+hostName(proxy.url),model:'',proxy});
  }
  result.push(manual);
  return result;
@@ -81,19 +98,21 @@ export async function siteBody(ctx,site){
    const field=regional[source],value=url||p?.[field]||live?.[field];
    if(value)body[field]=value;
  }
- const extras={azure_openai:['azure_base_url','azure_deployment_name','azure_api_version'],
-   workers_ai:['workers_ai_account_id'],vertexai:['vertexai_auth_mode','vertexai_express_project_id']};
+ const extras={vertexai:['vertexai_auth_mode','vertexai_express_project_id']};
  for(const key of extras[source]||[])if((p||live)?.[key])body[key]=(p||live)[key];
  if(proxySources.has(source)){
-   if(p?.proxy&&p.proxy!=='None'){
-     const proxies=ctx.proxies??(await import('/scripts/openai.js')).proxies;
+   if(site.proxy){
+     body.reverse_proxy=site.proxy.url;body.proxy_password=site.proxy.password;
+   }else if(p?.proxy&&p.proxy!=='None'){
+     const proxies=presets(ctx)??(await import('/scripts/openai.js')).proxies;
      const item=proxies?.find(v=>v.name===p.proxy);
-     if(!item)throw Error('找不到该站点的酒馆代理预设');
+     if(!relay(item?.url))throw Error('找不到该站点的酒馆代理预设');
      body.reverse_proxy=item.url;body.proxy_password=item.password;
    }else if(live?.reverse_proxy){
      body.reverse_proxy=live.reverse_proxy;body.proxy_password=live.proxy_password;
    }
  }
+ if(source!=='custom'&&!relay(body.reverse_proxy))throw Error('请先选择有效的中转站');
  return body;
 }
 async function post(ctx,path,body,signal){
@@ -109,13 +128,13 @@ async function post(ctx,path,body,signal){
 export async function tavernRequest(ctx,cfg,caller,payload){
  const site=chosenSite(ctx,cfg.site);
  const signal=AbortSignal.any([caller,AbortSignal.timeout(90000)]);
+ const body=await siteBody(ctx,site);
+ signal.throwIfAborted();
  if(!payload&&staticCatalog.has(site.source)){
     const select=globalThis.document?.getElementById('model_'+site.source+'_select');
     const menu=Array.from(select?.options||[]).filter(o=>!o.disabled&&o.value).map(o=>o.value);
     if(menu.length)return {data:menu,localList:true};
  }
- const body=await siteBody(ctx,site);
- signal.throwIfAborted();
  if(!payload)return post(ctx,'status',body,signal);
  const data={...body,messages:payload.messages,stream:false,model:cfg.model,use_sysprompt:true};
  if(ctx.ChatCompletionService?.sendRequest){
@@ -150,11 +169,12 @@ export function bindSites({$,ctx,cfg,say,guard,request}){
    const item=sites(ctx()).find(v=>v.id===id);
    $('manual').hidden=id!=='manual';
    const value=remembered.get(id)??(id===cfg.site?cfg.model:'');
-   const chosen=value||item?.model||'';
+   const chosen=item?(value||item.model||''):'';
+   $('fetchModels').disabled=menu.disabled=input.disabled=!item;
    renderList(chosen,catalogs.get(id)||[]);
    $('siteNote').textContent=!item?'站点已不可用，请重新选择。':item.profile?
-    '酒馆连接档案 · '+item.source+'，只在留声机里使用选中的模型。':item.live?
-    '使用酒馆为该站点保存的连接信息，副模型单独保存。未配置的站点需先在酒馆连接。':'仅在当前标签页保留手填密钥。';
+    '沿用酒馆中转档案，副模型独立保存。':item.live||item.proxy?
+    '使用酒馆已保存的中转配置，副模型独立保存。':'仅在当前标签页保留手填密钥。';
  }
  function refresh(){
    const all=sites(ctx());
@@ -165,7 +185,7 @@ export function bindSites({$,ctx,cfg,say,guard,request}){
      const extra=duplicate?' · '+(hostName(item.profile?.['api-url'])||item.source)+' · '+item.id.slice(-5):'';
      writeOption(source,item.name+extra,item.id);
    }
-   if(!all.some(item=>item.id===id))writeOption(source,'原站点已不可用',id);
+   if(!all.some(item=>item.id===id))writeOption(source,'请重新选择中转站',id);
    source.value=id;switchSite(id);
  }
  source.onchange=()=>switchSite(source.value);
@@ -199,6 +219,9 @@ export function bindSites({$,ctx,cfg,say,guard,request}){
    }finally{if(!signal.aborted)$('fetchModels').disabled=false}
  });
  refresh();
+ if(!presets(ctx())&&typeof window!=='undefined'){
+   import('/scripts/openai.js').then(mod=>{hostModule=mod;if(!controller)refresh()}).catch(()=>{});
+ }
  return {refresh,read(){
    const model=input.value.trim();
    remembered.set(currentId,model);

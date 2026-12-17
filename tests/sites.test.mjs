@@ -16,7 +16,7 @@ function host(){
 test('同名站点按档案区分，列表和正文使用同一站点，不改变主聊天选择',async()=>{
  const ctx=host(),signal=new AbortController().signal;
  const main=structuredClone(ctx.chatCompletionSettings);
- assert.deepEqual(sites(ctx).map(item=>item.source),['custom','openrouter','custom','manual']);
+ assert.deepEqual(sites(ctx).map(item=>item.source),['custom','custom','manual']);
  const cfg={site:'profile:a',model:'second',rules:'配音'};
  const before=structuredClone(ctx.extensionSettings);
  globalThis.SillyTavern={getContext:()=>ctx};
@@ -38,7 +38,7 @@ test('同名站点按档案区分，列表和正文使用同一站点，不改�
  assert.equal(cues[0].at,2);
  assert.deepEqual(generation,{...a,messages:generation.messages,stream:false,model:'second',use_sysprompt:true});
  assert.equal(JSON.parse(generation.messages[1].content).paragraphs[0].text,'有人敲门。');
- assert.equal(chosenSite(ctx,'profile:b').source,'openrouter');
+ assert.throws(()=>chosenSite(ctx,'profile:b'),/更改或删除/);
  assert.notDeepEqual(siteKey(ctx,cfg),siteKey(ctx,{...cfg,site:'profile:b'}));
  assert.deepEqual(ctx.chatCompletionSettings,main);assert.deepEqual(ctx.extensionSettings,before);
 });
@@ -67,7 +67,7 @@ test('支持酒馆内置模型表、按站点的代理与多种模型返回格�
  assert.deepEqual(modelNames({data:[{id:'a'},{value:'b'},{model:'c'},null]}),['a','b','c']);
 });
 
-test('未建连接档案也能单选酒馆的提供商，主站点代理不会带到副站点',async()=>{
+test('仅列出配置过的中转站，不枚举直连提供商或错用主站代理',async()=>{
  const ctx=host();
  ctx.extensionSettings.connectionManager.profiles=[];
  const main=ctx.chatCompletionSettings;
@@ -77,8 +77,24 @@ test('未建连接档案也能单选酒馆的提供商，主站点代理不会�
  ]}:null};
  const list=sites(ctx);
  const item=list.find(i=>i.source==='deepseek');
- assert.ok(item);
- assert.deepEqual(await siteBody(ctx,item),{chat_completion_source:'deepseek'});
+ assert.equal(item,undefined);
+ assert.deepEqual(list.map(v=>v.source),['openai','custom','manual']);
+ assert.equal((await siteBody(ctx,list[1])).reverse_proxy,undefined);
  assert.equal(main.chat_completion_source,'openai');
  assert.equal((await siteBody(ctx,list[0])).reverse_proxy,main.reverse_proxy);
+});
+test('普通直连不出现在菜单，保留 127.0.0.1 和有明确地址的代理预设',async()=>{
+ const ctx=host();
+ ctx.chatCompletionSettings.chat_completion_source='openai';
+ ctx.chatCompletionSettings.custom_url='http://127.0.0.1:18080/v1';
+ ctx.extensionSettings.connectionManager.profiles.push({id:'direct',mode:'cc',api:'openai'});
+ ctx.proxies=[{name:'None',url:''},{name:'中转',url:'https://r.example/v1',password:'relay'}];
+ const all=sites(ctx);
+ assert.deepEqual(all.map(v=>v.source),['custom','custom','openai','manual']);
+ assert.match(all[1].name,/127.0.0.1:18080/);
+ assert.equal((await siteBody(ctx,all[2])).reverse_proxy,'https://r.example/v1');
+ assert.equal((await siteBody(ctx,all[2])).proxy_password,'relay');
+ assert.throws(()=>chosenSite(ctx,'profile:direct'));
+ ctx.chatCompletionSettings.custom_url='https://api.openai.com/v1';
+ assert.equal(sites(ctx).some(item=>item.live),false);
 });

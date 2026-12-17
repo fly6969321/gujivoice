@@ -1,4 +1,5 @@
-import {catalogue,hash,queryText} from './score.js';
+import {checkLength} from './importer.js';
+import {catalogue,auditionTrack,hash,queryText} from './score.js';
 function database(name){
  const ready=new Promise((resolve,reject)=>{
    const db=indexedDB.open(name,1);
@@ -38,6 +39,8 @@ export async function search(kind,query,cfg,signal,manual=false){
    fields:'id,name,username,duration,license,previews,tags,description,url,avg_rating,num_ratings,is_explicit',page_size:'18'}
   :{q:term,license:'cc0',...(sensitive?{mature:'true'}:{}),category:kind==='music'?'music':'sound_effect',page_size:'18'});
  const rsp=await fetch(url,{...opt,signal:AbortSignal.any([signal,AbortSignal.timeout(11000)]),headers:fs?{Authorization:'Token '+cfg.fs}:{}});
+ if(fs&&[401,403].includes(rsp.status))throw Error('Freesound 密钥无效或无权限，请填写 Client secret/Api key');
+ if(rsp.status===429)throw Error((fs?'Freesound':'Openverse')+' 请求过于频繁，请稍后再试');
  if(!rsp.ok)throw Error((fs?'Freesound':'Openverse')+' 返回 HTTP '+rsp.status);
  const list=(await rsp.json()).results||[];
  return list.flatMap(v=>{
@@ -100,6 +103,16 @@ export class Bank{
    if(temporary)await this.prune();
    return meta;
  }
+ async edit(id,name,kind){
+   const old=this.info.find(v=>v.id===id&&!v.temporary);
+   if(!old||!name.trim())throw Error('请填写素材名称');
+   if(!['music','ambient','fx'].includes(kind))throw Error('请选择素材分类');
+   if(old.explicit&&kind!=='fx')throw Error('带成人标记的动作音不能改为配乐或环境声');
+   const item={...old,name:name.trim().slice(0,90),kind};
+   await this.db('info','put',item,id);
+   this.info=this.info.map(v=>v.id===id?item:v);
+   return item;
+ }
  async getScore(id){
    return (await this.db('plans','get',id))?.cues;
  }
@@ -110,7 +123,8 @@ export class Bank{
  }
  async read(item,ac,signal,keep=false){
    let bytes;
-   if(item.builtin||(!item.id&&item.link)){
+   if(typeof item.read==='function')bytes=await item.read();
+   else if(item.builtin||(!item.id&&item.link)){
     const builtin=new URL('./audio/'+item.id+'.mp3',import.meta.url);
     const url=item.builtin?builtin:safeClip(item.link);
     if(!url)throw Error('音源不可用');
@@ -123,13 +137,12 @@ export class Bank{
    signal.throwIfAborted();
    const buffer=await ac.decodeAudioData(keep?bytes.slice(0):bytes);
    signal.throwIfAborted();
-   const max={music:360,ambient:150,fx:18}[item.kind];
-   if(buffer.duration>max)throw Error('此类音频请控制在 '+max+' 秒以内');
+   checkLength(item.kind,buffer.duration);
    return {...measure(buffer,item.kind),item,...(keep?{bytes}:{})};
  }
  async resolve(c,ac,signal){
    if(c.id!=='net'){
-    const item=this.assets.find(v=>v.id===c.id&&v.kind===c.kind);
+    const item=c.id===auditionTrack.id&&c.kind==='music'?auditionTrack:this.assets.find(v=>v.id===c.id&&v.kind===c.kind);
     if(!item)throw Error('素材已移除');
     return this.read(item,ac,signal);
    }
