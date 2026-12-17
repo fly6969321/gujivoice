@@ -96,3 +96,28 @@ summary{cursor:pointer;color:var(--head)}
 .sound-editor input,.sound-editor select{padding:7px}
 #mine:empty:before{content:"还没有收录素材";font-size:13px;color:var(--hint)}
 #commitImport{width:100%}
+#orb{position:fixed;z-index:1;pointer-events:auto;touch-action:none;display:grid;place-items:center;padding:2px;background:var(--card);border:1px solid var(--line);box-shadow:0 3px 12px #39275833;border-radius:36%;opacity:.93;cursor:grab}
+#orb svg{height:100%;width:100%}
+#layer{z-index:2}
+.fold{display:grid;gap:9px;grid-template-columns:minmax(0,1fr)}
+details>.fold{margin-top:10px}
+details>summary{padding:3px 0;font-weight:600}
+.fold label{min-width:0}
+.fold select{margin-top:4px}
+.inset{background:var(--hero);border:1px solid var(--line);border-radius:14px;padding:10px}
+pre,#packItems,#cueList{max-height:32dvh;overflow:auto;overscroll-behavior:contain;margin:0;font-size:13px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--hint)}
+pre{font-family:inherit;font-size:13px}
+#packItems label{display:flex;gap:8px;align-items:center;padding-block:3px;overflow-wrap:anywhere;font-size:13px}
+#cueText,#planSource,#editHelp,#packStatus{overflow-wrap:anywhere}
+#cueList .sound{white-space:normal}
+#cueList .sound button{padding:5px 8px}
+#cueForm,#arranger{scroll-margin:8px}
+#cueForm select,#cueForm input:not([type="checkbox"]){padding:7px 6px}
+.fade-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;align-items:center;font-size:14px}
+input[type=color]{height:34px;cursor:pointer!important;padding:3px!important}
+nav button{white-space:nowrap}
+@media(max-width:360px){.row.duo{gap:5px}.duo button{font-size:13px;padding-inline:5px}}
+#cueLines{max-height:36dvh;overflow:auto;display:grid;gap:6px}
+#cueLines button{white-space:pre-line;overflow-wrap:anywhere;text-align:left;font-size:13px;line-height:1.65}
+#cueReference summary{font-size:13px}
+#cueForm .row label{overflow-wrap:anywhere}

@@ -12,7 +12,7 @@ test('只提取一次完整正文，编辑、重摇、切卡时清理旧分支',
    chatId:'一个故事',characterId:0,characters:[{avatar:'a.png'},{avatar:'b.png'}],
    chat:[{mes:'雨夜。'}],saveSettingsDebounced(){}};
  globalThis.SillyTavern={getContext:()=>c};
- const stub=()=>({style:{setProperty(){}},setAttribute(){},toggleAttribute(){},append(){},addEventListener(){},replaceChildren(){},classList:{toggle(){}}});
+ const stub=()=>({value:'',style:{setProperty(){}},setAttribute(){},toggleAttribute(){},append(){},addEventListener(){},replaceChildren(){},classList:{toggle(){}}});
  const root={...stub(),querySelectorAll:()=>[],querySelector:stub,getElementById:k=>fields.get(k)};
  let html='';
  Object.defineProperty(root,'innerHTML',{set:s=>{html=s;for(const m of s.matchAll(/id="([^"]+)"/g))fields.set(m[1],stub())}});

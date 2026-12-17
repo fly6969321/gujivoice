@@ -114,12 +114,22 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
        const {kind,digest,duration,read}=item,name=item.name.trim();
        try{
          say('正在入库 · '+name);
-         await bank.add({name,kind,duration,digest},await read());totals[kind]++;
+         await bank.add({name,kind,duration,digest,...item.metadata},await read());totals[kind]++;
        }catch(e){errors.push(name+' · '+e.message);left.push(item)}
      }
      pending=left;show();$('filterKind').value='';$('localQuery').value='';redraw();
      report('已入库 · 纯音乐 '+totals.music+'，环境声 '+totals.ambient+'，动作音 '+totals.fx+(left.length?'，失败 '+left.length:''),errors);
    }finally{lock(false)}
  });
- return {render};
+ async function addResource(file,source){
+   if(busy||!await ready)throw Error('请稍后再导入');
+   const batch=await prepare([file],decoder(),[...bank.info,...pending].map(i=>i.digest),()=>{},measure);
+   if(!batch.items.length)throw Error(batch.errors[0]||'重复文件');
+   const item=batch.items[0];
+   if(/^(music|ambiance|sfx)[_ -]/i.test(source.name))item.kind=source.kind;
+   item.name=source.name;item.reason='预设 · '+(source.author||'未署名');
+   item.metadata={author:source.author,volume:source.volume,vibration:source.vibration};
+   pending.push(item);$('pending').append(editor(item));count();return true;
+ }
+ return {render,addResource};
 }

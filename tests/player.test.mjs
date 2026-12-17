@@ -113,3 +113,19 @@ test('副 API 和素材搜索的密钥及正文分离，只选 CC0',async()=>{
    assert.equal(calls[2][1].headers.Authorization,undefined);
  }finally{globalThis.fetch=old}
 });
+test('等待音在字位停留到延迟与音效结束，跳读取消等待，混音独立',async()=>{
+ const p=harness();
+ p.cfg.speed=60;p.cfg.wait=70;p.cfg.master=50;
+ p.bank.resolve=async item=>({item,buffer:{id:item.id,duration:2},offset:0,scale:.5});
+ const plan=[{id:'rain',kind:'ambient',gain:.4,at:0,until:4},{id:'fire',kind:'ambient',layer:2,gain:.3,at:0},
+   {id:'knock',kind:'fx',at:1,wait:true,delay:.3,gain:.7}];
+ try{
+   await p.unlock();await p.load(story(['甲乙丙丁戊己庚辛']),plan,{},false,new AbortController().signal);
+   assert.equal(p.buses.wait.gain.value,.35);assert.equal(p.loops.ambient2.c.id,'fire');
+   p.ac.currentTime=1.1;p.tick();assert.equal(p.position,1);
+   p.ac.currentTime=3;p.tick();assert.equal(p.position,1);
+   p.ac.currentTime=3.9;p.tick();assert.ok(Math.abs(p.position-1.5)<.001);
+   p.seek(1,true);assert.ok(p.waitUntil>4);p.seek(5);assert.equal(p.waitUntil,0);
+   assert.ok(!p.loops.ambient);assert.equal(p.loops.ambient2.c.id,'fire');
+ }finally{p.interrupt()}
+});

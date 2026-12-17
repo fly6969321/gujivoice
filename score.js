@@ -1,3 +1,5 @@
+import {parameters} from './parameters.js';
+import {attributes,locationHint} from './acoustics.js';
 import {tavernRequest} from './sites.js';
 // 全部定位按可见正文的 Unicode 字符计算。模型只提供句子锚点，不负责数字计数。
 export const channels = {music:'纯音乐',ambient:'环境声',fx:'动作音'};
@@ -110,8 +112,10 @@ export function parsePlan(raw,book,assets,online) {
    const pos=locate(r,spoken[r.line-1],word,c.kind,stop);
    if(pos<0){ignored++;continue}
    const at=r.start+lengthOf(r.text.slice(0,pos));
-   if(cues.some(v=>v.at===at&&v.kind===c.kind&&(c.kind!=='fx'||v.id===c.id&&v.q===q)))continue;
-   cues.push({kind:c.kind,id:stop?'stop':asset?.id||'net',at,line:r.line,q,gain:clamp(c.gain,.08,1,.78),pan:clamp(c.pan,-1,1,0),...performanceHints(c.id,r.text,pos)});
+   if(cues.some(v=>v.at===at&&v.kind===c.kind&&(c.kind==='ambient'?(v.layer||1)===(Number(c.layer)===2?2:1):c.kind!=='fx'||v.id===c.id&&v.q===q)))continue;
+   const end=book.rows[Number(c.endLine)-1];
+   const until=end&&end.end>at&&c.kind!=='fx'&&!stop?end.end:null;
+   cues.push({...locationHint(r.text.slice(Math.max(0,pos-10),pos+14),c.kind),...attributes(c),...(until?{until}:{}),kind:c.kind,id:stop?'stop':asset?.id||'net',at,line:r.line,q,gain:clamp(c.gain,.08,1,.78),pan:clamp(c.pan,-1,1,0),...performanceHints(c.id,r.text,pos)});
  }
  if(body.cues.length&&!cues.length&&!ignored)throw Error('没有匹配正文的音效，请检查模型输出');
  return cues.sort((a,b)=>a.at-b.at);
@@ -174,7 +178,7 @@ export function offline(book,previous={},assets=catalogue){
    const kind=catalogue.find(v=>v.id===id)?.kind||'ambient';
    const at=row.start+lengthOf(row.text.slice(0,idx));
    const local=mine.find(i=>i.kind===kind&&localMatch(i,id));
-   cues.push({line:row.line,kind,at,id:local?.id||id,...(local?{matched:id}:{}),q:'',gain:id==='thunder'?.48:.8,pan:0,...(local?{}:performanceHints(id,row.text,idx))});
+   cues.push({...locationHint(row.text.slice(Math.max(0,idx-9),idx+14),kind),line:row.line,kind,at,id:local?.id||id,...(local?{matched:id}:{}),q:'',gain:id==='thunder'?.48:.8,pan:0,...(local?{}:performanceHints(id,row.text,idx))});
  }
  if(!book.total)return [];
  // 只在开场选底乐，避免用最后一句的反转给开头剧透。
@@ -210,7 +214,10 @@ export function offline(book,previous={},assets=catalogue){
 }
 export function finalBeds(cues,base={},pos=Infinity){
  const result={...base};
- for(const c of cues)if(c.kind!=='fx'&&c.at<=pos){if(c.id==='stop')delete result[c.kind];else result[c.kind]=c}
+ for(const c of cues)if(c.kind!=='fx'&&c.at<=pos){
+   const key=c.kind==='ambient'&&c.layer===2?'ambient2':c.kind;
+   if(c.id==='stop'||c.until!=null&&pos>=c.until)delete result[key];else result[key]=c;
+ }
  return result;
 }
 export function endpoint(s,part){
@@ -237,9 +244,11 @@ export async function analyze(cfg,book,assets,previous,signal){
  (cfg.intimate?'允许成年角色与用户双方的亲密互动声音，分别按正文动作定位。':'跳过成人亲密音效。')+
  (cfg.net?'环境和动作优先用合适的已有 id。缺少合适音效时用 id=net，并附 query，仅 2 到 6 个通用英文声音搜索词，禁止任何姓名、原文、隐私和地址。':'只能使用给定素材。')+
  '区分已经发生和只提到的声音，回忆、假设、否定、台词内提及的动作不要配音。同一词出现多次时，引用能唯一定位这次动作的短语，从动词开始。场景变化在实际转场的词上切换，避免提前。'+
+ '根据实际方位选填 spatial（center/left/right/near/far/behind/up/closer/away/ltr/rtl，最后四个依次是靠近、远离、从左到右、从右到左）。room 可为 dry/indoors/hall/church/cave/outside。filter 可选 wall 隔墙或 phone 电话。'+
+ '音乐或环境在指定段落结束可填 endLine（包含最后一段），否则延续。环境并存可另用 layer:2，停止时标明相同层。fx 可选 delay 秒数 0~4，只有重要的声音必须听完才能继续阅读时才设 wait:true。'+
  '若没有变化可返回空 cues。输出按发生顺序排列。';
  const user=JSON.stringify({available:assets.map(({kind,name,id,builtin})=>({kind,name,id,...(!builtin?{custom:true}:{})})),playing:previous,paragraphs:book.rows.map(({line,text})=>({line,text}))});
- const res=await request(cfg,signal,{model:cfg.model,stream:false,messages:[{role:'system',content:system},{role:'user',content:user}]});
+ const res=await request(cfg,signal,{...parameters(cfg),model:cfg.model,stream:false,messages:[{role:'system',content:system},{role:'user',content:user}]});
  let reply=res?.choices?.[0]?.message?.content??res?.content??(typeof res==='string'?res:'');
  if(Array.isArray(reply))reply=reply.map(part=>typeof part==='string'?part:part?.text||'').join('');
  if(typeof reply!=='string'||!reply.trim())throw Error('副 API 未返回文本');

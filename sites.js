@@ -1,3 +1,4 @@
+import {parameters} from './parameters.js';
 // 按请求单独选择站点和模型，绝不执行 /profile 或改动聊天页面的选择。
 const staticCatalog=new Set(['claude','vertexai','zai']);
 const proxySources=new Set(['openai','claude','mistralai','makersuite','vertexai','deepseek','xai','zai','moonshot']);
@@ -136,13 +137,13 @@ export async function tavernRequest(ctx,cfg,caller,payload){
     if(menu.length)return {data:menu,localList:true};
  }
  if(!payload)return post(ctx,'status',body,signal);
- const data={...body,messages:payload.messages,stream:false,model:cfg.model,use_sysprompt:true};
+ const data={...body,...parameters(payload),messages:payload.messages,stream:false,model:cfg.model,use_sysprompt:true};
  if(ctx.ChatCompletionService?.sendRequest){
    return ctx.ChatCompletionService.sendRequest(data,true,signal);
  }
  if(site.profile&&ctx.ConnectionManagerRequestService?.sendRequest){
    return ctx.ConnectionManagerRequestService.sendRequest(site.profile.id,data.messages,undefined,
-     {stream:false,signal,extractData:true,includePreset:false,includeInstruct:false},{...body,model:cfg.model});
+     {stream:false,signal,extractData:true,includePreset:false,includeInstruct:false},{...body,...parameters(payload),model:cfg.model});
  }
  return post(ctx,'generate',data,signal);
 }

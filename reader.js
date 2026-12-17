@@ -4,7 +4,79 @@ const omit='script,style,iframe,pre,code,svg,details,button,textarea,select,inpu
 const blocks='p,div,li,blockquote,h1,h2,h3,h4,h5,h6,tr';
 // The very same walk supplies both the sound cues and the on-screen letters.
 // Offsets inside a DOM Text are UTF-16. The audio clock counts Unicode code points.
-export function readFloor(node){
+// Safe removal subset: literal runs, classes, anchors and one variable-length run.
+// No dynamic expressions are evaluated from model output or from the text of a chat.
+function excludePattern(text,source,flags){
+ const atoms=source.replace(/\\[dDwWsSnrt\\.*+?()[\]{}|$^/]/g,'a').replace(/\[(?:\\.|[^\]\\])+\]/g,'a');
+ if(!source||source.length>256||/[\\()[\]{}|]/.test(atoms)||((atoms.replace(/([+*])\?/g,'$1').match(/[+*?]/g)||[]).length>1)){
+   throw Error('过滤正则仅支持字符、锚点、字符组及一个可变长度匹配');
+ }
+ let re;
+ try{re=new RegExp(source,'g'+flags.replace(/g/g,''))}catch{throw Error('过滤正则格式不正确')}
+ return text.replace(re,s=>'\0'.repeat(s.length));
+}
+export function maskStory(input,cfg={}){
+ const from=String(cfg.readFrom||''),to=String(cfg.readTo||'');
+ const mask=s=>'\0'.repeat(s.length);
+ let a=from?input.indexOf(from):0;
+ if(a<0)throw Error('未找到正文开始标记，请检查过滤设置');
+ a+=from.length;
+ const b=to?input.indexOf(to,a):input.length;
+ if(b<0)throw Error('未找到正文结束标记，请检查过滤设置');
+ let text=mask(input.slice(0,a))+input.slice(a,b)+mask(input.slice(b));
+ for(const line of String(cfg.omitLines||'').split('\n')){
+   const rule=line.trim();if(!rule)continue;
+   const pattern=rule.match(/^\/(.+)\/([gimsu]*)$/);
+   if(pattern){text=excludePattern(text,pattern[1],pattern[2]);continue}
+   const cut=rule.indexOf('…');
+   if(cut<=0||cut===rule.length-1){text=text.replaceAll(rule,mask(rule));continue}
+   const left=rule.slice(0,cut),right=rule.slice(cut+1);
+   let cursor=0,out='';
+   while(cursor<text.length){
+     const start=text.indexOf(left,cursor);
+     if(start<0)break;
+     const stop=text.indexOf(right,start+left.length);
+     const end=stop<0?text.length:stop+right.length;
+     out+=text.slice(cursor,start)+mask(text.slice(start,end));cursor=end;
+   }
+   text=out+text.slice(cursor);
+ }
+ return text;
+}
+export function positionAt(floor,node,offset){
+ for(const run of floor.runs){
+   if(run.node!==node)continue;
+   const end=run.offsets.at(-1);
+   if(offset<run.offsets[0]||offset>end)continue;
+   const i=run.offsets.findIndex(v=>v>offset);
+   return i<0?run.end-1:run.start+i-1;
+ }
+ return null;
+}
+export function pointInFloor(floor,event){
+ const x=event.clientX,y=event.clientY;
+ const caret=document.caretPositionFromPoint?.(x,y)||document.caretRangeFromPoint?.(x,y);
+ const node=caret?.offsetNode||caret?.startContainer;
+ let offset=caret?.offset??caret?.startOffset;
+ if(node?.nodeType===3&&floor.node.contains(node)){
+   if(offset>0){
+     const previous=offset-(node.data.charCodeAt(offset-1)>=0xdc00&&node.data.charCodeAt(offset-1)<=0xdfff?2:1);
+     const box=rangeOf(node,Math.max(0,previous),offset).getBoundingClientRect?.();
+     if(box&&box.left<=x&&box.right>=x&&box.top<=y&&box.bottom>=y)offset=Math.max(0,previous);
+   }
+   const at=positionAt(floor,node,offset);
+   if(at!=null)return at;
+   for(const run of floor.runs){
+     const i=run.parts?.findIndex(part=>part.contains(node))??-1;
+     if(i<0)continue;
+     const extra=run.parts.slice(0,i).reduce((n,p)=>n+p.textContent.length,0);
+     return positionAt(floor,run.node,run.offsets[0]+extra+offset);
+   }
+ }
+ const p=event.target.closest('p,li,blockquote,div');
+ return floor.runs.find(r=>r.parent&&p?.contains(r.parent))?.row.start??null;
+}
+export function readFloor(node,cfg){
  if(!node||node.closest('[hidden],[aria-hidden=true]'))throw Error('该楼正文尚未显示，等加载完成再播放');
  const nodes=[],runs=[];
  const rootStyle=getComputedStyle(node);
@@ -27,7 +99,7 @@ export function readFloor(node){
    }
  }
  visit(node);
- const masked=clean(raw,true);
+ const masked=maskStory(clean(raw,true),cfg);
  const book=story(masked.replaceAll('\0','').split(/\n+/));
  let n=0,pos=0,at=0,last;
  for(const row of book.rows){

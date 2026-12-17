@@ -118,8 +118,14 @@ export class Bank{
  }
  async saveScore(id,cues){
    await this.db('plans','put',{id,cues,when:Date.now()},id);
-   const rows=await this.db('plans','getAll');
+   const rows=(await this.db('plans','getAll')).filter(r=>!r.id.startsWith('edit:'));
    if(rows.length>240)for(const rec of rows.sort((a,b)=>a.when-b.when).slice(0,-200))await this.db('plans','delete',rec.id);
+ }
+ async planKeys(){return this.db('plans','getAllKeys')}
+ async removePlan(id){return this.db('plans','delete',id)}
+ async clearPlans(prefix=''){
+   const keys=await this.planKeys();
+   for(const key of keys)if(prefix?key.startsWith(prefix):!key.startsWith('edit:'))await this.removePlan(key);
  }
  async read(item,ac,signal,keep=false){
    let bytes;
