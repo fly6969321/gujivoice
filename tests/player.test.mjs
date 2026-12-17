@@ -1,0 +1,115 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {Player} from '../player.js';
+import {analyze,story,offline,finalBeds,request} from '../score.js';
+import {search} from '../library.js';
+
+class Node {
+ constructor(){
+   this.gain=this.pan={cancelAndHoldAtTime(){},linearRampToValueAtTime(v){this.value=v},setTargetAtTime(v){this.value=v}};
+   this.threshold={};this.ratio={};
+ }
+ connect(n){return n}
+ disconnect(){}
+}
+class FakeAudio {
+ constructor(){this.currentTime=0;this.log=[]}
+ async resume(){this.state='running'}
+ async suspend(){this.state='suspended'}
+ async close(){this.state='closed'}
+ createDynamicsCompressor(){return new Node()}
+ createStereoPanner(){return new Node()}
+ createGain(){return new Node()}
+ createBufferSource(){
+   const n=new Node();
+   n.start=()=>this.log.push(n);
+   n.stop=time=>n.until=time;
+   return n;
+ }
+}
+globalThis.AudioContext=FakeAudio;
+const settings=()=>({speed:360,music:30,ambient:44,fx:67});
+function harness(){
+ const cfg=settings();
+ const bank={async resolve(c){return {item:c,buffer:{id:c.id},scale:.2,offset:0}}};
+ const p=new Player(cfg,bank,()=>{});
+ return p;
+}
+test('声部、暂停、变速与跳段不补播',async()=>{
+ const p=harness();
+ try{
+  await p.unlock();
+  const book=story(['窗外是雨。','有人敲门，屋里一片寂静。','脚步声远了。']);
+  await p.load(book,offline(book),{},false,new AbortController().signal);
+  assert.equal(p.ac.log.length,2);assert.equal(p.loops.ambient.c.id,'window');
+  p.ac.currentTime=1.32;p.tick();
+  assert.equal(p.ac.log.at(-1).buffer.id,'knock');
+  p.pause();assert.equal(p.state,'paused');
+  const start=p.position;p.cfg.speed=720;await p.resume();
+  p.ac.currentTime+=.25;p.tick();
+  assert.ok(Math.abs(p.position-start-3)<.01);
+  p.seek(book.total-1);p.ac.currentTime+=1;p.tick();
+  assert.equal(p.ac.log.length,3);assert.equal(p.state,'ended');
+  assert.equal(Object.keys(p.loops).length,0);
+ }finally{p.interrupt()}
+});
+test('同场续播不重开音轨，停止时清掉两层',async()=>{
+ const p=harness();
+ try{
+   await p.unlock();
+   const b=story(['窗上的雨。']);
+   const s=new AbortController().signal;
+   await p.load(b,offline(b),{},true,s);
+   p.ac.currentTime=3;p.tick();assert.equal(p.state,'ended');
+   const prev=finalBeds(p.cues);
+   await p.load(story(['他们坐在窗边。']),[],prev,true,s);
+   assert.equal(p.ac.log.length,2);
+   assert.ok(p.ac.log.every(n=>n.until===undefined));
+   p.interrupt();assert.ok(p.ac.log.every(n=>n.until>3));
+ }finally{p.interrupt()}
+});
+test('切歌淡出、环境静音和过期下载',async()=>{
+ const p=harness();let complete;
+ try{
+   await p.unlock();const resolve=p.bank.resolve;
+   p.bank.resolve=async c=>c.id==='late'?new Promise(resolve=>complete=resolve):resolve(c);
+   const b=story(['窗上的雨。突然停了。']);
+   const plan=offline(b).concat([{id:'dusk',kind:'music',at:3,gain:.8},{id:'stop',kind:'ambient',at:4},{id:'late',at:6,kind:'ambient',gain:.7}]);
+   const ctrl=new AbortController();
+   const task=p.load(b,plan,{},true,ctrl.signal);
+   await new Promise(r=>setImmediate(r));
+   ctrl.abort();p.interrupt();complete({buffer:{},scale:.3,offset:0});
+   await assert.rejects(task,{name:'AbortError'});assert.equal(p.ac.log.length,0);
+   await p.load(b,plan.slice(0,-1),{},true,new AbortController().signal);
+   const original=p.loops.music;p.seek(4.5);
+   assert.equal(p.loops.music.c.id,'dusk');assert.equal(p.loops.ambient,undefined);
+   assert.ok(original.src.until>=1.8);
+ }finally{p.interrupt()}
+});
+test('副 API 和素材搜索的密钥及正文分离，只选 CC0',async()=>{
+ const old=globalThis.fetch;const sig=new AbortController().signal;
+ const settings={base:'https://example.org/v1',key:'key-a',fs:'key-b',rules:'无歌词',model:'test',net:true,hidden:[]};
+ const calls=[];
+ try{
+   globalThis.fetch=async(url,options)=>{
+     calls.push([new URL(url),options]);
+     if(String(url).includes('example.org')){
+       return Response.json({choices:[{message:{content:'{"cues":[{"line":1,"word":"门铃","kind":"fx","query":"door bell","id":"net"}]}'}}]});
+     }
+     if(String(url).includes('openverse.org')){
+       return Response.json({results:[{id:4,title:'door bell',url:'https://cdn.freesound.org/preview.mp3',duration:3000,license:'cc0'}]});
+     }
+     const row={id:7,name:'Door bell',duration:3,license:'https://creativecommons.org/publicdomain/zero/1.0/',previews:{'preview-hq-mp3':'https://cdn.freesound.org/ok.mp3'}};
+     return Response.json({results:[row,{...row,license:'by'},{...row,name:'lyrics'},{...row,previews:{'preview-hq-mp3':'https://untrusted.example/clip'}}]});
+   };
+   const a=await analyze(settings,story(['门铃响了。']),[],{},sig);assert.equal(a.length,1);
+   const assets=await search('fx',a[0].q,settings,sig);
+   assert.equal(assets.length,1);assert.equal(assets[0].name,'Door bell');
+   assert.equal(calls[0][1].headers.Authorization,'Bearer key-a');
+   assert.equal(calls[1][1].headers.Authorization,'Token key-b');
+   assert.equal(calls[1][0].searchParams.get('query'),'door bell');
+   assert.ok(!calls[1][1].body);
+   const alt=await search('fx',a[0].q,{...settings,fs:''},sig);assert.equal(alt[0].duration,3);
+   assert.equal(calls[2][1].headers.Authorization,undefined);
+ }finally{globalThis.fetch=old}
+});

@@ -1,0 +1,11 @@
+{
+    "display_name": "咕叽留声机",
+    "loading_order": 101,
+    "requires": [],
+    "optional": [],
+    "js": "index.js",
+    "css": "style.css",
+    "author": "fly6969321",
+    "version": "0.1.1",
+    "description": "随阅读进度播放纯音乐、环境声和动作音效，支持独立副 API 与在线选音。"
+}
