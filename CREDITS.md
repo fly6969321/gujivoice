@@ -1,17 +1,12 @@
 # 咕叽留声机 · 声音来源
 
-## 声临其境剧情库
+## 在线素材
 
-0.2.5 根据声临其境格式的资源表和分组设定整理了内置索引。以下链接指向固定版本，保留资源表中的提交者署名。插件按需加载源站录音，仓库仅包含这批声音的目录和映射，未将第三方音频文件打入插件。
-
-- [damoshen123/ziyuan](https://github.com/damoshen123/ziyuan/tree/ea1eb999f540b4817d1bb08d070315341d9733c5) 收录 172 份不同录音，署名「从前跟你一样」。两对配乐指向相同文件内容，保留各自的旧名称。
-- 其他配乐一首，预设署名 t4day。曲目链接见内置目录。
-
-上述署名来自预设，不能据此认定原创作者或授权范围。此组资源不适用下方本地音频的 CC0 说明。使用前请核实各音源的许可。
+保留预设署名「从前跟你一样」、t4day。各音源的许可以原发布方为准。
 
 ## 钢琴
 
-letter.mp3、sunday.mp3、dusk.mp3 分别是《窗边来信》《周日晴》《暮色》。新增 still.mp3《白茶》、lilac.mp3《丁香》和 mist.mp3《雾巷》。六首均为本插件编写的无歌词器乐曲，使用分音采样重新编曲、移调、均衡、混响、循环处理并编码。《窗边来信》只用于《雨夜来信》试听，不参与剧情选曲。
+钢琴配乐采用分音采样编曲，经过移调、均衡、混响和循环处理。
 
 **Salamander Grand Piano v3** by **Alexander Holm**. Licensed under [Creative Commons Attribution 3.0 Unported](https://creativecommons.org/licenses/by/3.0/). [Original collection](https://archive.org/details/SalamanderGrandPianoV3) · [Tone.js MP3 sample distribution](https://github.com/Tonejs/audio/tree/master/salamander). Samples were resampled, pitched, arranged into new compositions, equalized, mixed with reverb and encoded as MP3. No endorsement is implied.
 
