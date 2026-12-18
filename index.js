@@ -4,6 +4,7 @@ import {primeSpeech} from './narration.js';
 import {assignLines} from './casting.js';
 import {channels,story,hash,rules,previousRules,finalBeds,completePlan,analyze,requestPlan,parsePlan,request,clamp} from './score.js';
 import {bindMaterials} from './materials.js';
+import {trimEditor} from './trim.js';
 import {mount,icon,placeReadMenu} from './panel.js';
 import {Bank,search,measure,providers,sourceLabel,searchProvider,audioKey} from './library.js';
 import {sites,chosenSite,bindSites,siteKey,rateLimited} from './sites.js';
@@ -145,8 +146,8 @@ function init(){
  }
  async function libraryReady(id,signal){
    signal.throwIfAborted();clearPlan();
-   phase(id,signal,'读取声音库');
-   await within(signal,10000,'读取声音库超时，请重试',()=>ready);
+   phase(id,signal,'读取素材库');
+   await within(signal,10000,'读取素材库超时，请重试',()=>ready);
  }
  function warn(text){
    say(text);
@@ -241,6 +242,7 @@ function init(){
     const b=document.createElement('button');b.textContent=label;b.onclick=guard(handler);div.append(b);
    }
    parent.append(div);
+   return div;
  }
  // The latest extracted floor can be waiting for audio permission or queued
  // behind a different speaker. Its plan must not borrow that player's clips.
@@ -520,7 +522,7 @@ function init(){
      else if(voice?.warning)warn(voice.warning);
      else if(voice){if(!player.voiceError)say(status+' · 配音随读')}
      else if(cfg.ai&&cfg.net&&!autoNetwork())say(sourceLabel(cfg));
-     else say(!cfg.ai&&!plan.length&&!bank.assets.length?'声音库为空或分类已关闭，可到「声音库」导入或开启分类':status);
+     else say(!cfg.ai&&!plan.length&&!bank.assets.length?'素材库为空或分类已关闭，可到「素材库」导入或开启分类':status);
    }catch(e){
      if(valid()){finishWork(owner);disarm();reportFailure(goal.id,e)}
    }finally{
@@ -696,7 +698,7 @@ function init(){
      updateUsage();
    }else src.start(0,clip.offset);
    src.onended=()=>{if(preview===src){preview=null;say('试听结束')}};
-   if(item.link)lastHeard={ref:item.ref,bytes:clip.bytes};
+   if(item.link&&!item.trim)lastHeard={ref:item.ref,bytes:clip.bytes};
    say('试听中 · '+item.name);
  }
  async function previewCue(cue){
@@ -789,23 +791,74 @@ function init(){
    }));
  });
  let lastHeard=null,results=[];
+ let editing;
+ function closeTrim(parent){
+   if(!editing||parent&&!parent.contains(editing.box))return;
+   editing.ctl.abort();editing.box.remove();editing=null;
+   endPreview();
+ }
+ function playSelection(clip,range,watch){
+   const signal=audition(),ac=previewCtx;
+   const src=ac.createBufferSource(),gain=ac.createGain();
+   src.buffer=clip.buffer;
+   gain.gain.value=clip.scale*.48*cfg.master/100*(clip.item.volume??100)/100;
+   src.connect(gain).connect(ac.destination);
+   src.onended=()=>{if(preview===src){preview=null;say('选段试听结束')}};
+   src.start(0,range.start,range.duration);preview=src;
+   watch(signal,ac,src);say('正在试听选段');
+ }
+ async function editSelection(item,line){
+   const same=editing?.line===line;
+   closeTrim();endPreview();
+   if(same)return;
+   const box=document.createElement('div'),ctl=new AbortController();
+   editing={line,box,ctl,item};
+   box.className='cut-editor';box.textContent='正在读取音频…';line.after(box);
+   try{
+     const reuse=!item.id&&item.ref&&lastHeard?.ref===item.ref?lastHeard.bytes:null;
+     const clip=await bank.read(item,decoder(),ctl.signal,true,reuse);
+     ctl.signal.throwIfAborted();
+     if(!item.id&&item.ref)lastHeard={ref:item.ref,bytes:clip.bytes};
+     trimEditor(box,clip,{guard,play:playSelection,stop:()=>{endPreview();say('试听已停止')},
+       cancel:()=>{closeTrim();say('已取消剪辑')},
+       save:async(clip,range,name)=>{
+         const saved=await bank.saveSelection(clip,range,name);
+         if(editing?.box===box)closeTrim();
+         renderLibrary();say('已保存到素材音频 · '+Number(saved.duration.toFixed(3))+' 秒');
+       }
+     });
+     box.scrollIntoView({block:'nearest'});
+   }catch(e){if(editing?.box===box)closeTrim();throw e}
+ }
+ function onlineRow(parent,item,collect){
+   const duration=item.duration?' · '+Number(Number(item.duration).toFixed(2))+' 秒':'';
+   const line=row(parent,item.name,reference(item)+duration,[
+     ['试听',()=>listen(item)],['收录',collect],['剪辑收录',()=>editSelection(item,line)],['屏蔽',()=>hide(item)]
+   ],item.homepage);
+ }
  function reference(item){
    return item.source?[item.source,item.credit,item.license||'CC0'].filter(Boolean).join(' · '):item.url?'按需加载':item.author?'导入 · '+item.author:'本地导入';
  }
  function drawResults(){
-   const found=$('found');found.replaceChildren();
-   for(const item of results)row(found,item.name,reference(item)+(item.duration?' · '+Math.round(item.duration)+' 秒':''),[
-     ['试听',()=>listen(item)],
-     ['收录',async()=>{
-       if(bank.info.some(i=>!i.temporary&&i.source&&(i.ref===item.ref||audioKey(i)===audioKey(item)))){say('这条声音已经收录');return}
+   const found=$('found'),activeEdit=editing?.line.parentElement===found?editing:null;
+   found.replaceChildren();
+   for(const item of results){
+     // The second provider can finish while a user edits a first-batch result.
+     if(activeEdit&&item.ref===activeEdit.item.ref){
+       found.append(activeEdit.line,activeEdit.box);continue;
+     }
+     onlineRow(found,item,async()=>{
+       const collected=()=>bank.visible.some(i=>!i.trim&&i.source&&(i.ref===item.ref||audioKey(i)===audioKey(item)));
+       if(collected()){say('这条声音已经收录');return}
        const signal=findCtl.signal;
        say('正在收录…');
        const bytes=lastHeard?.ref===item.ref?lastHeard.bytes:(await bank.read(item,decoder(),signal,true)).bytes;
        signal.throwIfAborted();
-       if(bank.info.some(i=>!i.temporary&&i.source&&(i.ref===item.ref||audioKey(i)===audioKey(item))))return;
+       if(collected())return;
        const chosen=await bank.add(item,bytes);renderLibrary();say('已收录 '+chosen.name);
-     }],['屏蔽',()=>hide(item)]
-   ],item.homepage);
+     });
+   }
+   if(activeEdit&&!found.contains(activeEdit.box))closeTrim();
  }
  async function hide(item){
    endPreview();cfg.hidden=[...new Set([...cfg.hidden,item.ref,audioKey(item)])];persist();
@@ -819,13 +872,12 @@ function init(){
  function renderLibrary(){
    updateUsage();
    $('source').textContent=sourceLabel(cfg)+(cfg.useFs&&!cfg.fs&&cfg.useOv?' · Freesound 缺少 Key':'');
-   materials.render();$('cached').replaceChildren();
-   for(const item of bank.info.filter(i=>i.temporary&&!i.forUrl&&!i.pack))row($('cached'),item.name,reference(item),[
-     ['试听',()=>listen(item)],['收录',async()=>{
+   materials.render();closeTrim($('cached'));$('cached').replaceChildren();
+   for(const item of bank.info.filter(i=>i.temporary&&!i.forUrl&&!i.pack))onlineRow($('cached'),item,async()=>{
       const data=await bank.db('clips','get',item.id);
-      await bank.add(item,data);await bank.remove(item.id);renderLibrary();say('已保存到我的声音');
-     }],['屏蔽',()=>hide(item)]
-   ],item.homepage);
+      if(!data)throw Error('缓存已清理，请重新加载这条声音');
+      await bank.add(item,data);await bank.remove(item.id);renderLibrary();say('已保存到素材音频');
+   });
    $('unhide').hidden=!cfg.hidden.length;
  }
  $('unhide').onclick=()=>{cfg.hidden=[];persist();renderLibrary();say('已解除屏蔽')};
@@ -859,12 +911,13 @@ function init(){
  bindPacks({$,ctx:context,guard,say,materials});
  ready.then(()=>{taggedSearch=bank.includeTagged;renderLibrary()});
  root.querySelector('[data-tab="sounds"]').addEventListener('click',renderLibrary);
+ $('cacheFold').addEventListener('toggle',e=>{if(!e.target.open)closeTrim($('cached'))});
  $('layer').addEventListener('click',e=>{
    if($('layer').hidden||e.target.closest('nav')){
-     endPreview();
+     closeTrim();endPreview();
    }
  });
- root.addEventListener('keydown',e=>{if(e.key==='Escape')endPreview()});
+ root.addEventListener('keydown',e=>{if(e.key==='Escape'){closeTrim();endPreview()}});
  function anchor(p){
    if(!p||!active||active.id<0||!player.book||!['playing','paused'].includes(player.state))return null;
    const node=messageNode(active.id);

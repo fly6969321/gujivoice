@@ -189,3 +189,29 @@ nav button{white-space:nowrap}
 #speechPlan summary{font-size:14px}
 #speechList .sound{display:block}
 #speechList .sound small{margin-top:2px}
+/* Keep all four recording actions on one line, even on a narrow phone. */
+:is(#cached,#found)>.sound{display:grid;grid-template-columns:1fr 1fr 1.55fr 1fr;padding:10px 0;gap:6px}
+:is(#cached,#found) .grow{grid-area:1/1/2/5;min-width:0}
+:is(#cached,#found) .grow:has(+a){padding-right:38px}
+:is(#cached,#found) a{grid-area:1/4/2/5;align-self:start;justify-self:end;padding:0}
+:is(#cached,#found) button{padding:6px 1px}
+.cut-editor{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;background:var(--bg);padding:10px;border-radius:13px;margin-bottom:10px;font-variant-numeric:tabular-nums}
+.cut-editor .row{gap:6px}
+.cut-editor output{font-weight:600}
+.cut-editor label{font-size:12px;color:var(--hint)}
+.cut-editor button{font-size:13px;padding:7px 2px}
+.cut-editor button[data-cancel]{flex:.7}
+.cut-editor button[data-reset]{padding:5px 10px}
+.cut-editor input:not([type=range]){background:var(--card);color:var(--ink)}
+.cut-editor [type=number]{appearance:textfield}
+.cut-editor [type=number]::-webkit-inner-spin-button{appearance:none}
+.cut-wave{position:relative;margin:2px 6px;height:54px;touch-action:none;user-select:none;cursor:ew-resize;isolation:isolate}
+.cut-wave canvas{width:100%;height:100%;display:block;background:var(--card)}
+.cut-wave:before,.cut-wave:after{content:"";position:absolute;top:0;bottom:0;background:var(--bg);opacity:.72}
+.cut-wave:before{left:0;right:calc(100% - var(--from))}
+.cut-wave:after{left:var(--to);right:0}
+.cut-area{position:absolute;inset:0 calc(100% - var(--to)) 0 var(--from);border-block:2px solid var(--accent);background:#9073cd12;z-index:1}
+.cut-area:before,.cut-area:after{position:absolute;content:"";width:12px;top:-2px;bottom:-2px;background:linear-gradient(white,white) center/2px 15px no-repeat var(--accent);border-radius:5px}
+.cut-area:before{left:-6px}
+.cut-area:after{right:-6px}
+.cut-wave i{position:absolute;width:2px;background:var(--ink);top:0;bottom:0;z-index:2}

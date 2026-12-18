@@ -11,10 +11,18 @@ export function legacyGroup(item){
 }
 export const cleanName=s=>String(s||'').trim().replace(/[（(]成年[）)]/g,'').trim();
 export const channelName=i=>({music:'纯音乐',ambient:'环境音',fx:'动作音'})[i.kind];
+export const kissSound=text=>/接吻|亲吻|親吻|吻声|吻聲|轻吻|輕吻|深吻|热吻|熱吻|拥吻|擁吻|舌吻|亲嘴|親嘴|亲亲|啵唧|嘴唇亲|(?:^|[^a-z])(?:kiss(?:ing|es|ed)?|smooch(?:ing|es)?)(?![a-z])/i.test(text);
+function assignedGroup(i){
+ const group=category(i.group||'');
+ if(i.kind!=='fx'||(i.edited&&group))return group;
+ if(group&&!/^(?:动作音?效?|音效|日常|日常音效|日常\s*[·_]\s*音效列表|sfx|fx)$/i.test(group))return group;
+ return i.kiss||kissSound(i.name)||(i.keys||[]).some(kissSound)?combinedGroup:group;
+}
 // Original preset tags win. With a resource list alone, infer a scene group
 // without modifying a user's name, file, URL or manual category.
 export function groupOf(i){
- if(i.group)return category(i.group);
+ const assigned=assignedGroup(i);
+ if(assigned)return assigned;
  const name=[i.name,...(i.keys||[])].join(' ');
  const dark=/恐怖|惊悚|诡异|鬼怪|怪物|丧尸|厉鬼|尖叫|阴森|毛骨悚然|恐惧|邪恶|幽灵|horror|creepy|haunted/i.test(name);
  if(i.explicit)return combinedGroup;
@@ -33,7 +41,7 @@ export function normalize(item){
  const key=item.name;
  const flagged=item.explicit||privateName(key);
  const name=privateName(key)?labelOf(key):cleanName(key);
- return {...item,name,explicit:!!flagged,group:category(item.group||''),
+ return {...item,name,explicit:!!flagged,group:assignedGroup(item),
     ...(name!==key?{keys:[...new Set([...(item.keys||[]),key])]}:{})};
 }
 // A preset's _L/_O describes looping, independently of the recorded pace.

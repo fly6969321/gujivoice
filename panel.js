@@ -43,7 +43,7 @@ export function mount(){
  <div id="layer" hidden>
  <section id="main" role="dialog" aria-modal="true" aria-label="${title}">
  <header class="row"><div class="brand">${art}</div><h1>${title}</h1>${button('theme','moon','切换日夜')}${button('close','close','收起')}</header>
- <nav><button data-tab="player" class="on">随读</button><button data-tab="voices">配音</button><button data-tab="sounds">声音库</button><button data-tab="settings">设置</button></nav>
+ <nav><button data-tab="player" class="on">随读</button><button data-tab="voices">配音</button><button data-tab="sounds">素材库</button><button data-tab="settings">设置</button></nav>
  <div id="pages">
  <article id="player">
  <div class="card hero">
@@ -108,7 +108,7 @@ export function mount(){
  </article>
  <article id="sounds" hidden>
  <div class="card">
- <div class="row"><h3>我的声音</h3><button id="quiet">停止试听</button></div>
+ <div class="row"><h3>素材音频</h3><button id="quiet">停止试听</button></div>
  <small id="libraryCount"></small>
  <div class="row library-find"><input id="localQuery" aria-label="搜索自定义素材" placeholder="搜索分类或素材">
  <label class="file-pick save" id="packFile">导入素材<input type="file" multiple id="packInput" aria-label="导入音频、ZIP 或声临其境预设"></label></div>
@@ -137,7 +137,7 @@ export function mount(){
  <div class="row"><input id="query" placeholder="如 开门、轻柔钢琴" aria-label="搜索词"><button id="search">在线搜索</button></div>
  <p id="source"></p><div id="found"></div></div>
 
- <details class="card"><summary>在线缓存</summary><div class="fold"><div class="row"><small id="usage"></small><button id="clear">清空临时音频</button></div>
+ <details id="cacheFold" class="card"><summary>在线缓存</summary><div class="fold"><div class="row"><small id="usage"></small><button id="clear">清空临时音频</button></div>
  ${range('mb','缓存上限',500,0,25)}<p>按需暂存七天，优先清理旧音频。手动收录与导入的素材会保留。</p>
  <div id="cached"></div><button id="unhide">解除全部屏蔽</button></div></details>
  </article>
@@ -183,7 +183,7 @@ export function mount(){
  <input id="prefsFile" type="file" accept=".json" hidden><p>仅备份阅读、声音设置与提示词。导入保留原有站点、模型及密钥。</p>
  <pre id="logs">暂无记录</pre><button id="clearLogs">清空记录</button></div></details>
  <p>酒馆站点沿用酒馆的密钥。手填模型密钥仅当前标签页有效。其他设置和素材独立保存。</p>
- <small>咕叽留声机 0.5.8</small>
+ <small>咕叽留声机 0.5.9</small>
  </article></div>
  <div id="notice" role="status">双击正文选择播放位置</div>
  </section></div>

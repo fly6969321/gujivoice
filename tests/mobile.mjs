@@ -254,6 +254,66 @@ test('双文件入库、分组与单条开关、编辑、重载、试听和删�
  assert.equal(await library.locator('.sound-group').count(),0);
 }));
 
+test('素材库剪辑收录可拖动和精调，清缓存后两个选段仍能独立播放',()=>withPanel(async(page,el)=>{
+ await page.evaluate(async raw=>{
+   const {Bank}=await import('/library.js');
+   const bank=new Bank({scope:JSON.parse(localStorage.preferences).scope,mb:10});
+   await bank.init();
+   const data=new Uint8Array(raw).buffer;
+   const item={kind:'fx',name:'Soft Kiss 01.wav',source:'Freesound',ref:'Freesound/22',link:'https://cdn.freesound.org/kiss.wav',
+     duration:1,license:'CC BY 4.0',credit:'demo',homepage:'https://freesound.org/people/demo/sounds/22/'};
+   await bank.add(item,data,'temp-22',true);
+ },Array.from(wav()));
+ const show=async()=>{
+   await page.reload();await page.evaluate(()=>GujiGramophone.open());
+   await page.locator('[data-tab=sounds]').filter({hasText:'素材库'}).tap();
+   assert.match(await el('sounds').textContent(),/素材音频/);
+ };
+ await show();await el('cacheFold').locator('summary').tap();
+ const area=el('cached'),cut=area.getByText('剪辑收录',{exact:true}),box=area.locator('.cut-editor');
+ const start=box.locator('[type=number]').first(),end=box.locator('[type=number]').last();
+ const save=box.getByText('保存选段'),preview=box.locator('[data-play]');
+ await cut.tap();await start.waitFor();
+ for(const width of [320,390,430]){
+   await page.setViewportSize({width,height:805});
+   assert.ok(await el('pages').evaluate(v=>v.scrollWidth<=v.clientWidth+1));
+ }
+ await box.locator('.cut-wave').tap({position:{x:60,y:22}});
+ assert.ok(+await start.inputValue()>0);
+ await start.fill('0.75');await end.fill('0.25');
+ assert.ok(await save.isDisabled());assert.ok(await preview.isDisabled());
+ await box.getByText('重置').tap();
+ assert.equal(+await start.inputValue(),0);assert.equal(+await end.inputValue(),1);
+ await box.getByText('取消').tap();assert.equal(await box.count(),0);
+ assert.match(await el('libraryCount').textContent(),/共 0 条/);
+ await page.evaluate(()=>{
+   window.cuts=[];
+   const fn=AudioBufferSourceNode.prototype.start;
+   AudioBufferSourceNode.prototype.start=function(...args){
+     cuts.push(args);return fn.apply(this,args);
+   };
+ });
+ await cut.tap();await start.fill('0.12');await end.fill('0.66');
+ await box.locator('[type=text]').fill('轻吻');
+ await preview.tap();await page.waitForFunction(()=>cuts.length===1);
+ const [at,offset,duration]=await page.evaluate(()=>cuts[0]);
+ assert.equal(at,0);assert.equal(offset,.12);assert.equal(duration,.54);
+ await save.tap();await el('libraryCount').filter({hasText:'共 1 条'}).waitFor();
+ assert.match(await el('mine').textContent(),/亲密 · 音效列表.*轻吻.*0.54 秒.*demo.*CC BY 4.0/);
+ await cut.tap();await start.fill('0.12');await end.fill('0.66');await save.tap();
+ await el('notice').filter({hasText:'已收录相同选段'}).waitFor();
+ await end.fill('0.42');await save.tap();
+ await el('libraryCount').filter({hasText:'共 2 条'}).waitFor();
+ await el('clear').tap();await el('usage').filter({hasText:'0 条'}).waitFor();
+ await show();assert.equal(await el('cached').locator('.sound').count(),0);
+ const saved=el('mine').locator('.library-item');
+ assert.equal(await saved.count(),2);
+ for(const row of await saved.all())await row.getByText('试听',{exact:true}).tap();
+ await page.waitForFunction(()=>played.length===2);
+ // Web Audio may resample a stored WAV one frame short at the device rate.
+ assert.deepEqual(await page.evaluate(()=>played.map(d=>Math.round(d*1000)).sort()),[300,540]);
+}));
+
 test('匿名检索用正确页长与中文关键词，不强制试听，可直接收录并显示来源',()=>withPanel(async(page,el)=>{
  const queries=[],headers={'access-control-allow-origin':'*'};
  await page.route('https://api.openverse.org/**',r=>{
@@ -1200,4 +1260,26 @@ test('旧配音音量同时迁入两路，独立滑杆和淡入淡出刷新后�
  for(const [id,value] of [['narratorVolume','23'],['dialogueVolume','79'],['fadenarratorIn','0.04'],['fadedialogueOut','0.08']]){
    assert.equal(await el(id).inputValue(),value);
  }
+}));
+
+test('搜索结果可另存选段且不重复下载，整段收录不会误存为剪辑',()=>withPanel(async(page,el)=>{
+ const headers={'access-control-allow-origin':'*'};
+ let downloads=0;
+ await page.route('https://api.openverse.org/**',r=>r.fulfill({headers,json:{results:[
+   {id:'bell',title:'Door bell',url:'https://cdn.freesound.org/bell.wav',duration:1000,license:'cc0'}]}}));
+ await page.route('https://cdn.freesound.org/**',r=>{downloads++;return r.fulfill({headers,contentType:'audio/wav',body:wav()})});
+ await page.evaluate(()=>GujiGramophone.open());await page.locator('[data-tab=sounds]').tap();
+ await el('kind').selectOption('fx');await el('query').fill('bell');await el('search').tap();
+ const found=el('found'),cut=found.getByText('剪辑收录'),box=found.locator('.cut-editor');
+ await found.getByText('试听',{exact:true}).tap();await page.waitForFunction(()=>played.length===1);
+ await cut.tap();await box.locator('[type=number]').last().fill('0.6');
+ await box.locator('[data-save]').tap();
+ await el('libraryCount').filter({hasText:'共 1 条'}).waitFor();
+ await el('mine').getByText('试听',{exact:true}).tap();
+ await page.waitForFunction(()=>played.length===2);
+ await found.getByText('收录',{exact:true}).tap();await el('libraryCount').filter({hasText:'共 2 条'}).waitFor();
+ assert.equal(downloads,1);
+ await el('mine').locator('.library-item').filter({hasText:'1 秒'}).getByText('试听',{exact:true}).tap();
+ await page.waitForFunction(()=>played.length===3);
+ assert.deepEqual(await page.evaluate(()=>played.map(d=>Math.round(d*1000))),[1000,600,1000]);
 }));

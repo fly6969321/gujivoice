@@ -1,4 +1,4 @@
-import {groupOf,normalize,fetchAudio} from './assets.js';
+import {groupOf,normalize,fetchAudio,combinedGroup} from './assets.js';
 import {channels} from './score.js';
 import {prepare,checkLength} from './importer.js';
 
@@ -100,13 +100,13 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
          const ops=document.createElement('div'),use=document.createElement('input');
          line.className='sound library-item';ops.className='row clip-ops';
          name.textContent=item.name;
-         meta.textContent=[channels[item.kind],item.duration&&Number(item.duration.toFixed(2))+' 秒',reference(item),item.manual?'仅手动':''].filter(Boolean).join(' · ');
+         meta.textContent=[item.kind==='fx'&&group===combinedGroup?'亲密音效':channels[item.kind],item.duration&&Number(item.duration.toFixed(2))+' 秒',reference(item),item.manual?'仅手动':''].filter(Boolean).join(' · ');
          use.type='checkbox';use.checked=!item.muted;use.setAttribute('aria-label','启用素材 '+item.name);
          use.onchange=guard(async()=>{try{await bank.mute(item.id,!use.checked);change();say(use.checked?'素材已开启':'素材已停用')}catch(e){use.checked=!use.checked;throw e}});
          ops.append(use,button('试听',()=>listen(item)),button('编辑',()=>line.replaceWith(editor({...item},item))),
            button('删除',async()=>{
-             if(!confirm('从声音库删除「'+item.name+'」？'))return;
-             await bank.remove(item.id);change();say('已从声音库删除');
+             if(!confirm('从素材库删除「'+item.name+'」？'))return;
+             await bank.remove(item.id);change();say('已从素材库删除');
            }));
          line.append(name,meta,ops);body.append(line);
        }

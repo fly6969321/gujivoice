@@ -1,3 +1,4 @@
+import {kissSound} from './assets.js';
 // Metadata and audio stay in the browser. Decode and release one file at a time.
 export const limits={music:600,ambient:600,fx:600};
 const mb=1024*1024, maxFile=24*mb;
@@ -19,7 +20,7 @@ export function classify(path,duration){
    if(id&&duration<=limits[id])return {kind:id,reason:'按文件夹'};
  }
  for(const [i,label] of [base,...parts.reverse()].entries()){
-   const id=clues.find(([,re])=>re.test(label.replace(/[_-]/g,' ')))?.[0];
+   const id=clues.find(([,re])=>re.test(label.replace(/[_-]/g,' ')))?.[0]||(kissSound(label)?'fx':null);
    if(id&&duration<=limits[id])return {kind:id,reason:i?'按文件夹':'按文件名'};
  }
  const kind=duration<=9?'fx':duration<=55?'ambient':'music';

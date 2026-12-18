@@ -1,6 +1,7 @@
 import {excerpt,checkTransient} from './excerpt.js';
+import {selection,selectedBuffer,waveBytes} from './trim.js';
 import {fitScore,bestLocal,soundKey,oneClap} from './fit.js';
-import {normalize,groupOf,channelName,fetchAudio,publicLink,category,combinedGroup,legacyGroup} from './assets.js';
+import {normalize,groupOf,channelName,fetchAudio,publicLink,category,combinedGroup,legacyGroup,kissSound} from './assets.js';
 import {checkLength} from './importer.js';
 import {hash,queryText} from './score.js';
 function database(name){
@@ -234,7 +235,7 @@ export async function searchProvider(provider,kind,query,cfg,signal,manual=false
       +(title.includes(target.q.toLowerCase())?2:0)+(kind==='music'&&/instrumental|solo piano/.test(words)?2:0)
       -(crowd&&/english|russian|german|french|spanish|intelligible|conversation/.test(words)?2:0)
       -(kind==='fx'&&duration>60?.5:0)-(v.num_ratings>=3&&v.avg_rating<2.5?4:0);
-   return [{kind,name,link,alternate,source:provider,ref,explicit,...(intent&&fit<0?{weak:true}:{}),duration:duration>0?duration:0,
+   return [{kind,name,link,alternate,source:provider,ref,explicit,...(kind==='fx'&&kissSound(tags)?{kiss:true}:{}),...(intent&&fit<0?{weak:true}:{}),duration:duration>0?duration:0,
      credit:String(v.username||v.creator||''),license:licenseLabel(v),homepage:safeClip(v.url&&fs?v.url:v.foreign_landing_url),score}];
  });
  return candidates.sort((a,b)=>b.score-a.score);
@@ -320,6 +321,13 @@ export class Bank{
    const stored=await this.db('info','getAll');
    this.info=stored.map(i=>i.temporary?i:normalize(i));
    const disabled=new Set(this.cfg.disabledGroups||[]);
+   // A recording moved out of a muted default group must not turn itself on.
+   for(const [i,row] of stored.entries()){
+     if(row.temporary||this.info[i].group!==combinedGroup||category(row.group||'')===combinedGroup)continue;
+     const old=row.group||'日常 · 音效列表';
+     if(disabled.has(old)||(!row.group&&disabled.has(channelName(row))))this.info[i].muted=true;
+     await this.db('info','put',this.info[i],row.id);
+   }
    if(disabled.delete('环境声'))disabled.add('环境音');
    const aliases=[...disabled].filter(g=>category(g)!==g);
    if(previousSwitch===false||aliases.length){
@@ -383,6 +391,17 @@ export class Bank{
    if(temporary)await this.prune();
    return meta;
  }
+ async saveSelection(clip,range,name){
+   const {item,buffer,bytes}=clip;
+   const bounds=selection(buffer,range.start,range.end);
+   const {start,end,duration}=bounds;
+   const same=this.visible.find(i=>i.trim&&audioKey(i)===audioKey(item)&&i.trim.start===start&&i.trim.end===end);
+   if(same)throw Error('已收录相同选段 · '+same.name);
+   const wave=waveBytes(buffer,bounds);
+   const trim={start,end,fromSource:!wave,scale:clip.scale};
+   const keys=[...new Set([...(item.keys||[]),item.name])];
+   return this.add({...item,name,keys,duration,trim},wave||bytes);
+ }
  async regroup(labels,onlyMissing=false){
    // Only update metadata, never download, replace or remove any recordings.
    let count=0,matched=0;
@@ -418,7 +437,7 @@ export class Bank{
    const item=normalize({...old,name:name.trim().slice(0,90),kind,group:group?.trim().slice(0,48)??old.group,edited:true});
    if(old.url&&url!==undefined&&publicLink(url)!==old.url){
      const link=publicLink(url);
-     if(this.info.some(i=>i.url===link))throw Error('该链接已在声音库里');
+     if(this.info.some(i=>i.url===link))throw Error('该链接已在素材库里');
      item.url=link;delete item.duration;delete item.sourceDigest;
    }
    await this.db('info','put',item,id);
@@ -467,10 +486,11 @@ export class Bank{
    signal.throwIfAborted();
    return clip;
  }
- async read(item,ac,signal,keep=false){
+ async read(item,ac,signal,keep=false,reuse=null){
    if(item.url)return this.readLink(item,ac,signal);
    let bytes;
-   if(typeof item.read==='function')bytes=await item.read();
+   if(reuse)bytes=reuse;
+   else if(typeof item.read==='function')bytes=await item.read();
    else if(!item.id&&item.link){
     const url=safeClip(item.link);
     if(!url)throw Error('音源不可用');
@@ -482,10 +502,16 @@ export class Bank{
    if(!bytes||bytes.byteLength>24*mb)throw Error('请选择 24 MB 以内的音频');
    signal.throwIfAborted();
    const decoder=(item.duration>30||bytes.byteLength>1000000)&&typeof OfflineAudioContext==='function'?new OfflineAudioContext(2,1,item.kind==='fx'?16000:24000):ac;
-   const buffer=await decoder.decodeAudioData(keep?bytes.slice(0):bytes);
+   let buffer=await decoder.decodeAudioData(keep?bytes.slice(0):bytes);
    signal.throwIfAborted();
+   if(item.trim?.fromSource){
+     const {start,end}=item.trim;
+     buffer=selectedBuffer(buffer,selection(buffer,start,Math.min(end,buffer.duration)),ac);
+   }
    checkLength(item.kind,buffer.duration);
-   return {...measure(buffer,item.kind),item,...(keep?{bytes}:{})};
+   // A hand-picked quiet passage must retain its preview level and lead-in.
+   const clip=item.trim?{buffer,scale:item.trim.scale,offset:0}:measure(buffer,item.kind);
+   return {...clip,item,...(keep?{bytes}:{})};
  }
  // Canceled stories must not use up future request slots.
  async pace(signal){

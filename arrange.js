@@ -63,7 +63,7 @@ export function normalizeCue(raw,book,assets,online){
  if(!stop&&!net){
    const set=assets.filter(v=>v.kind===kind);
    const item=matchAsset(set,kind,id)||set.find(v=>v.name.split(' · ')[0]===id);
-   if(!item)throw Error('声音库中没有匹配的「'+String(id||'未选素材')+'」');
+   if(!item)throw Error('素材库中没有匹配的「'+String(id||'未选素材')+'」');
    id=item.id;
  }
  const cue={kind,id,line,at,q,gain:clamp(raw.gain,0,1,.8),pan:clamp(raw.pan,-1,1,0),...attributes(raw)};

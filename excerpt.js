@@ -95,6 +95,7 @@ export function checkTransient(cue,clip){
 export function excerpt(cue,clip,ac){
  if(cue.kind!=='fx'||!clip.buffer?.getChannelData)return clip;
  const {buffer,item}=clip,full=buffer.duration;
+ if(item.trim&&cue.startSec==null)return clip;
  const single=/clap\b|single knock|snap|click|slam|拍手|击掌|单次/i.test(cue.q||item.name);
  let seconds=cue.seconds||(item.preset?(cue.wait?18:12):item.source||full>18?(single?1.1:5):full);
  const explicit=Number.isFinite(cue.startSec)&&cue.startSec>=0;
