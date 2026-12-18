@@ -86,7 +86,13 @@ test('小鸡只打开面板，双击正文选择指定字，暂停、继续和�
    await page.reload();await el('orb').waitFor({state:'visible'});
    assert.ok(Math.abs((await el('orb').boundingBox()).x-moved.x)<2);
    assert.equal(await page.locator('.guji-floor').count(),0);
+   // At this position the tap would land on the extraction button as the panel opens.
+   await el('layer').evaluate(layer=>{
+     window.panelClicks=[];
+     layer.addEventListener('click',e=>window.panelClicks.push(e.target.id),true);
+   });
    await el('orb').tap();assert.equal((await status()).state,'idle');
+   assert.deepEqual(await page.evaluate(()=>window.panelClicks),[]);
    await el('layer').waitFor({state:'visible'});await el('close').tap();
    await page.locator('.mes_text button').tap();await page.locator('.mes_text button').tap();
    assert.equal((await status()).state,'idle');
@@ -1241,6 +1247,33 @@ test('副 API 结束立即列出整楼配音方案，首句未合成也能看到
  }finally{release()}
 }));
 
+test('唱片与三个按钮在同一行，空闲无说明，混音默认收起且可展开',()=>withPanel(async(page,el)=>{
+ await el('orb').tap();
+ assert.equal(await el('playInfo').isVisible(),false);
+ assert.doesNotMatch(await el('player').textContent(),/等你翻开故事|随正文播放纯音乐|尚未开始|实时调节/);
+ const fold=el('mixer').locator(':scope > summary');
+ for(const width of [320,375,430]){
+   await page.setViewportSize({width,height:780});
+   const boxes=await Promise.all(['disc','redo','play','stop'].map(id=>el(id).boundingBox()));
+   const mid=b=>b.y+b.height/2;
+   for(let i=1;i<boxes.length;i++){
+     assert.ok(boxes[i].x>boxes[i-1].x+boxes[i-1].width);
+     assert.ok(Math.abs(mid(boxes[i])-mid(boxes[0]))<1);
+   }
+   assert.ok(await el('pages').evaluate(v=>v.scrollWidth<=v.clientWidth));
+   assert.equal(await el('master').isVisible(),false);
+   await fold.tap();
+   for(const id of ['master','narratorVolume','dialogueVolume','music','ambient','fx'])assert.ok(await el(id).isVisible());
+   await fold.tap();
+   assert.equal(await el('master').isVisible(),false);
+ }
+ await el('play').tap();await page.waitForFunction(()=>GujiGramophone.getProgress().state==='playing');
+ await el('orb').tap();await el('play').tap();
+ assert.ok(await el('playInfo').isVisible());assert.equal(await el('time').textContent(),'已暂停');
+ assert.match(await el('pos').textContent(),/楼 · 第 1 段 · \d+\/\d+ 字/);
+ await el('stop').tap();assert.equal(await el('playInfo').isVisible(),false);
+}));
+
 test('旧配音音量同时迁入两路，独立滑杆和淡入淡出刷新后保留',()=>withPanel(async(page,el)=>{
  await page.evaluate(()=>{
    const cfg=JSON.parse(localStorage.preferences);
@@ -1250,10 +1283,11 @@ test('旧配音音量同时迁入两路，独立滑杆和淡入淡出刷新后�
  });
  await page.reload();await el('orb').tap();
  for(const role of ['narrator','dialogue'])assert.equal(await el(role+'Volume').inputValue(),'43');
+ await el('mixer').locator(':scope > summary').tap();
  for(const [key,value] of [['narratorVolume','23'],['dialogueVolume','79']]){
    await el(key).fill(value);await el(key).dispatchEvent('change');
  }
- await el('player').locator('details').first().locator('summary').tap();
+ await el('mixer').getByText('淡入与淡出',{exact:true}).tap();
  await el('fadenarratorIn').fill('0.04');await el('fadenarratorIn').blur();
  await el('fadedialogueOut').fill('0.08');await el('fadedialogueOut').blur();
  await page.reload();await el('orb').tap();

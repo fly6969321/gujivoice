@@ -79,6 +79,11 @@ export function bindPreferences({$,cfg,persist,entry,guard,say,apply}){
    else if(e.type==='pointerup')tap();
  };
  // Some Android WebViews emit only pointerup, others also synthesize click.
+ // The panel may now cover the touch point. Suppress the synthetic click
+ // before it can hit a newly revealed control such as "重新提取本楼".
+ orb.addEventListener('touchend',e=>{
+   if(e.cancelable&&performance.now()<ignoreClickUntil)e.preventDefault();
+ },{passive:false});
  orb.onclick=()=>{
    if(performance.now()>=ignoreClickUntil&&$('layer').hidden)return tap();
  };

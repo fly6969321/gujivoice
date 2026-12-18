@@ -139,7 +139,6 @@ function init(){
      const text=timed?'正在提取…':id+' 楼 · '+label+'…';
      if(!task.last||$('notice').textContent===task.last)$('notice').textContent=text;
      task.last=text;
-     if(active?.id===id&&player.state==='idle')$('time').textContent=label;
    };
    display();
    if(timed){task.timer=setInterval(display,1000);paintOrb()}
@@ -332,14 +331,11 @@ function init(){
      if(!reader.view)reader.attach(active.floor,cfg);
      reader.draw(at,playing&&menu.hidden&&$('layer').hidden&&performance.now()>=userScroll);
    }
-   $('pos').textContent=total?'第 '+Math.min(at+1,total)+' 字 · 共 '+total+' 字':'';
-   const music=p.loops.music?.c,amb=p.loops.ambient?.c;
    const current=p.book?.rows.find(r=>r.end>at)||p.book?.rows.at(-1);
-   const header=active?active.id+' 楼 · '+(current?'第 '+current.line+' 段':'准备中'):'等你翻开故事';
-   $('track').textContent=header;
-   const text=current?.text||'随正文播放纯音乐、环境音和动作音';
-   $('sub').textContent=text;
-   const status={idle:'尚未开始',loading:'加载中',paused:'已暂停',ended:p.hold?'等下一楼':'已结束'};
+   const header=active?active.id+' 楼'+(current?' · 第 '+current.line+' 段':''):'';
+   $('playInfo').hidden=!total;
+   $('pos').textContent=total?header+' · '+Math.min(at+1,total)+'/'+total+' 字':'';
+   const status={loading:'加载中',paused:'已暂停',ended:p.hold?'等下一楼':'已结束'};
    const spoken=p.speech?.currentRole;
    if(p.buffering&&(playing||p.state==='loading')){
      status[p.state]=p.buffering;
@@ -348,7 +344,8 @@ function init(){
    if(why==='buffer'&&playing&&!p.buffering&&!work&&!p.voiceError&&$('notice').textContent.startsWith('正在准备第 ')){
      $('notice').textContent=header+' · 随读中';
    }
-   $('time').textContent=status[p.state]||(spoken==='narrator'?'旁白':spoken==='dialogue'?p.speech.currentCharacter||'台词':'')||[music&&clipName(music).split(' · ')[0],amb&&clipName(amb)].filter(Boolean).join(' / ')||'随读中';
+   const role=spoken==='narrator'?'旁白':spoken==='dialogue'?p.speech.currentCharacter||'台词':'随读中';
+   $('time').textContent=total?status[p.state]||role:'';
    if(why==='play'&&queued.size)drain();
    if(why==='ended'&&p.hold){
      say(queued.size?'本楼读完，准备接播':'本楼读完，音乐和环境音延续到下一楼');

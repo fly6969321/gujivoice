@@ -47,20 +47,20 @@ export function mount(){
  <div id="pages">
  <article id="player">
  <div class="card hero">
- <div class="row"><div class="disc" id="disc"><b></b></div><div class="grow"><h2 id="track">等你翻开故事</h2><p id="sub">随正文播放纯音乐、环境音和动作音</p></div></div>
- <div class="row"><small id="pos"></small><small id="time">尚未开始</small></div>
- <div class="controls">${button('redo','again','从头播放')}${button('play','play','播放当前回复','ico primary')}${button('stop','stop','停止')}</div>
+ <div class="row transport"><div class="disc" id="disc" aria-hidden="true"><b></b></div>
+ <div class="controls">${button('redo','again','从头播放')}${button('play','play','播放当前回复','ico primary')}${button('stop','stop','停止')}</div></div>
+ <div class="row" id="playInfo" hidden><small id="pos"></small><small id="time"></small></div>
  <div class="row pace"><label for="speed">阅读速度</label><div class="step"><button id="slower" aria-label="每分钟减少十字">−</button><input id="speed" type="number" inputmode="numeric" min="10" max="1500" step="1"><button id="faster" aria-label="每分钟增加十字">＋</button></div><small>字/分钟</small></div>
  <label class="row mode">正文效果<select id="readMode"><option value="highlight">只高亮当前字</option><option value="reveal">逐字显现</option></select></label>
  </div>
- <div class="card"><div class="row"><h3>混音</h3><small>实时调节</small></div>
+ <details class="card" id="mixer"><summary>混音</summary><div class="fold">
  ${range('master','总音量',100)}
  ${range('narratorVolume','旁白',100)}${range('dialogueVolume','台词',100)}
  ${range('music','纯音乐',100)}${range('ambient','环境音',100)}${range('fx','动作音',100)}
  <details><summary>淡入与淡出</summary><div class="fold">
  <div class="fade-grid"><small>单位 · 秒</small><small>淡入</small><small>淡出</small>
  ${[['narrator','旁白'],['dialogue','台词'],['music','纯音乐'],['ambient','环境音'],['fx','动作音']].map(([id,label])=>`<span>${label}</span><input type="number" id="fade${id}In" aria-label="${label}淡入" min="0" max="8" step="0.01"><input type="number" id="fade${id}Out" aria-label="${label}淡出" min="0" max="8" step="0.01">`).join('')}
- </div><button id="fadeReset">恢复默认淡入淡出</button></div></details></div>
+ </div><button id="fadeReset">恢复默认淡入淡出</button></div></details></div></details>
  <button id="fresh">重新提取本楼</button>
  <p id="planSource" hidden></p>
  <div class="card" id="queue"><div class="row"><h3>本轮声音</h3><small id="floorPlan"></small></div>
@@ -183,7 +183,7 @@ export function mount(){
  <input id="prefsFile" type="file" accept=".json" hidden><p>仅备份阅读、声音设置与提示词。导入保留原有站点、模型及密钥。</p>
  <pre id="logs">暂无记录</pre><button id="clearLogs">清空记录</button></div></details>
  <p>酒馆站点沿用酒馆的密钥。手填模型密钥仅当前标签页有效。其他设置和素材独立保存。</p>
- <small>咕叽留声机 0.5.9</small>
+ <small>咕叽留声机 0.5.10</small>
  </article></div>
  <div id="notice" role="status">双击正文选择播放位置</div>
  </section></div>
