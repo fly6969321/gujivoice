@@ -19,6 +19,9 @@ const cfg=JSON.parse(localStorage.getItem('preferences')||'{"orbEnabled":false,"
 const ctx={extensionSettings:{gujiGramophone:cfg},chatId:'fixture',characterId:1,
  chat:[{mes:'窗外下雨。有人敲门。她走近了，抬起手。'}],
  saveSettingsDebounced(){localStorage.setItem('preferences',JSON.stringify(ctx.extensionSettings.gujiGramophone))}};
+window.hooks={};
+ctx.eventTypes=new Proxy({},{get:(_,k)=>k});
+ctx.eventSource={on(k,fn){hooks[k]=fn}};
 window.SillyTavern={getContext:()=>ctx};
 for(const type of ['click','dblclick','touchend','pointerup'])
  document.querySelector('#chat').addEventListener(type,e=>e.stopPropagation());
@@ -551,3 +554,67 @@ test('空表自动选角，后续楼层沿用早先音色，重摇旧楼后移�
  assert.deepEqual(casts[1].previous,[{character:'小许',speaker:casts[0].speakers.find(v=>v.name==='苏打').id}]);
  assert.deepEqual(casts[2].previous,[]);
 }));
+
+async function startVoiceSession(page,el){
+ const voices=[],plans=[];
+ await page.evaluate(()=>{
+   const t='天亮了。“第一句。”“还有一句。”';
+   SillyTavern.getContext().chat[0].mes=t;document.querySelector('.mes_text').textContent=t;
+   window.started=[];
+   const orig=AudioBufferSourceNode.prototype.start;
+   AudioBufferSourceNode.prototype.start=function(...args){started.push(GujiGramophone.getProgress().messageId);return orig.apply(this,args)};
+   window.reply=(t)=>{
+     const ctx=SillyTavern.getContext(),i=ctx.chat.length;
+     hooks.GENERATION_STARTED('normal');
+     ctx.chat.push({mes:t});
+     document.querySelector('#chat').insertAdjacentHTML('beforeend','<div class="mes" mesid="'+i+'"><div class="mes_buttons"></div><div class="mes_text">'+t+'</div></div>');
+     hooks.MESSAGE_RECEIVED(i);hooks.CHARACTER_MESSAGE_RENDERED(i);hooks.GENERATION_ENDED();
+   };
+ });
+ await page.route(/^https:\/\/(?:api\.xiaomimimo\.com|relay\.test)\//,r=>{
+   const req=r.request(),headers={'access-control-allow-origin':'*'};
+   if(req.method()==='OPTIONS')return r.fulfill({status:204,headers:{...headers,'access-control-allow-methods':'GET, POST','access-control-allow-headers':req.headers()['access-control-request-headers']}});
+   const body=req.postDataJSON();
+   if(req.url().includes('relay.test')){
+     const plan=JSON.parse(body.messages[1].content);plans.push(plan);
+     const voices=Array.from(plan.paragraphs[0].text.matchAll(/“/g),(_,i)=>({line:1,quote:i+1,character:i?'林月':'叶申',speaker:i?'v2':'v1'}));
+     return r.fulfill({headers,json:{choices:[{message:{content:JSON.stringify({cues:[],voices})}}]}});
+   }
+   voices.push([body.audio.voice,body.messages[0].content]);
+   return r.fulfill({headers,contentType:'audio/wav',body:wav()});
+ });
+ const tab=id=>page.locator('[data-tab='+id+']').tap();
+ await el('orb').tap();await tab('voices');
+ await el('voiceKey').fill('test-mock');await el('voiceOn').check();
+ for(const voice of ['白桦','苏打']){await el('voiceCatalog').selectOption(voice);await el('addCast').tap()}
+ await tab('settings');await el('ai').check();await el('auto').check();
+ await el('site').selectOption('manual');await el('base').fill('https://relay.test/v1');
+ await el('model').fill('test-model');await el('save').tap();await tab('player');
+ await el('play').tap();
+ await page.waitForFunction(()=>started.length>0);
+ return {voices,plans};
+}
+for(const [mode,title] of Object.entries({early:'下一楼早到不截断当前配音',pause:'暂停时收到下一楼，恢复后播完本楼再接播',
+ normal:'楼尾等待新回复，接播时保持音色',stop:'停止后不再提取排队的楼层',switch:'切换聊天后不接播旧楼层'})){
+ test(title,()=>withPanel(async(page,el)=>{
+   const {voices,plans}=await startVoiceSession(page,el);
+   const toggle=()=>page.locator('.guji-floor button').first().tap();
+   if(mode==='pause')await toggle();
+   if(mode==='normal')await page.waitForFunction(()=>GujiGramophone.getProgress().state==='ended');
+   await page.evaluate(()=>reply('“第二楼。”'));
+   if(mode==='pause'){
+     await page.waitForTimeout(480);
+     assert.equal(plans.length,1);await toggle();
+   }
+   if(mode==='stop'||mode==='switch'){
+     if(mode==='stop')await page.evaluate(()=>GujiGramophone.stop());
+     else await page.evaluate(()=>{SillyTavern.getContext().chatId='other';hooks.CHAT_CHANGED()});
+     await page.waitForTimeout(530);assert.equal(plans.length,1);
+     assert.equal(await page.evaluate(()=>GujiGramophone.getProgress().state),'idle');return;
+   }
+   await page.waitForFunction(()=>{const p=GujiGramophone.getProgress();return p.state==='ended'&&p.messageId===1},null,{timeout:7500});
+   assert.deepEqual(await page.evaluate(()=>started),[0,0,0,1]);
+   assert.equal(plans.length,2);
+   assert.deepEqual(voices.map(([v])=>v),['茉莉','白桦','苏打','白桦']);
+ }));
+}

@@ -86,6 +86,7 @@ function init(){
    return true;
  },()=>{say('当前浏览器的本地存储不可用，请检查权限');return false});
  let previousFloor=null,active=null,run=null,armed=false,findCtl=null;
+ const queued=new Map();
  let revision=0,autoTimer,followTimer,preview=null,preCtl,previewCtx;
  const reader=new Reader();
  let chat,observer,resetGestures;
@@ -235,11 +236,16 @@ function init(){
    const spoken=p.speech?.currentRole;
    if(p.speech?.awaitingStart(p.position))status.playing='正在合成配音';
    $('time').textContent=status[p.state]||(spoken==='narrator'?'旁白':spoken==='dialogue'?p.speech.currentCharacter||'台词':'')||[music&&clipName(music).split(' · ')[0],amb&&clipName(amb)].filter(Boolean).join(' / ')||'随读中';
+   if(why==='play'&&queued.size)drain();
    if(why==='ended'&&!p.hold){armed=false}
-   if(why==='ended'&&p.hold)say('本楼读完，音乐和环境声延续到下一楼');
+   if(why==='ended'&&p.hold){
+     say(queued.size?'本楼读完，准备接播':'本楼读完，音乐和环境声延续到下一楼');
+     drain();
+   }
  }
+ function clearQueue(){clearTimeout(autoTimer);queued.clear()}
  function disarm(){
-   clearTimeout(autoTimer);clearTimeout(followTimer);resetGestures?.();armed=false;reader.clear();
+   clearQueue();clearTimeout(followTimer);resetGestures?.();armed=false;reader.clear();
    run?.abort();run=null;revision++;active=null;player.interrupt();
    $('play').disabled=$('fresh').disabled=false;paint('stop');
  }
@@ -294,6 +300,7 @@ function init(){
    let goal;
    try{goal=target(id)}catch(e){redraw();throw e}
    if(goal.floor&&streaming&&goal.id===context().chat.length-1){redraw();throw Error('请等这条回复生成完再随读')}
+   if(!carry&&goal.id!==active?.id)clearQueue();
    const keep=!!(carry&&active&&goal.key===active.key&&goal.id>active.id&&player.state!=='paused');
    const beds=keep?Object.fromEntries(Object.entries(player.loops).map(([k,v])=>[k,v.c])):{};
    endPreview();run?.abort();
@@ -408,7 +415,7 @@ function init(){
    maskStory('',{omitLines:val.omitLines});
    if(!val.rules)val.rules=rules;
    $('rules').value=val.rules;
-   if(!val.auto){armed=false;player.hold=false;if(player.state==='ended')disarm()}else if(active?.id>=0){armed=true;player.hold=true}
+   if(!val.auto){clearQueue();armed=false;player.hold=false;if(player.state==='ended')disarm()}else if(active?.id>=0){armed=true;player.hold=true}
    const changed=cfg.fs!==val.fs||cfg.useFs!==val.useFs||cfg.useOv!==val.useOv;
    if(run&&(cfg.site!==val.site||cfg.model!==val.model||cfg.ai!==val.ai||cfg.net!==val.net||cfg.base!==val.base||changed||cfg.key!==val.key))disarm();
    if(changed){findCtl?.abort();results=[];drawResults();endPreview()}
@@ -700,7 +707,7 @@ function init(){
  on('CHAT_CHANGED',()=>{voices.refresh();previousFloor=null;streaming=false;pending=undefined;$('cleanResult').textContent='';$('cleanResult').hidden=true;stop();scan();say('已切换聊天，点播放开始新故事')});
  on('CHARACTER_DELETED',()=>stop());
  const invalidated=()=>{
-   clearTimeout(autoTimer);resetGestures();
+   resetGestures();
    if(previousFloor&&!context().chat[previousFloor.id])previousFloor=null;
    if(active&&active.id>=0&&!active.valid()){
      const was=armed;disarm();armed=was;say('正文内容已变更，已停止旧声音');
@@ -714,15 +721,40 @@ function init(){
  on('MESSAGE_DELETED',()=>{previousFloor=null;invalidated()});
  on('MESSAGE_SWIPE_DELETED',invalidated);
  let streaming=false,pending;
- function upcoming(id){
-   if(document.hidden||!armed||!cfg.auto||player.state==='paused'||id==null||streaming)return;
-   const m=context().chat[id];if(!m||m.is_user||m.is_system||!m.mes?.trim()||m.mes==='...')return;
+ // Do not cut a spoken sentence short when the next reply arrives.
+ // Queue only the message identity. Extraction and synthesis start on playback.
+ function canAdvance(){
+   if(document.hidden||!armed||!cfg.auto||streaming||player.state==='paused')return false;
+   if(!active||!$('voiceOn').checked||player.state==='ended')return true;
+   return player.state==='playing'&&!player.speech?.segments.length;
+ }
+ function drain(){
    clearTimeout(autoTimer);
+   if(!queued.size||!canAdvance())return;
    autoTimer=setTimeout(guard(async()=>{
-     if(!armed||!cfg.auto||streaming||player.state==='paused'||m!==context().chat[id])return;
-     if(active?.id===id&&active.valid())return;
-     await start(Number(id),false,true);
+     if(!canAdvance())return;
+     for(const id of [...queued.keys()].sort((a,b)=>a-b)){
+       const item=queued.get(id);
+       queued.delete(id);
+       if(item.key!==room()||item.msg!==context().chat[id]||active&&active.valid()&&id<=active.id)continue;
+       try{await start(id,false,true)}
+       finally{if(queued.size&&canAdvance())drain()}
+       break;
+     }
    }),350);
+ }
+ function upcoming(id){
+   if(!armed||!cfg.auto||id==null||streaming)return;
+   id=Number(id);
+   const m=context().chat[id];
+   if(!m||m.is_user||m.is_system||!m.mes?.trim()||m.mes==='...')return;
+   if(active&&active.valid()&&id<=active.id)return;
+   if(!$('voiceOn').checked){
+     if(document.hidden||player.state==='paused')return;
+     queued.clear();
+   }
+   queued.set(id,{key:room(),msg:m});
+   drain();
  }
  on('MESSAGE_SWIPED',id=>{
     invalidated();upcoming(id);
@@ -736,10 +768,12 @@ function init(){
  });
  on('CHARACTER_MESSAGE_RENDERED',id=>{scan();pending=id;upcoming(id)});
  on('MESSAGE_RECEIVED',id=>{pending=id;upcoming(id)});
- on('GENERATION_ENDED',()=>{streaming=false;invalidated();upcoming(pending);pending=undefined});
- on('GENERATION_STOPPED',()=>{streaming=false;pending=undefined;invalidated()});
+ on('GENERATION_ENDED',()=>{streaming=false;invalidated();upcoming(pending);pending=undefined;drain()});
+ on('GENERATION_STOPPED',()=>{streaming=false;pending=undefined;invalidated();drain()});
  document.addEventListener('visibilitychange',()=>{
-   if(document.hidden){resetGestures();endPreview();clearTimeout(autoTimer);if(player.state==='playing')player.pause();else if(player.state!=='paused')disarm()}
+   if(!document.hidden){drain();return}
+   resetGestures();endPreview();clearTimeout(autoTimer);
+   if(player.state==='playing')player.pause();else if(player.state!=='paused')disarm();
  });
  // Keep the external adapter separate from the opt-in built-in reader.
  let voice;
