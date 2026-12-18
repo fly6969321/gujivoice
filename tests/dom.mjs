@@ -11,7 +11,7 @@ const {JSDOM}=createRequire(import.meta.url)('jsdom');
 globalThis.indexedDB=createRequire(import.meta.url)('fake-indexeddb').indexedDB;
 const article='<p>风<em>起🌸</em>。<br>她看向了窗外。</p><p><strong>敲门</strong>声响起。</p><details>隐私</details><span class="statusbar">心情</span><span style="display:none">不许上传</span>';
 const mes=(id,text)=>'<div class="mes" mesid="'+id+'"><div class="mes_buttons"></div><div class="mes_text">'+text+'</div></div>';
-const dom=new JSDOM('<div id="extensions_settings2"></div><div id="chat">'+mes(0,'问他')+mes(1,article)+mes(2,'另一个故事')+'</div>',{url:'https://test.invalid/'});
+const dom=new JSDOM('<div id="extensions_settings2"></div><div id="chat">'+mes(0,'问他')+mes(1,article)+mes(2,'另一个故事')+'</div>',{url:'https://test.invalid/',pretendToBeVisual:true});
 const w=dom.window;
 for(const name of ['document','MutationObserver','sessionStorage','getComputedStyle','getSelection'])globalThis[name]=w[name];
 const node=document.querySelector('[mesid="1"] .mes_text');
@@ -70,6 +70,7 @@ test('模拟酒馆实际面板，拉取竞态、独立副模型、调速和楼�
  let release,generated,player,requests=0;
  globalThis.fetch=async(_,options)=>{
    const body=JSON.parse(options.body);
+   if(body.messages)return Response.json(await ctx.ChatCompletionService.sendRequest(body));
    if(body.secret_id==='a')await new Promise(resolve=>{release=resolve});
    return Response.json({data:[body.secret_id+'1',body.secret_id+'2']});
  };

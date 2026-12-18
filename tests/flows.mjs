@@ -9,7 +9,7 @@ const require=createRequire(import.meta.url);
 const {JSDOM}=require('jsdom');
 const {indexedDB}=require('fake-indexeddb');
 const html='<div id="extensions_settings2"></div><div id="chat"><div class="mes" mesid="0"><div class="mes_buttons"></div><div class="mes_text"><p>🌙雨夜。有人敲门。</p><p>她走近了。</p></div></div></div>';
-const win=new JSDOM(html,{url:'https://test.invalid/'}).window;
+const win=new JSDOM(html,{url:'https://test.invalid/',pretendToBeVisual:true}).window;
 const hooks={},ctx={extensionSettings:{gujiGramophone:{
  scope:'old-version',readMode:'highlight',orbEnabled:false,temperature:'1.2',top_p:'0.1',max_tokens:600,
  promptPresets:[{name:'旧版',rules:'待用规则'}],rules:'用户保存的规则'

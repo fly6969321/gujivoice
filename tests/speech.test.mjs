@@ -188,3 +188,15 @@ test('一名演员请求失败不会静音其他角色，下一句仍用指定�
  assert.deepEqual(voices,[dialogue.voice,fish.voice]);
  assert.deepEqual(failures,['林舟']);
 });
+
+test('语气和原句分离，三家请求只用受支持的指令格式，旧版豆包保留原文',()=>{
+ const render=conf=>JSON.parse(speechRequest({...conf,tone:'低声，克制'},'我来了。').body);
+ const mi=render(narrator);
+ assert.equal(mi.messages[0].role,'user');assert.match(mi.messages[0].content,/低声，克制/);
+ assert.deepEqual(mi.messages[1],{role:'assistant',content:'我来了。'});
+ const db=render(dialogue).req_params;
+ assert.equal(db.text,'我来了。');assert.match(JSON.parse(db.additions).context_texts[0],/低声，克制/);
+ assert.equal(render({...dialogue,voice:'zh_male_test_mars_bigtts'}).req_params.additions,undefined);
+ assert.equal(render(fish).text,'[softly][restrained] 我来了。');
+ assert.equal(JSON.parse(speechRequest({...fish,tone:'<invalid>'},'原句').body).text,'原句');
+});

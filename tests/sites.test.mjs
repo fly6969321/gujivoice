@@ -30,6 +30,7 @@ test('同名站点按档案区分，列表和正文使用同一站点，不改�
  assert.deepEqual(modelNames(await tavernRequest(ctx,cfg,signal)),['extra','second']);
  const a={chat_completion_source:'custom',custom_url:'https://a.example/v1',secret_id:'a-secret'};
  assert.deepEqual(sent,[a]);
+ delete ctx.getRequestHeaders; // Service-only host.
  let generation;
  ctx.ChatCompletionService={sendRequest:async(data,extract,signal)=>{
    generation=data;assert.equal(extract,true);assert.ok(!signal.aborted);
@@ -98,4 +99,26 @@ test('普通直连不出现在菜单，保留 127.0.0.1 和有明确地址的代
  assert.throws(()=>chosenSite(ctx,'profile:direct'));
  ctx.chatCompletionSettings.custom_url='https://api.openai.com/v1';
  assert.equal(sites(ctx).some(item=>item.live),false);
+});
+
+test('酒馆两种适配器忽略中止时都能独立结束等待，主动取消不会被误报为超时',async t=>{
+ const timer=setTimeout;
+ t.mock.method(globalThis,'setTimeout',(fn,ms,...args)=>timer(fn,ms===90000?35:ms,...args));
+ for(const service of ['ChatCompletionService','ConnectionManagerRequestService']){
+   const ctx=host(),cfg={site:'profile:a',model:'unit'},payload={messages:[]};
+   delete ctx.getRequestHeaders;
+   let request;
+   ctx[service]={sendRequest:(...args)=>{
+     request=service==='ChatCompletionService'?args[2]:args[3].signal;
+     return new Promise(()=>{});
+   }};
+   const ctl=new AbortController();
+   await assert.rejects(tavernRequest(ctx,cfg,ctl.signal,payload),/等待副 API 超时（90 秒）/);
+   assert.equal(request.aborted,true);
+   const job=tavernRequest(ctx,cfg,ctl.signal,payload);
+   await new Promise(done=>setImmediate(done));
+   assert.equal(request.aborted,false);
+   ctl.abort();await assert.rejects(job,{name:'AbortError'});
+   assert.equal(request.aborted,true);
+ }
 });

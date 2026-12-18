@@ -36,6 +36,17 @@ export function normalize(item){
  return {...item,name,explicit:!!flagged,group:category(item.group||''),
     ...(name!==key?{keys:[...new Set([...(item.keys||[]),key])]}:{})};
 }
+// A preset's _L/_O describes looping, independently of the recorded pace.
+export function paceOf(name){
+ const text=String(name||'').toLowerCase().replace(/[_-]/g,' ');
+ const slow=/慢速|缓慢|慢慢|慢步|慢走|舒缓|(?:^|[ ·（(])慢(?=$|[ ·）)])|\bslow(?:ly)?\b/.test(text);
+ const fast=/快速|急促|疾步|快步|飞快|急速|(?:^|[ ·（(])快(?=$|[ ·）)])|\b(?:fast|rapid|quick)(?:ly)?\b/.test(text);
+ if(fast!==slow)return fast?'fast':'slow';
+ return /中速|常速|正常速度|\b(?:medium|normal)\b/.test(text)?'normal':'';
+}
+export function assetPace(item){
+ return paceOf(item.name)||paceOf(item.pace)||paceOf(item.keys?.join(' '));
+}
 export function modelLabel(item){
  const group=groupOf(item);
  return group&&!item.name.startsWith(group+' · ')?group+' · '+item.name:item.name;

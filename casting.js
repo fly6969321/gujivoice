@@ -1,5 +1,6 @@
 // The model can only point at text from this floor and voices offered to it.
 // All stored ranges use the same Unicode character positions as the reader.
+import {toneOf} from './tone.js';
 const pairs={'“':'”','「':'」','『':'』','‘':'’','"':'"'};
 const noises=/^(?:吱呀|吱嘎|嘎吱|吱扭|咔哒|咔嚓|咯吱|哐当|叮咚|砰|啪|咚咚|叮|哗啦|嗒嗒|哒哒)$/;
 function effect(before,word,after){
@@ -119,6 +120,9 @@ export function assignLines(book,cast,entries=[]){
      if(character)known.set(character,voice);
    }
    if(character)range.character=character;
+   const tone=toneOf(entry.tone??entry.emotion);
+   if(tone)range.tone=tone;
+   if(Array.isArray(entry.tones))range.tones=entry.tones.slice(0,range.end-range.start).map(toneOf);
    if(range.turn)turns.set(range.turn,{voice,character});
    result.push(range);
  }
@@ -140,10 +144,14 @@ export function splitSpeech(book){
  for(const row of book.rows){
    const chars=Array.from(row.text);
    const emit=(from,to,span)=>{
+     let sentence=0;
      function flush(end){
        const text=actual(chars.slice(from,end).join(''));
-       if(/[\p{L}\p{N}]/u.test(text))out.push({role:span?'dialogue':'narrator',text,start:row.start+from,end:row.start+end,
+       if(/[\p{L}\p{N}]/u.test(text)){
+         const tone=span?.tones?.[sentence++]||span?.tone;
+         out.push({...(tone?{tone}:{}),role:span?'dialogue':'narrator',text,start:row.start+from,end:row.start+end,
           ...(span?.speaker?{speaker:span.speaker}:{}),...(span?.character?{character:span.character}:{})});
+       }
        from=end;
      }
      for(let i=from;i<to;i++){

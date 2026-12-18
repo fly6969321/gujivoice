@@ -1,3 +1,4 @@
+import {toneOf,fishCue} from './tone.js';
 import {stock} from './voices.js';
 
 export const providers={mimo:'小米 MiMo',doubao:'豆包',fish:'Fish Audio'};
@@ -68,17 +69,20 @@ export async function voiceList(provider,key,signal,config={}){
  });
  return {items,more:data.total!=null?data.total>page*50:data.items.length===50};
 }
-export function speechRequest({provider,key,voice,appId,model},text){
+export function speechRequest({provider,key,voice,appId,model,tone},text){
  if(!Object.hasOwn(endpoints,provider))throw Error('请选择配音服务');
  key=cleanKey(key);
  if(!key)throw Error('请填写'+providers[provider]+'密钥');
  if(!voice)throw Error('请选择'+providers[provider]+'音色');
  if(!text?.trim())throw Error('朗读内容为空');
  const headers={'Content-Type':'application/json'};
+ const style=toneOf(tone);
+ const instruction=style?'请用'+style+'的语气自然地说这句话。':'';
  let data;
  if(provider==='mimo'){
    headers['api-key']=key;
    data={model:'mimo-v2.5-tts',messages:[{role:'assistant',content:text}],audio:{voice,format:'wav'},stream:false};
+   if(instruction)data.messages.unshift({role:'user',content:instruction});
  }else if(provider==='doubao'){
    if(appId){
      headers['X-Api-App-Key']=appId;
@@ -90,10 +94,14 @@ export function speechRequest({provider,key,voice,appId,model},text){
      return (c==='x'?r:r&3|8).toString(16);
    });
    data={user:{uid:'guji'},req_params:{text,speaker:voice,audio_params:{format:'mp3',sample_rate:24000}}};
+   if(instruction&&headers['X-Api-Resource-Id']==='seed-tts-2.0'){
+     data.req_params.additions=JSON.stringify({context_texts:[instruction]});
+   }
  }else{
    headers.Authorization='Bearer '+key;
    headers.model=model||'s3-pro';
-   data={text,reference_id:voice,format:'mp3'};
+   const cue=style&&/^s[23](?:\.1)?-pro$/.test(headers.model)?fishCue(style):'';
+   data={text:cue?cue+' '+text:text,reference_id:voice,format:'mp3'};
  }
  return {url:endpoints[provider],headers,body:JSON.stringify(data)};
 }
@@ -150,7 +158,8 @@ export async function synthesize(config,text,signal=new AbortController().signal
      const auth=new Headers(config.headers?.()||{});
      auth.set('Content-Type','application/json');
      const {provider,appId,voice}=config;
-     const payload={provider,appId,voice,key:cleanKey(config.key),resource:headers['X-Api-Resource-Id'],text};
+     const tone=toneOf(config.tone);
+     const payload={provider,appId,voice,key:cleanKey(config.key),resource:headers['X-Api-Resource-Id'],text,...(tone?{tone}:{})};
      res=await fetch('/api/plugins/jiji-music/speech',{...options,credentials:'same-origin',headers:auth,body:JSON.stringify(payload)});
      if(res.status===404)throw Error('未找到咕叽音乐服务端组件，请切换连接方式');
    }else res=await request(url,options,config);

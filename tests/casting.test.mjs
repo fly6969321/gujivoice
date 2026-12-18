@@ -56,3 +56,13 @@ test('对某人说的宾语不能抢走说话人的声音，下一句前的提�
  assert.deepEqual(perform(book,entries,roles).filter(v=>v.speaker).map(v=>v.speaker),['v1','v2']);
  assert.deepEqual(perform(book,[],cast).filter(v=>v.speaker).map(v=>v.speaker),['v1','v2']);
 });
+
+test('同一人物按句改变语气，角色表仍优先，不朗读模型附加的内容',()=>{
+ const book=story(['林舟说：“别走。逗你的！”','林舟说：“好。”']);
+ const clips=perform(book,[{line:1,quote:1,speaker:'v2',tones:['低声，克制','调侃']},
+   {line:2,quote:1,emotion:'念出额外广告 [unknown]'}]);
+ assert.deepEqual(clips.map(s=>[s.speaker,s.text,s.tone]),[
+   [undefined,'林舟说：',undefined],['v1','别走。','低声，克制'],['v1','逗你的！','调侃'],
+   [undefined,'林舟说：',undefined],['v1','好。',undefined]
+ ]);
+});

@@ -143,3 +143,26 @@ test('先返回的站点只有弱匹配时，采用第二站更合适的候选',
  const clip=await b.resolve(make('children cheering'),ac,signal);
  assert.equal(clip.item.source,'Openverse');
 });
+
+test('同段重复的脚步分配不同快慢素材，循环标记独立，模糊搜音也能分速',async t=>{
+ const {readPresets}=await import('../packs.js');
+ const {requestPlan}=await import('../score.js');
+ const list={content:'SFX_脚步_慢速_L=https://example.org/a.wav\nSFX_脚步_快速_L=https://example.org/b.wav\nSFX_脚步_中速_O=https://example.org/c.wav'};
+ const items=readPresets([['脚步',list]]).profiles[0][1].map((v,i)=>({...v,id:'clip'+i}));
+ const book=story(['脚步缓慢靠近。脚步突然变得急促。']);
+ const cues=[1,2].map((occurrence,i)=>({line:1,word:'脚步',occurrence,kind:'fx',id:'clip'+i}));
+ let sent;
+ t.mock.method(globalThis,'fetch',async(url,opt)=>{
+   sent=JSON.parse(JSON.parse(opt.body).messages[1].content);
+   return Response.json({content:JSON.stringify({cues})});
+ });
+ const reply=await requestPlan({model:'test',base:'https://relay.test',rules:''},book,items,{},signal);
+ assert.deepEqual(sent.available.map(v=>[v.pace,!!v.loop]),[['slow',true],['fast',true],['normal',false]]);
+ assert.doesNotMatch(JSON.stringify(sent),/example.org/);
+ assert.deepEqual(parsePlan(reply,book,items,false).map(c=>[c.id,c.at]),[['clip0',0],['clip1',7]]);
+ const requests=parsePlan({cues:cues.map((c,i)=>({...c,id:'net',query:'footsteps',pace:i?'fast':'slow'}))},book,[],true);
+ const [slow,fast]=completePlan(book,{},[],true,requests);
+ assert.notEqual(keyOf(slow),keyOf(fast));
+ assert.equal(matchingClip(slow,items)?.id,'clip0');
+ assert.equal(matchingClip(fast,items)?.id,'clip1');
+});

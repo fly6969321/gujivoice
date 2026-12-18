@@ -1,3 +1,4 @@
+import {apiRequest,within} from './deadline.js';
 // 按请求单独选择站点和模型，绝不执行 /profile 或改动聊天页面的选择。
 const staticCatalog=new Set(['claude','vertexai','zai']);
 const proxySources=new Set(['openai','claude','mistralai','makersuite','vertexai','deepseek','xai','zai','moonshot']);
@@ -120,39 +121,56 @@ export function rateLimited(e){
  return [e?.status,e?.statusCode,e?.response?.status,e?.code,e?.message,typeof e==='object'?'':e]
    .some(value=>/\b429\b|too many requests|rate[_ ]limit(?:ed|_exceeded)?\b/i.test(String(value)));
 }
-async function post(ctx,path,body,signal){
+// Record the client-side handoff only. A returned fetch promise does not
+// imply that the relay has received the request.
+async function post(ctx,path,body,signal,trace){
+ const headers=ctx.getRequestHeaders(),jsonBody=JSON.stringify(body);
  signal.throwIfAborted();
- const rsp=await fetch('/api/backends/chat-completions/'+path,{
-   method:'POST',headers:ctx.getRequestHeaders(),body:JSON.stringify(body),cache:'no-store',signal,
+ const request=fetch('/api/backends/chat-completions/'+path,{
+   method:'POST',headers,body:jsonBody,cache:'no-store',signal,
  });
+ trace?.('已调用酒馆接口，等待转发结果');
+ const rsp=await request;
+ signal.throwIfAborted();
+ trace?.('酒馆响应 HTTP '+rsp.status);
  if(!rsp.ok)throw Error('酒馆接口返回 HTTP '+rsp.status);
  const json=await rsp.json();
- if(rateLimited(json?.error))throw Error('酒馆接口返回 HTTP 429');
+ if(rateLimited(json?.error)||json?.quota_error)throw Error('酒馆接口返回 HTTP 429');
  if(json?.error)throw Error('酒馆站点请求失败，请检查该站点的地址、密钥和模型');
  return json;
 }
 export async function tavernRequest(ctx,cfg,caller,payload){
  const site=chosenSite(ctx,cfg.site);
- const signal=AbortSignal.any([caller,AbortSignal.timeout(90000)]);
- const body=await siteBody(ctx,site);
- signal.throwIfAborted();
+ const body=await within(caller,6000,'读取酒馆中转配置超时，尚未发出请求',()=>siteBody(ctx,site));
+ const host=hostName(body.custom_url||body.reverse_proxy);
+ const trace=label=>cfg.onRequest?.(label,host);
  if(!payload&&staticCatalog.has(site.source)){
-    const select=globalThis.document?.getElementById('model_'+site.source+'_select');
-    const menu=Array.from(select?.options||[]).filter(o=>!o.disabled&&o.value).map(o=>o.value);
-    if(menu.length)return {data:menu,localList:true};
+   const select=globalThis.document?.getElementById('model_'+site.source+'_select');
+   const menu=Array.from(select?.options||[]).filter(o=>!o.disabled&&o.value).map(o=>o.value);
+   if(menu.length)return {data:menu,localList:true};
  }
- if(!payload)return post(ctx,'status',body,signal);
+ if(!payload)return apiRequest(caller,signal=>post(ctx,'status',body,signal));
  const data={...body,messages:payload.messages,stream:false,model:cfg.model,use_sysprompt:true};
- if(ctx.ChatCompletionService?.sendRequest){
-   return ctx.ChatCompletionService.sendRequest(data,true,signal);
- }
- if(site.profile&&ctx.ConnectionManagerRequestService?.sendRequest){
-   return ctx.ConnectionManagerRequestService.sendRequest(site.profile.id,data.messages,undefined,
-     {stream:false,signal,extractData:true,includePreset:false,includeInstruct:false},{...body,model:cfg.model});
- }
- return post(ctx,'generate',data,signal);
+ return apiRequest(caller,async signal=>{
+   // Use the same authenticated endpoint as ChatCompletionService. This
+   // preserves HTTP errors and separates dispatch from reading the body.
+   if(ctx.getRequestHeaders)return post(ctx,'generate',data,signal,trace);
+   // Compatibility with hosts that only expose a service object.
+   let job;
+   if(ctx.ChatCompletionService?.sendRequest){
+     job=ctx.ChatCompletionService.sendRequest(data,true,signal);
+   }else if(site.profile&&ctx.ConnectionManagerRequestService?.sendRequest){
+     job=ctx.ConnectionManagerRequestService.sendRequest(site.profile.id,data.messages,undefined,
+       {stream:false,signal,extractData:true,includePreset:false,includeInstruct:false},{...body,model:cfg.model});
+   }else throw Error('酒馆请求接口不可用，尚未发出请求');
+   trace('已调用酒馆适配器，等待返回');
+   const result=await job;
+   signal.throwIfAborted();
+   trace('酒馆适配器已返回');
+   return result;
+ });
 }
-export function bindSites({$,ctx,cfg,say,guard,request}){
+export function bindSites({$,ctx,cfg,say,guard,request,onChoice}){
  let currentId,controller;
  const remembered=new Map(Object.entries(cfg.siteModels||{})), catalogs=new Map();
  const input=$('model'),menu=$('modelList'),source=$('site');
@@ -221,6 +239,7 @@ export function bindSites({$,ctx,cfg,say,guard,request}){
      catalogs.set(site,names);
      const value=input.value.trim();
      renderList(names.includes(value)?value:names.length===1?names[0]:'',names);
+     if(input.value)onChoice?.();
      say((response?.localList?'酒馆内置列表有 ':'已拉取 ')+names.length+' 个模型，请选择后保存');
    }finally{if(!signal.aborted)$('fetchModels').disabled=false}
  });

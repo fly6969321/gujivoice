@@ -1,3 +1,4 @@
+import {within} from './deadline.js';
 import {Narration} from './narration.js';
 import {soundKey} from './fit.js';
 import {route,timing,buzz} from './acoustics.js';
@@ -18,7 +19,7 @@ export class Player{
    this.loops={};this.fx=new Set();this.buses={};this.clips=new Map();this.reports=new Map();this.cues=[];this.startState={};
    this.seekVersion=0;this.position=0;this.state='idle';this.hold=false;this.duck=1;this.waitUntil=0;
  }
- async unlock(){
+ async unlock(signal){
    if(!this.ac){
     const a=this.ac=new AudioContext();
     const comp=a.createDynamicsCompressor();
@@ -27,8 +28,9 @@ export class Player{
       const bus=this.buses[kind]=a.createGain();bus.gain.value=this.level(kind);bus.connect(comp);
     }
    }
-   await this.ac.resume();
-   if(this.ac.state!=='running')throw Error('请再点一次播放来启用音频');
+   const ac=this.ac;
+   await within(signal,5000,'浏览器启动音频超时，请点播放重试',()=>ac.resume());
+   if(ac!==this.ac||ac.state!=='running')throw Error('请再点一次播放来启用音频');
  }
  level(kind){
    const volume=kind==='voice'?(this.speech?.options.volume()??85):this.cfg[kind]??this.cfg.fx;
@@ -76,8 +78,8 @@ export class Player{
    for(const v of this.fx)this.stopItem(v,.055);
    this.fx.clear();this.waitUntil=0;this.deferredAt=null;this.resumeAt=null;this.seekVersion++;this.seeking=null;buzz(this.cfg);
  }
- syncLoops(){
-   const wanted=finalBeds(this.cues,this.startState,this.position);
+ syncLoops(pos=this.position){
+   const wanted=finalBeds(this.cues,this.startState,pos);
    for(const kind of ['music','ambient','ambient2']){
      const prev=this.loops[kind],c=wanted[kind],key=c&&keyOf(c);
      if(prev&&key&&keyOf(prev.c)===key&&['spatial','room','filter','pan'].every(k=>prev.c[k]===c[k])){
@@ -93,11 +95,12 @@ export class Player{
    }
  }
  get readingSpeed(){return this.speech?.speed||this.cfg.speed}
- async preload(pos,signal){
+ preload(pos,signal,end){
    const wanted=Object.values(finalBeds(this.cues,this.startState,pos));
    // Keep distant network lookups out of the way of early retries.
    const speed=this.readingSpeed,horizon=Math.max(speed*.55,30);
    const list=wanted.concat(this.cues.filter(c=>{
+     if(end!=null)return c.id!=='stop'&&c.at>=pos&&c.at<end;
      const ahead=c.id.startsWith('ref-')?Math.max(18,speed*.32):c.id==='net'?horizon:Math.max(horizon,160);
      return c.id!=='stop'&&c.at>=pos&&c.at<=pos+ahead;
    }));
@@ -118,18 +121,61 @@ export class Player{
      this.clips.set(k,pending);
      this.reports.delete(k);
      const urgent=cue.at<=pos+Math.max(1,speed/30);
-     pending.ready=this.bank.resolve(cue,this.ac,request,urgent).then(clip=>{
+     pending.ready=within(request,30000,'加载音频超时',attempt=>this.bank.resolve(cue,this.ac,attempt,urgent)).then(clip=>{
        if(signal.aborted||this.clips.get(k)!==pending)return;
        this.clips.set(k,clip);
        // Keep the result after large decoded buffers leave the preload window.
        this.reports.set(k,{name:clip.item?.name,source:clip.source||clip.item?.source,fallback:clip.fallback,startSec:clip.startSec});
-       if(this.state==='playing'&&cue.kind!=='fx')this.syncLoops();
+       if(this.state==='playing'&&!this.block&&cue.kind!=='fx')this.syncLoops();
        this.paint('clip');
      }).catch(e=>{
        if(signal.aborted||this.clips.get(k)!==pending)return;
        pending.error=e.message;this.reports.set(k,{error:e.message});this.paint('clip');
      });
    }
+ }
+ get buffering(){
+   const b=this.block;
+   if(!b||b.ready)return '';
+   const counts=[];
+   if(b.lines)counts.push('配音 '+b.spoken+'/'+b.lines);
+   if(b.sounds)counts.push('音效 '+b.loaded+'/'+b.sounds);
+   return '第 '+b.row.line+' 段 · '+(counts.join(' · ')||'准备中');
+ }
+ // Only two paragraphs are retained. The next has its own barrier: a slow
+ // download must not start its effects or speech on top of the current one.
+ prepareBlock(from){
+   const row=this.book.rows.find(r=>r.end>from);
+   if(!row)return null;
+   const block={row,spoken:0,loaded:0,ready:false};
+   const current=this.signal,version=this.seekVersion;
+   const valid=()=>!current.aborted&&version===this.seekVersion;
+   const update=()=>{if(valid()&&this.block===block)this.paint('buffer')};
+   this.preload(this.position,current,row.end);
+   const list=Object.values(finalBeds(this.cues,this.startState,from))
+     .concat(this.cues.filter(c=>c.id!=='stop'&&c.at>=from&&c.at<row.end));
+   const keys=[...new Set(list.map(keyOf))];
+   block.sounds=keys.length;
+   const clips=keys.map(key=>Promise.resolve(this.clips.get(key)?.ready).then(()=>{block.loaded++;update()}));
+   const speech=this.speech.prepareRange(from,row.end,(done,total)=>{
+     block.lines=total;block.spoken=done;update();
+   });
+   block.job=Promise.all([speech,...clips]).then(()=>{
+     if(!valid())return;
+     block.ready=true;
+     this.speech.allowThrough(row.end);
+   });
+   // A seek/stop can cancel a look-ahead that nobody is awaiting yet.
+   block.job.catch(e=>{if(valid())this.onError?.(e)});
+   return block;
+ }
+ enterBlock(){
+   const b=this.block;
+   this.last=this.ac.currentTime;
+   this.speech.advance(this.position,this.position,this.last);
+   this.syncLoops();
+   if(!b.quiet)this.fire(this.position-1,this.position);
+   this.nextBlock=this.prepareBlock(b.row.end);
  }
  async load(book,cues,previous,hold,signal,offset=0,voice=null){
    this.interrupt(true);
@@ -139,23 +185,41 @@ export class Player{
    const current=this.signal;
    this.voiceError='';
    if(voice){
-     this.speech=new Narration(book,{...voice,bus:this.buses.voice},this.ac,current,this.position,(role,msg,name)=>{
+     this.speech=new Narration(book,{...voice,byParagraph:true,bus:this.buses.voice},this.ac,current,this.position,(role,msg,name)=>{
        this.voiceError=(name||(role==='dialogue'?'台词':'旁白'))+' · '+msg+'，本楼这部分继续随读';
        this.onVoiceError?.(this.voiceError);
      });
      this.buses.voice.gain.value=this.level('voice');
    }
-   this.preload(this.position,current);
+   if(this.speech?.segments.length)this.block=this.prepareBlock(this.position);
+   if(!this.block)this.preload(this.position,current);
    this.paint('load');
-   const early=[...Object.values(finalBeds(cues,previous,this.position)),...cues.filter(c=>c.at>=this.position&&c.at<this.position+Math.max(4,this.cfg.speed/15))];
-   const timeoutMs=early.some(c=>c.id==='net'||c.id.startsWith('ref-'))?5200:2400;
-   let timeout;
-   try{
-     await Promise.race([Promise.all(early.map(c=>this.clips.get(keyOf(c))?.ready)),new Promise(f=>timeout=setTimeout(f,timeoutMs))]);
-   }finally{clearTimeout(timeout)}
+   if(this.block)await this.block.job;
+   else{
+     const early=[...Object.values(finalBeds(cues,previous,this.position)),...cues.filter(c=>c.at>=this.position&&c.at<this.position+Math.max(4,this.cfg.speed/15))];
+     const timeoutMs=early.some(c=>c.id==='net'||c.id.startsWith('ref-'))?5200:2400;
+     let timeout;
+     try{
+       await Promise.race([Promise.all(early.map(c=>this.clips.get(keyOf(c))?.ready)),new Promise(f=>timeout=setTimeout(f,timeoutMs))]);
+     }finally{clearTimeout(timeout)}
+   }
    current.throwIfAborted();
+   if(this.pendingStart||['interrupted','suspended'].includes(this.ac.state)){
+     this.pendingStart=true;
+     this.state='paused';this.paint('pause');return;
+   }
+   this.begin();
+ }
+ deferStart(){
+   if(this.state!=='loading')return;
+   this.pendingStart=true;
+   this.ac.suspend().catch(()=>{});
+ }
+ begin(){
+   this.pendingStart=false;
    this.state='playing';this.last=this.ac.currentTime;this.lastPreload=this.position;
-   this.syncLoops();this.fire(this.position-1,this.position);
+   if(this.block)this.enterBlock();
+   else{this.syncLoops();this.fire(this.position-1,this.position)}
    this.timer=setInterval(()=>this.tick(),65);this.paint('play');
  }
  playEffect(c,clip){
@@ -192,6 +256,11 @@ export class Player{
  tick(){
    if(this.state!=='playing')return;
    const now=this.ac.currentTime,old=this.position;
+   if(this.entering){
+     this.last=now;
+     if(!this.block.ready)return;
+     this.entering=false;this.enterBlock();this.paint('buffer');return;
+   }
    if(this.seeking){
      const {keys,until}=this.seeking;
      if(now<until&&keys.some(k=>{const v=this.clips.get(k);return v?.ready&&!v.error})){
@@ -207,8 +276,17 @@ export class Player{
    this.position=blocking?.at??next;
    // Fire before pruning the previous window. A tick often lands a fraction
    // of a character beyond an effect sitting exactly on the preload boundary.
+   if(this.nextBlock&&this.position>=this.block.row.end){
+     const edge=this.block.row.end;
+     // Don't enter a new bed or fire its first action before both tracks arrive.
+     this.syncLoops(edge-1);this.fire(old,edge-1);
+     this.position=edge;this.block=this.nextBlock;this.nextBlock=null;
+     this.entering=!this.block.ready;
+     if(!this.entering)this.enterBlock();
+     this.paint('buffer');return;
+   }
    this.syncLoops();this.fire(old,this.position);
-   if(this.position-this.lastPreload>Math.max(12,this.readingSpeed/10)){
+   if(!this.block&&this.position-this.lastPreload>Math.max(12,this.readingSpeed/10)){
      this.preload(this.position,this.signal);this.lastPreload=this.position;
    }
    if(this.position>=this.book.total){
@@ -225,11 +303,24 @@ export class Player{
    if(!['playing','paused'].includes(this.state))return;
    this.position=clamp(pos,0,this.book.total);this.last=this.ac.currentTime;
    this.silenceFx();this.speech?.reset(this.position);this.lastPreload=this.position;
+   if(this.pendingStart){
+     this.pendingStart=false;
+     this.timer=setInterval(()=>this.tick(),65);
+   }
    if(trigger)for(const cue of this.cues){
      const key=keyOf(cue);
      if(cue.at!==this.position)continue;
      delete cue.skipped;
      if(this.clips.get(key)?.error)this.clips.delete(key);
+   }
+   this.nextBlock=null;
+   if(this.speech?.segments.length){
+     this.block=this.prepareBlock(this.position);
+     this.entering=!!this.block;
+     if(this.block){
+       this.block.quiet=!trigger;
+       this.paint('seek');return;
+     }
    }
    this.preload(this.position,this.signal);
    this.syncLoops();
@@ -250,14 +341,16 @@ export class Player{
  }
  async resume(){
    if(this.state!=='paused')return;
-   await this.unlock();
+   await this.unlock(this.signal);
    if(this.state!=='paused')return;
+   if(this.pendingStart){this.begin();return}
    this.last=this.ac.currentTime;this.state='playing';
    if(this.resumeAt!=null){this.fire(this.resumeAt-1,this.resumeAt);this.resumeAt=null}
    this.paint('play');
  }
  interrupt(keep=false){
    clearInterval(this.timer);this.control?.abort();this.speech=null;this.silenceFx();
+   this.block=this.nextBlock=null;this.entering=false;this.pendingStart=false;
    this.clips.clear();this.reports.clear();
    if(!keep){
      for(const v of Object.values(this.loops))this.stopItem(v,.14);

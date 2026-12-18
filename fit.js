@@ -1,3 +1,4 @@
+import {paceOf,assetPace} from './assets.js';
 // Story text stays here. Only fixed search phrases and the original API query
 // can go to a provider. Traits are used locally for ranking and cache identity.
 const kids=/孩子|孩童|儿童|小朋友|小孩|小学生|幼儿|小男孩|小女孩/;
@@ -15,7 +16,7 @@ const surfaces=[
  ['grass',/草地|草坪|草丛/,/\bgrass\w*\b|草地/],
  ['sand',/沙滩|沙地/,/\b(?:sand|beach)\b|沙滩/]
 ];
-const traits=new Set(['indoor','hall','outdoor','group','gentle','near','far','heels','run','sneakers','single',...surfaces.map(([s])=>s)]);
+const traits=new Set(['fast','normal','slow','indoor','hall','outdoor','group','gentle','near','far','heels','run','sneakers','single',...surfaces.map(([s])=>s)]);
 export function validTraits(str){
  return [...new Set(String(str||'').split(' ').filter(s=>traits.has(s)))].sort().join(' ');
 }
@@ -31,7 +32,8 @@ export function sceneCue(c,row){
  const stop=/[。！？；，,;!?\n]/u;
  const action=before.split(stop).pop().slice(-16)+after.split(stop)[0].slice(0,21);
  const around=before+after;
- const hints=[];
+ const pace=paceOf(c.traits)||paceOf(c.q)||paceOf(action);
+ const hints=pace?[pace]:[];
  const out={...c};
  let q=c.q.toLowerCase().replace(/-/g,' ');
  if(clap.test(q)){
@@ -104,6 +106,8 @@ export function fitScore(c,item){
  const words=title+' '+normalize(item.tags);
  const labels=new Set(c.traits?.split(' ')),has=t=>labels.has(t);
  let n=0;
+ const pace=paceOf(c.traits)||paceOf(q),candidate=assetPace(item)||paceOf(item.tags);
+ if(pace&&candidate)n+=pace===candidate?9:pace==='normal'||candidate==='normal'?-3:-12;
  if(c.kind==='music'){
    if(/\bpiano\b/.test(q)){
      if(/\bpiano\b|钢琴/.test(words))n+=5;

@@ -1,8 +1,11 @@
+import {within} from './deadline.js';
 import {synthesize} from './speech.js';
 import {splitSpeech} from './casting.js';
 export {splitSpeech};
 
 const slot=s=>s.speaker||s.role;
+const render=(config,s,text,signal)=>within(signal,50000,'合成语音超时',
+ attempt=>synthesize(s.tone?{...config,tone:s.tone}:config,text,attempt));
 const configFor=(options,s)=>s.speaker?options.cast?.configs.get(s.speaker):options[s.role];
 
 // Prepare one sentence even if the browser has not allowed sound output yet.
@@ -11,13 +14,13 @@ export function primeSpeech(book,options,signal){
  if(!options)return;
  const s=splitSpeech(book).find(v=>configFor(options,v));
  if(!s)return;
- const ready=synthesize(configFor(options,s),s.text,signal);
+ const ready=render(configFor(options,s),s,s.text,signal);
  ready.catch(()=>{}); // No unhandled rejection if the floor is never played.
  options.first={start:s.start,text:s.text,ready};
 }
 
-// Maintain one playing segment and at most one look-ahead. A failed request
-// falls back to the reading clock without re-sending each remaining sentence.
+// Only decoded sentences in a fully prepared paragraph can enter the audio
+// clock. A failed speaker doesn't stop other speakers or change their timing.
 export class Narration{
  constructor(book,options,ac,signal,offset,fail){
    this.book=book;this.ac=ac;this.options=options;this.signal=signal;this.fail=fail;
@@ -27,8 +30,9 @@ export class Narration{
  }
  config(s){return configFor(this.options,s)}
  stop(){
-   this.cancel?.abort();this.pending.clear();
-   if(this.source){this.source.stop();this.source.disconnect();this.source=null}
+   this.cancel?.abort();
+   for(const {source} of this.pending.values())if(source){source.stop();source.disconnect()}
+   this.pending.clear();this.limit=0;
    this.playing=null;
  }
  reset(offset){
@@ -36,7 +40,7 @@ export class Narration{
    this.cancel=new AbortController();
    this.index=this.segments.findIndex(s=>s.end>offset);
    this.offset=Math.floor(offset);
-   this.prime(offset);
+   if(!this.options.byParagraph)this.prime(offset);
  }
  prime(pos){
    if(this.index<0||this.signal.aborted)return;
@@ -58,11 +62,11 @@ export class Narration{
    this.pending.set(i,state);
    const first=this.options.first;
    this.options.first=null;
-   const audio=first&&first.start===start&&first.text===text?first.ready:synthesize(config,text,signal);
+   const audio=first&&first.start===start&&first.text===text?first.ready:render(config,s,text,signal);
    state.ready=audio.then(async bytes=>{
      signal.throwIfAborted();
      let buffer;
-     try{buffer=await this.ac.decodeAudioData(bytes)}catch{throw Error('浏览器无法解码返回的语音')}
+     try{buffer=await within(signal,10000,'语音解码超时',()=>this.ac.decodeAudioData(bytes))}catch{throw Error('浏览器无法解码返回的语音')}
      signal.throwIfAborted();
      if(!buffer?.duration)throw Error('返回的语音为空');
      state.buffer=buffer;
@@ -72,6 +76,46 @@ export class Narration{
      this.fail(s.role,e.message,s.character||config.name);
    });
  }
+ // Keep the provider queue ordered. Audio downloads run independently.
+ async prepareRange(from,end,progress){
+   const signal=this.cancel.signal;
+   const indices=[];
+   for(let i=this.index;i>=0&&i<this.segments.length;i++){
+     const s=this.segments[i];
+     if(s.start>=end)break;
+     if(s.end>from)indices.push(i);
+   }
+   progress(0,indices.length);
+   let done=0;
+   for(const i of indices){
+     signal.throwIfAborted();
+     this.prepare(i);
+     await this.pending.get(i)?.ready;
+     signal.throwIfAborted();
+     progress(++done,indices.length);
+   }
+ }
+ schedule(state,at){
+   if(state.source)return;
+   const src=state.source=this.ac.createBufferSource();
+   src.buffer=state.buffer;src.connect(this.options.bus);
+   state.at=at;src.start(at);
+ }
+ // Queue contiguous clips on the Web Audio clock, not on the next UI tick.
+ // Gaps in the script are unvoiced text and must use the reading clock.
+ allowThrough(end){
+   this.limit=end;
+   if(!this.playing||this.signal.aborted)return;
+   let at=this.playing.start+this.playing.duration;
+   for(let i=this.index+1;i<this.segments.length;i++){
+     const s=this.segments[i],state=this.pending.get(i);
+     if(s.end>end||s.start!==this.segments[i-1].end||!state?.buffer)break;
+     // A late paragraph starts with its first cue in enterBlock().
+     if(!state.source&&at<(this.ac.currentTime||0))break;
+     this.schedule(state,at);
+     at=state.at+state.buffer.duration;
+   }
+ }
  // An effect at a speech boundary follows the start of that sentence, even
  // when the synthesis request is still pending after the last one ends.
  awaitingStart(pos){
@@ -79,7 +123,8 @@ export class Narration{
    const i=this.segments[this.index]?.end===pos?this.index+1:this.index;
    const segment=this.segments[i];
    if(!segment||this.failed.has(slot(segment))||i===this.index&&this.playing)return false;
-   return (this.pending.get(i)?.start??segment.start)===pos&&this.pending.has(i);
+   const state=this.pending.get(i);
+   return state?.start===pos&&!state.source;
  }
  get currentRole(){return this.playing?this.segments[this.index]?.role:null}
  get currentCharacter(){return this.playing?this.segments[this.index]?.character:''}
@@ -91,10 +136,11 @@ export class Narration{
    if(this.index<0||this.signal.aborted)return next;
    const current=this.segments[this.index];
    if(!current)return next;
-   this.prime(old);
+   if(!this.options.byParagraph)this.prime(old);
    if(old<current.start)return Math.min(next,current.start);
    if(old>=current.end){
-     this.pending.delete(this.index++);this.playing=null;this.source=null;
+     this.pending.get(this.index)?.source?.disconnect();
+     this.pending.delete(this.index++);this.playing=null;
      return this.advance(old,next,now);
    }
    const state=this.pending.get(this.index);
@@ -102,11 +148,10 @@ export class Narration{
    if(!state||!state.buffer&&this.failed.has(slot(current)))return Math.min(next,current.end);
    if(!state.buffer)return old;
    if(!this.playing){
-     const src=this.source=this.ac.createBufferSource();
-     src.buffer=state.buffer;
-     src.connect(this.options.bus);src.start(now);
-     this.playing={start:now,from:state.start,duration:src.buffer.duration};
-     if(this.segments[this.index+1]?.start===current.end)this.prepare(this.index+1);
+     this.schedule(state,now);
+     this.playing={start:state.at,from:state.start,duration:state.buffer.duration};
+     if(this.options.byParagraph)this.allowThrough(this.limit);
+     else if(this.segments[this.index+1]?.start===current.end)this.prepare(this.index+1);
    }
    const fraction=Math.min(1,Math.max(0,(now-this.playing.start)/this.playing.duration));
    return Math.max(old,state.start+fraction*(current.end-state.start));

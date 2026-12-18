@@ -392,9 +392,9 @@ export class Bank{
      const tag=[...(item.keys||[]),item.name].map(k=>labels.get(k.trim())).find(Boolean);
      if(!tag)continue;
      matched++;
-     if(item.group===tag.group)continue;
+     if(item.group===tag.group&&(!tag.pace||item.pace===tag.pace))continue;
      const old=groupOf(item);
-     const next={...item,group:tag.group,...(tag.muted&&item.muted==null?{muted:true}:{})};
+     const next={...item,group:tag.group,...(tag.pace?{pace:tag.pace}:{}),...(tag.muted&&item.muted==null?{muted:true}:{})};
      await this.db('info','put',next,item.id);
      if(!known.has(tag.group)&&(!tag.enabled||disabled.has(old)))disabled.add(tag.group);
      Object.assign(item,next);count++;

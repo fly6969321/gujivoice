@@ -23,7 +23,7 @@ class FakeAudio {
  createGain(){return new Node()}
  createBufferSource(){
    const n=new Node();
-   n.start=()=>this.log.push(n);
+   n.start=at=>{n.when=at;this.log.push(n)};
    n.stop=time=>n.until=time;
    return n;
  }
@@ -190,13 +190,85 @@ test('句首动作等待同字的语音准备，等待期间不提前响、不�
  try{
    await p.unlock();
    p.ac.decodeAudioData=async()=>({id:'narrator',duration:2});
-   await p.load(story(['敲门声响起。']),[{kind:'fx',id:'knock',gain:1,at:0}],{},false,new AbortController().signal,0,speech);
+   const task=p.load(story(['敲门声响起。']),[{kind:'fx',id:'knock',gain:1,at:0}],{},false,new AbortController().signal,0,speech);
    p.ac.currentTime=3;p.tick();
    assert.equal(p.position,0);assert.equal(p.ac.log.length,0);
-   release();await p.speech.pending.get(0).ready;
+   assert.equal(p.state,'loading');release();await task;
    p.tick();p.tick();
    assert.deepEqual(p.ac.log.map(n=>n.buffer.id),['narrator','knock']);
    p.ac.currentTime=4;p.tick();
    assert.equal(p.position,3);assert.equal(p.ac.log.length,2);
  }finally{p.interrupt()}
 });
+
+const nextTask=()=>new Promise(resolve=>setImmediate(resolve));
+const voicePlan={volume:()=>80,narrator:{provider:'mimo',key:'demo',voice:'茉莉'}};
+const speechData=()=>new Response(new Uint8Array([1]),{headers:{'content-type':'audio/wav'}});
+test('首段配音与音效并行准备，未齐不播，下一段就绪后按音频时间无空档衔接，停止取消排期',async t=>{
+ const p=harness(),texts=[];
+ let release,finish;
+ t.mock.method(globalThis,'fetch',async(url,options)=>{
+   texts.push(JSON.parse(options.body).messages.at(-1).content);
+   if(texts.length===2)await new Promise(done=>release=done);
+   return speechData();
+ });
+ try{
+   await p.unlock();p.ac.currentTime=3;
+   let i=0;
+   p.ac.decodeAudioData=async()=>({id:'voice'+(++i),duration:1.25});
+   p.bank.resolve=async item=>{
+     await new Promise(done=>finish=done);
+     return {item,buffer:{id:item.id,duration:15},scale:1,offset:0};
+   };
+   const b=story(['起身。出门。','门外有人。','他笑了。']);
+   const loading=p.load(b,[{id:'music',kind:'music',at:0,gain:.3}],{},false,new AbortController().signal,0,voicePlan);
+   await nextTask();assert.equal(typeof finish,'function');
+   assert.deepEqual(texts,['起身。','出门。']);
+   finish();await nextTask();
+   assert.equal(p.state,'loading');assert.match(p.buffering,/配音 1\/2.*音效 1\/1/);
+   assert.equal(p.ac.log.length,0);
+   release();await loading;await nextTask();
+   assert.deepEqual(texts,['起身。','出门。','门外有人。']);
+   const voices=()=>p.ac.log.filter(n=>!n.loop);
+   assert.deepEqual(voices().map(v=>v.when),[3,4.25,5.5]);
+   p.ac.currentTime=4.27;p.tick();p.tick();
+   p.ac.currentTime=5.53;p.tick();await nextTask();
+   assert.deepEqual(texts,['起身。','出门。','门外有人。','他笑了。']);
+   assert.deepEqual(voices().map(v=>v.when),[3,4.25,5.5,6.75]);
+   assert.equal(p.ac.log.filter(v=>v.loop).length,1);
+   p.interrupt();assert.ok(Object.hasOwn(voices().at(-1),'until'));
+ }finally{p.interrupt()}
+});
+
+for(const slow of ['语音','音效']){
+ test('下一段'+slow+'慢时在段首等待，配乐不断，不提前触发动作或下一句',async t=>{
+   const p=harness(),b=story(['安静。','敲门。']);
+   const first=b.rows[1].start;
+   let release,request=0;
+   const wait=new Promise(done=>release=done);
+   t.mock.method(globalThis,'fetch',async()=>{
+     if(++request===2&&slow==='语音')await wait;
+     return speechData();
+   });
+   try{
+     await p.unlock();
+     let i=0;p.ac.decodeAudioData=async()=>({id:'voice'+(++i),duration:1});
+     p.bank.resolve=async item=>{
+       if(item.id==='knock'&&slow==='音效')await wait;
+       return {item,buffer:{id:item.id,duration:3},scale:1,offset:0};
+     };
+     const cues=[{kind:'music',id:'music',at:0,gain:.3},{kind:'fx',id:'knock',at:first,gain:.8}];
+     await p.load(b,cues,{},false,new AbortController().signal,0,voicePlan);
+     await nextTask();assert.equal(request,2);
+     p.ac.currentTime=1.01;p.tick();p.ac.currentTime=6;p.tick();
+     assert.equal(p.position,first);
+     assert.match(p.buffering,/第 2 段/);
+     assert.deepEqual(p.ac.log.map(n=>n.buffer.id),['voice1','music']);
+     release();await nextTask();p.tick();p.tick();
+     assert.deepEqual(p.ac.log.map(n=>n.buffer.id),['voice1','music','voice2','knock']);
+     assert.equal(p.ac.log[2].when,6);assert.equal(p.ac.log[3].when,6);
+     p.ac.currentTime=6.5;p.tick();assert.equal(p.position,first+1.5);
+     p.ac.currentTime=7.1;p.tick();assert.equal(p.state,'ended');
+   }finally{p.interrupt()}
+ });
+}
