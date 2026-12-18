@@ -1,0 +1,149 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {story} from '../score.js';
+import {parseList,stock,voiceList,speechRequest,audioBytes,synthesize} from '../speech.js';
+import {splitSpeech,Narration} from '../narration.js';
+import {Bank} from '../library.js';
+import {groupOf} from '../assets.js';
+import {groupsOf,readPresets} from '../packs.js';
+const signal=new AbortController().signal;
+const narrator={provider:'mimo',voice:'茉莉',key:'demo-m'};
+const dialogue={provider:'doubao',voice:'zh_male_m191_uranus_bigtts',key:'demo-d'};
+const fish={provider:'fish',voice:'fixture',key:'demo-f'};
+const audio=()=>new Response(Uint8Array.of(1,2,3),{headers:{'content-type':'audio/mpeg'}});
+test('中英文引号、跨段对话和独立拟声词按原文字位分段，旁白不重复台词',()=>{
+ const book=story(['🌙木门“吱呀”一响。“早安。”她说。','「明天','再来。」"好。"']);
+ const parts=splitSpeech(book);
+ assert.deepEqual(parts.map(s=>[s.role,s.text]),[
+   ['narrator','🌙木门“吱呀”一响。'],['dialogue','早安。'],['narrator','她说。'],
+   ['dialogue','明天'],['dialogue','再来。'],['dialogue','好。']
+ ]);
+ assert.equal(parts[1].start,10);assert.equal(parts.at(-1).end,book.total);
+ assert.ok(parts.every((v,i)=>!i||v.start===parts[i-1].end));
+});
+test('三家请求的鉴权、模型、文本、音色与官方端点分别对应，旧版豆包凭证独立',()=>{
+ const mi=speechRequest(narrator,'窗外有雨');
+ assert.equal(mi.headers['api-key'],'demo-m');
+ assert.equal(new URL(mi.url).hostname,'api.xiaomimimo.com');
+ assert.deepEqual(JSON.parse(mi.body).messages,[{role:'assistant',content:'窗外有雨'}]);
+ assert.equal(JSON.parse(mi.body).audio.voice,'茉莉');
+ const db=speechRequest(dialogue,'下雨了');
+ assert.equal(db.headers['X-Api-Key'],'demo-d');
+ assert.equal(db.headers['X-Api-Resource-Id'],'seed-tts-2.0');
+ assert.equal(JSON.parse(db.body).req_params.speaker,dialogue.voice);
+ const legacy=speechRequest({...dialogue,appId:'app'},'a');
+ assert.equal(legacy.headers['X-Api-App-Key'],'app');assert.equal(legacy.headers['X-Api-Access-Key'],'demo-d');assert.equal(legacy.headers['X-Api-Key'],undefined);
+ const f=speechRequest(fish,'再见');
+ assert.equal(f.headers.Authorization,'Bearer demo-f');assert.equal(JSON.parse(f.body).reference_id,fish.voice);
+ assert.equal(f.headers.model,'s3-pro');
+ assert.throws(()=>speechRequest({...fish,key:''},'再见'),/密钥/);
+});
+test('解析小米 Base64、豆包分块与 SSE、Fish 二进制。截断错误不会当成功',async()=>{
+ const bytes=async(p,r)=>Array.from(new Uint8Array(await audioBytes(p,r)));
+ assert.deepEqual(await bytes('mimo',Response.json({choices:[{message:{audio:{data:'AQID'}}}]})),[1,2,3]);
+ for(const sep of ['\r\n','', '\n\ndata: ']){
+   assert.deepEqual(await bytes('doubao',new Response('{"code":0,"data":"AQ=="}'+sep+'{"code":0,"data":"AgM="}\n{"code":20000000}')),[1,2,3]);
+ }
+ assert.deepEqual(await bytes('fish',audio()),[1,2,3]);
+ await assert.rejects(audioBytes('doubao',new Response('{"code":0,"data":"AQ=="}\n{"code":401,"message":"private"}')),e=>/401/.test(e.message)&&!e.message.includes('private'));
+ await assert.rejects(audioBytes('fish',new Response('',{status:403})),/403/);
+});
+test('拉取音色只访问所选服务，公开文档不带密钥。Fish 支持翻页、授权与个人列表',async t=>{
+ assert.equal(stock.mimo.length,9);assert.ok(stock.doubao.length>100);
+ assert.equal(parseList('mimo','>mimo_default</code>，<code>冰糖</code></li>').length,2);
+ assert.equal(parseList('doubao','|角色 |测试 2.0 |zh_male_test_uranus_bigtts |中文|')[0][1],'测试');
+ const requests=[];
+ t.mock.method(globalThis,'fetch',async(url,opt)=>{
+   requests.push([new URL(url),opt]);
+   if(requests.length===1)return new Response('>mimo_default</code></li>');
+   return Response.json({total:102,items:[{title:'新声音',_id:'ABC',state:'trained'}]});
+ });
+ await voiceList('mimo','not-sent',signal);assert.equal(requests[0][1].headers,undefined);
+ const data=await voiceList('fish','test',signal,{page:2,query:'歌'});
+ assert.deepEqual(data.items,[['ABC','新声音']]);assert.equal(data.more,true);
+ const [url,opt]=requests[1];assert.equal(opt.headers.Authorization,'Bearer test');
+ assert.equal(url.searchParams.get('page_number'),'2');assert.equal(url.searchParams.get('licensed'),'true');
+ await voiceList('fish','test',signal,{scope:'mine'});assert.equal(requests[2][0].searchParams.has('licensed'),false);
+ assert.equal(requests[2][0].searchParams.get('self'),'true');
+});
+test('代理必须主动选择，酒馆 CSRF 头不会发给直连站点',async t=>{
+ const calls=[];
+ t.mock.method(globalThis,'fetch',async(url,opt)=>{calls.push({url,opt});return audio()});
+ const cfg={...fish,headers:()=>({'X-CSRF-Token':'test-csrf',Authorization:'other'})};
+ await synthesize(cfg,'文字',signal);await synthesize({...cfg,proxy:true},'文字',signal);
+ assert.equal(calls[0].opt.headers['X-CSRF-Token'],undefined);
+ assert.equal(calls[1].opt.headers.Authorization,'Bearer demo-f');
+ assert.equal(calls[1].opt.headers['X-CSRF-Token'],'test-csrf');
+ assert.equal(calls[1].url,'/proxy/'+encodeURIComponent(calls[0].url));
+});
+function mockAudio(){
+ const sources=[];
+ return {sources,decodeAudioData:async()=>({duration:2}),createBufferSource(){
+   const src={connect(){},disconnect(){},start(at){this.at=at},stop(){this.stopped=true}};
+   sources.push(src);return src;
+ }};
+}
+test('实际音频时长驱动阅读，跳字终止旧播放，终止后不继续请求',async t=>{
+ const requests=[];
+ t.mock.method(globalThis,'fetch',async(url,options)=>{requests.push(JSON.parse(options.body));return audio()});
+ const ac=mockAudio(),ctl=new AbortController();
+ const track=new Narration(story(['早晨好。“你好。”再见。']),{narrator,dialogue},ac,ctl.signal,0,assert.fail);
+ await track.pending.get(0).ready;
+ assert.equal(track.advance(0,.3,10),0);assert.equal(track.advance(0,.3,11),2);
+ assert.equal(track.advance(2,2.1,12),4);assert.equal(requests[1].req_params.text,'你好。');
+ await track.pending.get(1).ready;
+ track.advance(4,4.1,12);
+ track.reset(6);assert.equal(ac.sources[1].stopped,true);
+ assert.equal(requests.at(-1).req_params.text,'好。');
+ ctl.abort();assert.equal(track.pending.size,0);
+});
+test('只开台词不发送旁白，接口失败继续随读，不反复请求',async t=>{
+ let calls=0;const fails=[];
+ t.mock.method(globalThis,'fetch',async(url,req)=>{
+   calls++;assert.equal(JSON.parse(req.body).req_params.text,'早。');return new Response('',{status:401});
+ });
+ const track=new Narration(story(['天亮。“早。”“好。”']),{dialogue},mockAudio(),signal,0,(role,msg)=>fails.push([role,msg]));
+ await track.pending.get(0).ready;
+ assert.equal(track.advance(0,5,1),3);
+ assert.equal(track.advance(3,9,2),7);
+ assert.equal(track.advance(7,9,3),9);
+ assert.equal(calls,1);assert.equal(fails.length,1);
+});
+test('支持旧预设先入库后补分组，保留原文件、禁用项和手动编辑',async()=>{
+ const names=['SFX_推门_O','Music_夜晚_L','SFX_怪物_O'];
+ const data={content:names.map((s,i)=>s+'=https://example.org/'+i+'.mp3').join('\n')};
+ const list=readPresets([['列表',data]]).profiles[0][1];
+ assert.equal(new Set(list.map(groupOf)).size,3);
+ const tags='<日常_门窗>(loop)\nSFX_推门_O\n</日常_门窗>\n<悬疑配乐>\nMusic_夜晚_L\n</悬疑配乐>';
+ const labels=groupsOf({content:tags});assert.equal(labels.size,2);
+ const stored=[];
+ const bank=Object.assign(Object.create(Bank.prototype),{cfg:{},info:list.map((v,i)=>({...v,id:i,muted:!i,edited:i===1})),db:async(...args)=>stored.push(args)});
+ assert.deepEqual(await bank.regroup(labels),{matched:1,count:1});
+ assert.equal(bank.info[0].muted,true);assert.equal(bank.info[0].group,'日常 · 门窗');assert.equal(bank.info[1].group,'');
+ assert.equal(stored.length,1);assert.equal(stored[0][0],'info');
+ assert.equal((await bank.regroup(labels)).count,0);
+});
+test('仅显式选择的语音转发组件收到合成请求，保留原接口音色',async t=>{
+ const calls=[];
+ t.mock.method(globalThis,'fetch',async(url,opts)=>{calls.push({url,opts});return audio()});
+ await synthesize({...dialogue,relay:true,headers:()=>({'X-CSRF-Token':'server'})},'测试。',signal);
+ assert.equal(calls[0].url,'/api/plugins/jiji-music/speech');
+ assert.equal(calls[0].opts.headers.get('X-CSRF-Token'),'server');
+ const body=JSON.parse(calls[0].opts.body);
+ assert.equal(body.voice,dialogue.voice);assert.equal(body.resource,'seed-tts-2.0');
+ assert.equal(body.text,'测试。');assert.equal(body.key,dialogue.key);
+ assert.equal(body.url,undefined);
+ await synthesize({...fish,relay:true},'测试。',signal);
+ assert.equal(calls[1].url,'https://api.fish.audio/v1/tts');
+});
+test('离开当前楼层会取消还没完成的语音请求，迟到的返回不能播放',async t=>{
+ let request,finish;
+ t.mock.method(globalThis,'fetch',async(url,opts)=>{
+   request=opts.signal;return new Promise(done=>{finish=done});
+ });
+ const ac=mockAudio(),ctl=new AbortController();
+ const track=new Narration(story(['有一行旁白。']),{narrator},ac,ctl.signal,0,assert.fail);
+ const job=track.pending.get(0).ready;
+ ctl.abort();assert.equal(request.aborted,true);finish(audio());await job;
+ track.advance(0,1,1);assert.equal(ac.sources.length,0);
+});

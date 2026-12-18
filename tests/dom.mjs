@@ -146,8 +146,8 @@ test('模拟酒馆实际面板，拉取竞态、独立副模型、调速和楼�
      async decodeAudioData(buf){return {duration:new Uint8Array(buf)[0],sampleRate:1000,getChannelData:()=>new Float32Array(1000).fill(.2)}}
    };
    globalThis.confirm=()=>true;
-   const input=el('files');
-   Object.defineProperty(input,'files',{value:[
+   const input=el('packInput');
+   Object.defineProperty(input,'files',{configurable:true,value:[
      new File([Uint8Array.of(2)],'敲门.wav'),new File([Uint8Array.of(20)],'海浪.wav'),
      new File([Uint8Array.of(120)],'温柔钢琴.mp3')
    ]});
@@ -158,12 +158,12 @@ test('模拟酒馆实际面板，拉取竞态、独立副模型、调速和楼�
    await el('commitImport').onclick();
    assert.equal(el('mine').childElementCount,3);
 
-   change('filterKind','fx');assert.equal(el('mine').childElementCount,1);
+   el('localQuery').value='敲门';el('localQuery').oninput();assert.equal(el('mine').childElementCount,1);
    assert.match(el('mine').textContent,/敲门声/);
    Array.from(el('mine').querySelectorAll('button')).find(b=>b.textContent==='编辑'&&b.closest('.library-item').textContent.includes('敲门声')).click();
    const type=el('mine').querySelector('select');type.value='ambient';type.dispatchEvent(new w.Event('change'));
    await Array.from(el('mine').querySelectorAll('button')).find(b=>b.textContent==='保存').onclick();
-   change('filterKind','ambient');assert.equal(el('mine').childElementCount,1);assert.match(el('mine').textContent,/敲门声/);
+   el('localQuery').value='环境声';el('localQuery').oninput();assert.equal(el('mine').childElementCount,1);assert.match(el('mine').textContent,/敲门声/);
    await input.onchange();assert.match(el('importNotes').textContent,/跳过重复 3/);
    // A long effect used to abort confirmation of the whole queue.
    const preset=el('packInput'),orig=globalThis.fetch;
@@ -173,7 +173,7 @@ test('模拟酒馆实际面板，拉取竞态、独立副模型、调速和楼�
      globalThis.fetch=async url=>new Response(Uint8Array.of(String(url).includes('long')?30:3,9));
      await preset.onchange();await el('packFetch').onclick();
      assert.match(el('packStatus').textContent,/新增 2 条，已有 0 条，失败 0/);
-     change('filterKind','fx');assert.match(el('mine').textContent,/快门/);
+     el('localQuery').value='动作音';el('localQuery').oninput();assert.match(el('mine').textContent,/快门/);
      assert.match(el('mine').textContent,/30 秒/);
    }finally{globalThis.fetch=orig}
  }finally{globalThis.GujiGramophone.stop()}

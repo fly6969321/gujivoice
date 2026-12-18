@@ -1,3 +1,4 @@
+import {Narration} from './narration.js';
 import {soundKey} from './fit.js';
 import {route,timing,buzz} from './acoustics.js';
 import {finalBeds,clamp} from './score.js';
@@ -22,7 +23,7 @@ export class Player{
     const a=this.ac=new AudioContext();
     const comp=a.createDynamicsCompressor();
     comp.threshold.value=-12;comp.ratio.value=5;comp.connect(a.destination);
-    for(const kind of ['music','ambient','fx','wait']){
+    for(const kind of ['music','ambient','fx','wait','voice']){
       const bus=this.buses[kind]=a.createGain();bus.gain.value=this.level(kind);bus.connect(comp);
     }
    }
@@ -30,7 +31,7 @@ export class Player{
    if(this.ac.state!=='running')throw Error('请再点一次播放来启用音频');
  }
  level(kind){
-   const volume=this.cfg[kind]??this.cfg.fx;
+   const volume=kind==='voice'?(this.speech?.options.volume()??85):this.cfg[kind]??this.cfg.fx;
    return volume/100*((this.cfg.master??100)/100)*(['music','ambient'].includes(kind)?this.duck:1);
  }
  levels(){
@@ -94,7 +95,7 @@ export class Player{
  async preload(pos,signal){
    const wanted=Object.values(finalBeds(this.cues,this.startState,pos));
    // Keep distant network lookups out of the way of early retries.
-   const horizon=Math.max(this.cfg.speed*.55,30);
+   const horizon=Math.max((this.speech?.speed||this.cfg.speed)*.55,30);
    const list=wanted.concat(this.cues.filter(c=>{
      const ahead=c.id.startsWith('ref-')?Math.max(18,this.cfg.speed*.32):c.id==='net'?horizon:Math.max(horizon,160);
      return c.id!=='stop'&&c.at>=pos&&c.at<=pos+ahead;
@@ -129,12 +130,20 @@ export class Player{
      });
    }
  }
- async load(book,cues,previous,hold,signal,offset=0){
+ async load(book,cues,previous,hold,signal,offset=0,voice=null){
    this.interrupt(true);
    this.state='loading';this.position=clamp(offset,0,book.total);this.book=book;this.startState=previous;this.cues=cues;this.hold=hold;
    this.control=new AbortController();
    this.signal=AbortSignal.any([signal,this.control.signal]);
    const current=this.signal;
+   this.voiceError='';
+   if(voice){
+     this.speech=new Narration(book,{...voice,bus:this.buses.voice},this.ac,current,this.position,(role,msg)=>{
+       this.voiceError=(role==='dialogue'?'台词':'旁白')+' · '+msg+'，本楼这部分继续随读';
+       this.onVoiceError?.(this.voiceError);
+     });
+     this.buses.voice.gain.value=this.level('voice');
+   }
    this.preload(this.position,current);
    this.paint('load');
    const early=[...Object.values(finalBeds(cues,previous,this.position)),...cues.filter(c=>c.at>=this.position&&c.at<this.position+Math.max(4,this.cfg.speed/15))];
@@ -155,13 +164,13 @@ export class Player{
    }
    const item=this.source(c,clip,false);
    this.fx.add(item);
-   if(c.wait&&Number.isFinite(item.ends))this.waitUntil=Math.max(this.waitUntil,item.ends);
+   if(c.wait&&!this.speech?.playing&&Number.isFinite(item.ends))this.waitUntil=Math.max(this.waitUntil,item.ends);
  }
  fire(start,end){
    for(const c of this.cues){
      if(c.kind!=='fx'||c.at<=start||c.at>end)continue;
      const key=keyOf(c),clip=this.clips.get(key);
-     if(end-c.at>this.cfg.speed/100){c.skipped=true;continue}
+     if(end-c.at>(this.speech?.speed||this.cfg.speed)/100){c.skipped=true;continue}
      if(clip?.buffer){this.playEffect(c,clip);continue}
      c.skipped=true;
      if(!clip?.ready||clip.error)continue;
@@ -171,7 +180,7 @@ export class Player{
      clip.ready.then(()=>{
        if(version!==this.seekVersion||this.signal.aborted||this.state!=='playing')return;
        const loaded=this.clips.get(key);
-       if(!loaded?.buffer||this.ac.currentTime-when>.85||this.position-c.at>Math.max(1,this.cfg.speed/60))return;
+       if(!loaded?.buffer||this.ac.currentTime-when>.85||this.position-c.at>Math.max(1,(this.speech?.speed||this.cfg.speed)/60))return;
        this.playEffect(c,loaded);this.paint('clip');
      });
    }
@@ -188,8 +197,9 @@ export class Player{
    }
    if(this.waitUntil>now){this.last=now;return}
    const delta=Math.max(0,now-Math.max(this.waitUntil,this.last));this.waitUntil=0;this.last=now;
-   const next=Math.min(this.book.total,old+delta*this.cfg.speed/60);
-   const blocking=this.cues.find(c=>c.kind==='fx'&&c.wait&&c.at>old&&c.at<=next&&this.clips.get(keyOf(c))?.buffer);
+   const natural=Math.min(this.book.total,old+delta*this.cfg.speed/60);
+   const next=this.speech?.advance(old,natural,now)??natural;
+   const blocking=!this.speech?.playing&&this.cues.find(c=>c.kind==='fx'&&c.wait&&c.at>old&&c.at<=next&&this.clips.get(keyOf(c))?.buffer);
    this.position=blocking?.at??next;
    // Fire before pruning the previous window. A tick often lands a fraction
    // of a character beyond an effect sitting exactly on the preload boundary.
@@ -198,7 +208,7 @@ export class Player{
      this.preload(this.position,this.signal);this.lastPreload=this.position;
    }
    if(this.position>=this.book.total){
-    this.state='ended';clearInterval(this.timer);
+    this.state='ended';clearInterval(this.timer);this.speech?.stop();
     if(!this.hold){
       for(const v of Object.values(this.loops))this.stopItem(v,timing(this.cfg,v.c.kind+'Out'));
       this.loops={};
@@ -210,7 +220,7 @@ export class Player{
  seek(pos,trigger=false){
    if(!['playing','paused'].includes(this.state))return;
    this.position=clamp(pos,0,this.book.total);this.last=this.ac.currentTime;
-   this.silenceFx();this.lastPreload=this.position;
+   this.silenceFx();this.speech?.reset(this.position);this.lastPreload=this.position;
    if(trigger)for(const cue of this.cues){
      const key=keyOf(cue);
      if(cue.at!==this.position)continue;
@@ -243,7 +253,7 @@ export class Player{
    this.paint('play');
  }
  interrupt(keep=false){
-   clearInterval(this.timer);this.control?.abort();this.silenceFx();
+   clearInterval(this.timer);this.control?.abort();this.speech=null;this.silenceFx();
    this.clips.clear();this.reports.clear();
    if(!keep){
      for(const v of Object.values(this.loops))this.stopItem(v,.14);

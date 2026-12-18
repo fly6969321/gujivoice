@@ -20,7 +20,7 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
  }
  function lock(on){
    busy=on;
-   for(const id of ['files','folderFiles','packInput','commitImport','cancelImport','fromST','packLoad','packSelect'])$(id).disabled=on;
+   for(const id of ['folderFiles','packInput','commitImport','cancelImport','fromST','packLoad','packSelect'])$(id).disabled=on;
    $('pending').inert=on;$('packReview').inert=on;
  }
  function button(label,action){
@@ -68,18 +68,18 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
    div.append(fields,group);if(stored?.url)div.append(url);div.append(ops);return div;
  }
  function render(){
-   const mine=$('mine'),q=$('localQuery').value.trim().toLowerCase(),kind=$('filterKind').value;
+   const mine=$('mine'),q=$('localQuery').value.trim().toLowerCase();
    const groups=new Map(),all=bank.visible,disabled=new Set(bank.cfg.disabledGroups||[]);
    const total=bank.info.filter(i=>!i.temporary).length,hidden=total-all.length;
    for(const item of all){
      const group=groupOf(item);
-     if(kind&&kind!==item.kind||q&&![group,item.name,...(item.keys||[])].some(x=>x.toLowerCase().includes(q)))continue;
+     if(q&&![group,channels[item.kind],item.name,...(item.keys||[])].some(x=>x.toLowerCase().includes(q)))continue;
      if(!groups.has(group))groups.set(group,[]);
      groups.get(group).push(item);
    }
    $('libraryCount').textContent='共 '+total+' 条 · 启用 '+bank.assets.length+' 条'+(hidden?' · 亲密关闭隐藏 '+hidden+' 条':'');
    mine.replaceChildren();
-   if(!groups.size){mine.textContent=q||kind?'没有匹配的素材':'暂无素材，点上方「导入素材」开始';return}
+   if(!groups.size){mine.textContent=q?'没有匹配的素材':'暂无素材，点上方「导入素材」开始';return}
    for(const [group,items] of [...groups].sort(([a],[b])=>Number(a.startsWith('其他'))-Number(b.startsWith('其他'))||a.localeCompare(b,'zh-Hans-CN'))){
      const block=document.createElement('section'),head=document.createElement('div'),body=document.createElement('div');
      const toggle=document.createElement('input'),title=document.createElement('button');
@@ -124,7 +124,7 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
    $('pending').replaceChildren(...pending.map(item=>editor(item)));
    count();
  }
- $('localQuery').oninput=$('filterKind').onchange=render;
+ $('localQuery').oninput=render;
  $('cancelImport').onclick=()=>{
    if(busy)return;
    pending=[];endPreview();show();$('importNotes').hidden=true;say('已取消本次导入');
@@ -167,7 +167,7 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
          defaults(data);await bank.add(data,await read());totals[kind]++;
        }catch(e){errors.push(name+' · '+e.message);left.push(item)}
      }
-     pending=left;show();$('filterKind').value='';$('localQuery').value='';change();
+     pending=left;show();$('localQuery').value='';change();
      report('已入库 · 纯音乐 '+totals.music+'，环境声 '+totals.ambient+'，动作音 '+totals.fx+(left.length?'，失败 '+left.length:''),errors);
    }finally{lock(false)}
  });
@@ -183,9 +183,9 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
          const prior=bank.info.find(i=>!i.temporary&&((item.sourceDigest&&i.digest===item.sourceDigest)||i.originUrl===item.url));
          if(prior){
            // Retain the user's local audio, name and edits. Add only missing source metadata.
-           if(!prior.originUrl){
+           if(!prior.originUrl||(!prior.edited&&item.group&&prior.group!==item.group)){
              const merged={...item,...prior,explicit:!!(prior.explicit||item.explicit),originUrl:item.url,
-               group:prior.group||item.group,keys:[...new Set([...(prior.keys||[]),...(item.keys||[])])]};
+               group:prior.edited?prior.group:item.group||prior.group,keys:[...new Set([...(prior.keys||[]),...(item.keys||[])])]};
              delete merged.url;
              await bank.db('info','put',merged,prior.id);
              Object.assign(prior,merged);
@@ -211,9 +211,15 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
        }catch(e){if(!signal.aborted)errors.push(item.name+' · '+e.message)}
      }
    }finally{
-     $('filterKind').value='';$('localQuery').value='';change();
+     $('localQuery').value='';change();
    }
    return {count,existing,errors};
  }
- return {render,addLinks,stage,get busy(){return busy}};
+ async function regroup(labels){
+   if(!await ready)throw Error('本地存储不可用');
+   const result=await bank.regroup(labels);
+   if(result.count)change();
+   return result;
+ }
+ return {render,regroup,addLinks,stage,get busy(){return busy}};
 }

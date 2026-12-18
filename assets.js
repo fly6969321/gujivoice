@@ -2,7 +2,25 @@
 const prefix=/^(?:SFX|FX|Music|Ambiance|Ambient)[ _-]+/i;
 export const privateName=s=>/^SFX_(?:性爱|前戏)_/i.test(s);
 export const cleanName=s=>String(s||'').trim().replace(/[（(]成年[）)]/g,'').trim();
-export const groupOf=i=>i.group||({music:'纯音乐',ambient:'环境声',fx:'动作音'})[i.kind];
+export const channelName=i=>({music:'纯音乐',ambient:'环境声',fx:'动作音'})[i.kind];
+// Original preset tags win. With a resource list alone, infer a scene group
+// without modifying a user's name, file, URL or manual category.
+export function groupOf(i){
+ if(i.group)return i.group;
+ const name=[i.name,...(i.keys||[])].join(' ');
+ const dark=/恐怖|惊悚|诡异|鬼怪|怪物|丧尸|厉鬼|尖叫|阴森|毛骨悚然|恐惧|邪恶|幽灵|horror|creepy|haunted/i.test(name);
+ if(i.explicit){
+   const label=i.keys?.find(privateName)?.split('_')[1];
+   return (label||'亲密')+' · 音效列表';
+ }
+ if(i.kind==='music')return (dark?'恐怖':'日常')+' · 背景音乐列表';
+ if(i.kind==='ambient'){
+   if(/白噪|white noise/i.test(name))return '白噪音';
+   if(dark)return '恐怖 · 环境音效列表';
+   return '日常环境音';
+ }
+ return (dark?'恐怖':'日常')+' · 音效列表';
+}
 export function labelOf(key){
  return cleanName(key).replace(prefix,'').replace(/_[LO]$/i,'').replace(/^(?:性爱|前戏)_/,'').replace(/_+/g,' · ');
 }

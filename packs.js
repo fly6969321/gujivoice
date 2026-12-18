@@ -1,4 +1,4 @@
-import {publicLink,privateName,labelOf,cleanName} from './assets.js';
+import {publicLink,privateName,labelOf,cleanName,groupOf} from './assets.js';
 import {classify,audioExtension} from './importer.js';
 
 // Read resource lists only. In particular, never merge imported connection settings.
@@ -84,9 +84,21 @@ async function listContents(file){
 // A resource list supplies URLs. A settings file only groups names and sets defaults.
 const keyOf=s=>String(s).trim().replace(/\s*[(（].*?[)）]\s*$/,'').trim();
 const field=(s,n=90)=>typeof s==='string'?s.trim().slice(0,n):'';
-function groupsOf(data){
- const active=data?.audio_resources_profiles?.[data.current_audio_resources_profile];
- const entries=active?.entries??data?.entries;
+export function groupsOf(data){
+ const profiles=data?.audio_resources_profiles;
+ const active=profiles?.[data.current_audio_resources_profile]??Object.values(profiles||{})[0]??data;
+ let entries=active?.entries;
+ const content=typeof active==='string'?active:active?.content;
+ if(!entries?.length&&typeof content==='string'&&!hasLinks(content)){
+   entries=[];
+   let current;
+   for(const raw of content.split(/\r?\n/)){
+     const line=raw.trim(),tag=line.match(/^<([^/<>]+)>\s*(?:\((loop)\))?$/i);
+     if(tag){current={name:tag[1],loop:!!tag[2],content:''};entries.push(current)}
+     else if(/^<\//.test(line))current=null;
+     else if(current)current.content+=line+'\n';
+   }
+ }
  const labels=new Map();
  if(Array.isArray(entries))for(const e of entries){
    if(typeof e?.content!=='string')continue;
@@ -151,29 +163,35 @@ export function readPresets(files){
    }catch(e){errors.push(title+' · '+e.message)}
    if(unique.size)profiles.push([title,[...unique.values()]]);
  }
- if(!profiles.length&&labels.size)errors.unshift('这是分组设定。请同时选择对应的资源列表 JSON。');
- return {profiles,errors};
+ return {profiles,errors,labels};
 }
 
 export function bindPacks({$,ctx,guard,say,materials}){
- let profiles=[],source=[],controller,reading=false,skipped=[];
+ let profiles=[],source=[],controller,reading=false,skipped=[],labels=new Map();
  function note(message){
    $('packStatus').hidden=false;
    $('packStatus').textContent=message;
  }
  function reset(){
-   profiles=[];source=[];skipped=[];
+   profiles=[];source=[];skipped=[];labels=new Map();
+   $('groupApply').hidden=true;
+   $('packLink').hidden=$('packFetch').hidden=false;
    $('packItems').replaceChildren();$('packSelect').replaceChildren();
    $('packReview').hidden=$('packLink').disabled=$('packFetch').disabled=true;
  }
  function inspect(){
    const [name,items]=profiles[Number($('packSelect').value)]||['',[]];
    source=items;
-   const rows=source.map(item=>{
-     const label=document.createElement('label'),check=document.createElement('input');
-     check.type='checkbox';check.checked=true;item.check=check;
-     label.append(check,item.name+' · '+new URL(item.url).hostname);
-     return label;
+   const grouped=new Map();
+   for(const item of source){
+     const key=groupOf(item);
+     if(!grouped.has(key))grouped.set(key,[]);
+     grouped.get(key).push(item.name);
+   }
+   const rows=Array.from(grouped,([title,names])=>{
+     const line=document.createElement('div');
+     line.textContent=title+' · '+names.length+'　'+names.slice(0,2).join('、')+(names.length>2?'…':'');
+     return line;
    });
    $('packItems').replaceChildren(...rows);$('packItems').scrollTop=0;
    $('packReview').hidden=!profiles.length;
@@ -182,8 +200,14 @@ export function bindPacks({$,ctx,guard,say,materials}){
    note([status,...skipped.slice(0,3)].join('\n'));
    say('已识别 '+source.length+' 条，点「按需入库」即可保存');
  }
- function show(list,errors=[]){
-   reset();
+ function show(list,errors=[],tags=new Map()){
+   reset();labels=tags;
+   if(!list.length&&tags.size){
+     $('packReview').hidden=$('groupApply').hidden=false;
+     $('packLink').hidden=$('packFetch').hidden=true;
+     note('已识别 '+tags.size+' 个素材名，可将原分组应用到已入库素材。');
+     return;
+   }
    if(!list.length){const msg=errors[0]||'请导入带音频链接的资源列表';note(msg);say(msg);return}
    profiles=list;skipped=errors;
    for(const [i,[title]] of profiles.entries()){
@@ -193,10 +217,10 @@ export function bindPacks({$,ctx,guard,say,materials}){
  }
  function load(value){
    if(controller||reading)return;
-   const {profiles,errors}=readPresets([['资源列表',value]]);show(profiles,errors);
+   const {profiles,errors,labels}=readPresets([['资源列表',value]]);show(profiles,errors,labels);
  }
  function lock(on){
-   for(const id of ['packInput','files','folderFiles','fromST','packLoad','packSelect','packText','commitImport','cancelImport'])
+   for(const id of ['packInput','groupApply','folderFiles','fromST','packLoad','packSelect','packText','commitImport','cancelImport'])
      $(id).disabled=on;
    $('packItems').inert=on;$('packLink').disabled=$('packFetch').disabled=on||!source.length;
  }
@@ -210,13 +234,13 @@ export function bindPacks({$,ctx,guard,say,materials}){
          list.push([file.name,await listContents(file)]);
        }catch(e){errors.push(file.name+' · '+e.message)}
      }
-     const parsed=readPresets(list);show(parsed.profiles,errors.concat(parsed.errors));
+     const parsed=readPresets(list);show(parsed.profiles,errors.concat(parsed.errors),parsed.labels);
    }finally{reading=false;lock(false)}
  }
  // Direct user taps on these native inputs work even when scripted .click()
  // is ignored. Android document providers may not supply the right MIME type.
- for(const id of ['files','packInput']){
-   const input=$(id);
+ {
+   const input=$('packInput');
    input.onclick=()=>{if(!profiles.length)note('选择文件后会自动识别。未弹出文件窗口时，可用「粘贴列表」。')};
    input.oncancel=()=>{if(!profiles.length)note('已取消选择，可重新选择文件或粘贴列表。')};
    input.onchange=guard(async()=>{
@@ -224,7 +248,7 @@ export function bindPacks({$,ctx,guard,say,materials}){
      if(!files.length){note('未读到文件，可重新选择或粘贴列表。');return}
      if(controller||reading||materials.busy){note('请等上一批文件处理完成后再选择。');return}
      const lists=[],local=[];
-     for(const f of files)(isList(f,id==='packInput')?lists:local).push(f);
+     for(const f of files)(isList(f,true)?lists:local).push(f);
      try{
        if(lists.length)await readFiles(lists);
        else $('packStatus').hidden=!profiles.length;
@@ -250,22 +274,31 @@ export function bindPacks({$,ctx,guard,say,materials}){
  $('packAbort').onclick=()=>controller?.abort();
  async function save(offline){
    if(controller||reading||materials.busy)return;
-   const selected=source.filter(item=>item.check.checked).map(({check,...item})=>item);
-   if(!selected.length){note('请先勾选要导入的音频');return}
+   const selected=source;
+   if(!selected.length)return;
    controller=new AbortController();lock(true);$('packAbort').hidden=false;
    try{
      const progress=(i,n)=>note((offline?'正在下载':'正在入库')+' · '+i+' / '+n);
      const {count,existing,errors}=await materials.addLinks(selected,controller.signal,offline,progress);
      const message=(controller.signal.aborted?'已停止 · ':'')+'新增 '+count+' 条，已有 '+existing+' 条，失败 '+errors.length+' 条';
      if(!errors.length&&!controller.signal.aborted){
-       if(profiles.length>1&&selected.length===source.length){
+       if(profiles.length>1){
          profiles.splice(Number($('packSelect').value),1);show(profiles,skipped);
-       }else if(selected.length===source.length)reset();
-       else for(const item of source)item.check.checked=false;
+       }else reset();
      }
      note([message,...errors.slice(0,4)].join('\n'));say(message);
    }finally{controller=null;lock(false);$('packAbort').hidden=true}
  }
+ $('groupApply').onclick=guard(async()=>{
+   if(controller||reading||materials.busy)return;
+   reading=true;lock(true);
+   try{
+     const {matched,count}=await materials.regroup(labels);
+     const result=matched?'匹配 '+matched+' 条，更新分组 '+count+' 条':'没有同名素材，请先导入资源列表或与设定一起选择';
+     if(matched)reset();
+     note(result);say(result);
+   }finally{reading=false;lock(false)}
+ });
  $('packFetch').onclick=guard(()=>save(true));
  $('packLink').onclick=guard(()=>save(false));
 }

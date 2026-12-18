@@ -4,8 +4,8 @@ import {mount,icon} from './panel.js';
 import {Bank,search,measure,providers,sourceLabel,searchProvider,audioKey} from './library.js';
 import {sites,chosenSite,bindSites,siteKey} from './sites.js';
 import {route} from './acoustics.js';
-import {bindArrangement,normalizeCue} from './arrange.js';
-import {bindPacks} from './packs.js';
+import {bindVoices} from './voice-panel.js';
+import {bindPacks,groupsOf} from './packs.js';
 import {extras,flags,texts,bindPreferences} from './preferences.js';
 import {bindReadingGestures} from './gestures.js';
 import {Reader,readFloor,pointInFloor,maskStory,omit} from './reader.js';
@@ -75,12 +75,19 @@ function init(){
  };
  $('clearLogs').onclick=()=>{history.length=0;$('logs').textContent='暂无记录'};
  const bank=new Bank(cfg);
- const ready=bank.init().then(()=>true,()=>{say('当前浏览器的本地存储不可用，请检查权限');return false});
+ const ready=bank.init().then(async()=>{
+   const local=c.extensionSettings?.['st-immersive-sound'];
+   if(local?.audio_resources_profiles){
+     const tags=groupsOf(local);
+     if(tags.size)await bank.regroup(tags,true).catch(()=>warn('读取已有分组失败，可手动导入音效设定'));
+   }
+   return true;
+ },()=>{say('当前浏览器的本地存储不可用，请检查权限');return false});
  let previousFloor=null,active=null,run=null,armed=false,findCtl=null;
  let revision=0,autoTimer,followTimer,preview=null,preCtl,previewCtx;
  const reader=new Reader();
  let chat,observer,resetGestures;
- let lastPaint=-1,userScroll=0,editCtl,editor,testCtl;
+ let lastPaint=-1,userScroll=0,testCtl;
 
  const autoNetwork=()=>cfg.net&&providers(cfg).length>0;
  const player=new Player(cfg,bank,paint);
@@ -217,7 +224,8 @@ function init(){
    const text=current?.text||'随正文播放纯音乐、环境声和动作音';
    $('sub').textContent=text;
    const status={idle:'尚未开始',loading:'加载中',paused:'已暂停',ended:p.hold?'等下一楼':'已结束'};
-   $('time').textContent=status[p.state]||[music&&clipName(music).split(' · ')[0],amb&&clipName(amb)].filter(Boolean).join(' / ')||'随读中';
+   const spoken=p.speech?.currentRole;
+   $('time').textContent=status[p.state]||(spoken==='narrator'?'旁白':spoken==='dialogue'?'台词':'')||[music&&clipName(music).split(' · ')[0],amb&&clipName(amb)].filter(Boolean).join(' / ')||'随读中';
    if(why==='ended'&&!p.hold){armed=false}
    if(why==='ended'&&p.hold)say('本楼读完，音乐和环境声延续到下一楼');
  }
@@ -227,7 +235,7 @@ function init(){
    $('play').disabled=$('fresh').disabled=false;paint('stop');
  }
  function stop(){
-   editCtl?.abort();editor?.close();endPreview();disarm();showSource();say('已停止播放');
+   endPreview();disarm();showSource();say('已停止播放');
  }
  function jump(pos){
    if(active?.id>=0)close();
@@ -242,16 +250,10 @@ function init(){
  }
  async function preparePlan(goal,beds,signal,force=false){
    const assets=bank.assets,model=cfg.ai;
-   const key=goal.identity+':'+hash(JSON.stringify(['v11',autoNetwork(),model?[cfg.model,siteKey(context(),cfg),cfg.rules,cfg.net,cfg.intimate]:null,
+   const key=goal.identity+':'+hash(JSON.stringify(['v12',autoNetwork(),model?[cfg.model,siteKey(context(),cfg),cfg.rules,cfg.net,cfg.intimate]:null,
      assets.map(v=>[v.id,v.kind,v.name,v.group,v.manual,v.loop]),Object.values(beds).map(keyOf)]));
-   const manualKey='edit:'+goal.identity;
    const mode=model?'副 API · '+cfg.model:autoNetwork()?'自动匹配与联网补音':'离线匹配';
    if(!force){
-     const manual=await bank.getScore(manualKey).catch(()=>null);
-     if(manual){
-       try{return {plan:manual.map(c=>normalizeCue(c,goal.book,assets,autoNetwork())),status:'本楼手动编排'}}
-       catch{warn('手动方案引用的素材不可用，本次重新匹配')}
-     }
      const previous=await bank.getScore(key).catch(()=>null);
      if(previous)return {plan:previous,status:mode+' · 已使用本楼记录'};
    }
@@ -268,13 +270,12 @@ function init(){
    }
    signal.throwIfAborted();
    if(goal.valid()){
-     if(force)await bank.removePlan(manualKey).catch(()=>{});
      await bank.saveScore(key,plan).catch(()=>{});
    }
    return {plan,status:mode};
  }
- async function start(id,force=false,carry=false,offset=null,provided=null){
-   requireEnabled();editCtl?.abort();editor?.close();
+ async function start(id,force=false,carry=false,offset=null){
+   requireEnabled();
    endPreview();
    reader.clear();
    let goal;
@@ -299,16 +300,21 @@ function init(){
      if(goal.floor&&offset!==null){reader.attach(goal.floor,cfg);reader.draw(offset)}
      await player.unlock();await ready;
      if(!valid())return;
-     const result=provided?.identity===goal.identity?{plan:provided.plan,status:'本楼手动编排'}:await preparePlan(goal,beds,signal,force);
+     const result=await preparePlan(goal,beds,signal,force);
      const {plan,failed}=result;
      const status=(goal.id+' 楼 · ')+result.status;
      if(!valid())return;
      const online=plan.filter(c=>c.id==='net').length;
      const detail=online?' · '+(sourceLabel(cfg))+' 检索 '+online+' 处':'';
      showSource(status+(plan.length?' · '+plan.length+' 处声音':' · 无新增声音')+detail);
-     await player.load(goal.book,plan,beds,armed,signal,offset??0);
+     const voice=voices.options();
+     await player.load(goal.book,plan,beds,armed,signal,offset??0,voice?.narrator||voice?.dialogue?voice:null);
      if(!valid())return;
-     if(failed)warn(status);else if(cfg.net&&!autoNetwork())say(sourceLabel(cfg));else say(!plan.length&&!bank.assets.length&&!cfg.net?'声音库为空或分类已关闭，可到「声音库」导入或开启分类':status);
+     if(failed)warn(status);
+     else if(voice?.warning)warn(voice.warning);
+     else if(voice){if(!player.voiceError)say(status+' · 配音随读')}
+     else if(cfg.net&&!autoNetwork())say(sourceLabel(cfg));
+     else say(!plan.length&&!bank.assets.length&&!cfg.net?'声音库为空或分类已关闭，可到「声音库」导入或开启分类':status);
    }catch(e){
      if(!signal.aborted&&ver===revision){disarm();showSource();warn(message(e))}
    }finally{
@@ -396,7 +402,7 @@ function init(){
    if(cfg.intimate!==val.intimate||changed){findCtl?.abort();results=[];drawResults();endPreview()}
    if(changed||cfg.intimate!==val.intimate||!val.enabled||['readFrom','readTo','omitLines'].some(k=>cfg[k]!==val[k]))stop();
    if(!val.enabled)findCtl?.abort();
-   editCtl?.abort();editor?.close();testCtl?.abort();
+   testCtl?.abort();
    resetGestures();Object.assign(cfg,val);prefs.refresh();scan();
    persist();
    sessionStorage.setItem(tokenSlot,JSON.stringify({base:val.base,key:val.key,fs:val.fs}));
@@ -417,6 +423,20 @@ function init(){
    if(previewCtx.state==='suspended')previewCtx.resume().catch(()=>{});
    return preCtl.signal;
  }
+ const voices=bindVoices({$,root,scope,guard,say,stop:()=>{if(active||run)disarm()},quiet:endPreview,
+   headers:()=>context().getRequestHeaders?.(),levels:()=>player.levels(),
+   async preview(fetchAudio,volume){
+     const signal=audition();
+     const bytes=await fetchAudio(signal);signal.throwIfAborted();
+     const buffer=await previewCtx.decodeAudioData(bytes);signal.throwIfAborted();
+     const src=previewCtx.createBufferSource(),level=previewCtx.createGain();
+     src.buffer=buffer;level.gain.value=cfg.master*volume/10000;
+     src.connect(level).connect(previewCtx.destination);
+     src.onended=()=>{if(preview===src){preview=null;say('试听结束')}};
+     preview=src;src.start();say('正在试听音色');
+   }
+ });
+ player.onVoiceError=msg=>warn(msg);
  async function listen(item){
    const signal=audition();say('正在准备试听…');
    const clip=await bank.read(item,previewCtx,signal,true);signal.throwIfAborted();
@@ -457,64 +477,6 @@ function init(){
    src.onended=()=>{graph.disconnect(preview!==src);if(preview===src){preview=null;say('试听结束')}};
    src.start(start,clip.offset,seconds);say('效果试听 · '+clip.item.name);
  }
- async function counts(){
-   if(!await ready)return;
-   try{
-     const ids=await bank.planKeys(),mine=ids.filter(id=>id.startsWith('edit:')).length;
-     $('planCount').textContent='自动方案 '+(ids.length-mine)+' 条 · 手动编排 '+mine+' 条';
-   }catch{$('planCount').textContent='方案缓存暂时不可用'}
- }
- function draftGoal(){
-   const id=selectedId();
-   if(active?.floor&&active.id===id&&active.valid())return active;
-   return target(id);
- }
- editor=bindArrangement({$,bank,cfg,say,guard,quiet:endPreview,preview:previewCue,abandon:()=>say('已收起，未保存的改动已放弃'),
-   async commit({goal},cues){
-     requireEnabled();
-     if(!goal.valid())throw Error('该回复已变化，请重新编排');
-     const snapshot=editCtl;
-     await player.unlock();
-     if(snapshot!==editCtl||snapshot?.signal.aborted||!goal.valid())return;
-     if(!await ready)throw Error('本地缓存不可用，无法保存方案');
-     await bank.saveScore('edit:'+goal.identity,cues);
-     if(snapshot!==editCtl||snapshot?.signal.aborted||!goal.valid())return;
-     await start(goal.id,false,false,0,{identity:goal.identity,plan:cues});
-   }
- });
- async function openPlan(blank=false){
-   requireEnabled();endPreview();editCtl?.abort();
-   const goal=draftGoal();
-   if(streaming&&goal.id===context().chat.length-1)throw Error('请等这条回复生成完再编排');
-   if(active?.id<0)stop();
-   if(player.state==='playing')player.pause();
-   const {signal}=editCtl=new AbortController();
-   const useCurrent=active?.identity===goal.identity&&player.book;
-   const position=useCurrent?Math.floor(player.position):0;
-   previousFloor={id:goal.id,key:goal.key};
-   say('正在读取本楼方案…');await ready;signal.throwIfAborted();
-   const result=blank?{plan:[],status:'空白方案'}:useCurrent?{plan:player.cues,status:'当前播放方案'}:await preparePlan(goal,{},signal);
-   signal.throwIfAborted();if(!goal.valid())throw Error('正文发生变化，请重新打开');
-   editor.open({goal,position},result.plan);
-   say(result.status+' · 编排不会修改聊天正文');counts();
- }
- $('openPlan').onclick=guard(()=>openPlan());$('emptyPlan').onclick=guard(()=>openPlan(true));
- $('editCurrent').onclick=guard(()=>{root.querySelector('[data-tab="edit"]').click();return openPlan()});
- root.querySelector('[data-tab="edit"]').addEventListener('click',()=>{
-   const id=selectedId();
-   $('editHelp').textContent=(id!=null?'已选第 '+id+' 楼。':'默认读取最近一条角色回复。')+'查看方案会优先用缓存，无缓存时按设置提取。手动编排不调用模型。';
-   counts();
- });
- $('clearFloor').onclick=guard(async()=>{
-   const goal=draftGoal();
-   if(!confirm('清除第 '+goal.id+' 楼当前版本的自动和手动方案？'))return;
-   stop();await bank.removePlan('edit:'+goal.identity);await bank.clearPlans(goal.identity+':');
-   await counts();say('已清除本楼方案');
- });
- $('clearPlans').onclick=guard(async()=>{
-   if(!confirm('清除全部自动配音方案？手动编排和素材会保留。'))return;
-   await bank.clearPlans();await counts();say('已清理自动方案');
- });
  $('testRead').onclick=guard(()=>{
    const idx=selectedId();reader.clear();
    try{
@@ -632,7 +594,7 @@ function init(){
  });
  const decoder=()=>typeof OfflineAudioContext==='function'?new OfflineAudioContext(2,1,24000):previewCtx??=new AudioContext();
  const materials=bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,reference,redraw:renderLibrary,measure,
-   change:()=>{if(active||run||editor)stop();else endPreview();persist();renderLibrary()},
+   change:()=>{if(active||run)stop();else endPreview();persist();renderLibrary()},
    decoder});
  bindPacks({$,ctx:context,guard,say,materials});
  ready.then(renderLibrary);
@@ -715,7 +677,6 @@ function init(){
  const invalidated=()=>{
    clearTimeout(autoTimer);resetGestures();
    if(previousFloor&&!context().chat[previousFloor.id])previousFloor=null;
-   if(editCtl&&!editCtl.signal.aborted&&!editor.valid()){editCtl.abort();editor.close()}
    if(active&&active.id>=0&&!active.valid()){
      const was=armed;disarm();armed=was;say('正文内容已变更，已停止旧声音');
    }
@@ -755,7 +716,7 @@ function init(){
  document.addEventListener('visibilitychange',()=>{
    if(document.hidden){resetGestures();endPreview();clearTimeout(autoTimer);if(player.state==='playing')player.pause();else if(player.state!=='paused')disarm()}
  });
- // Local extension hook only. No voice vendor, prompt or upload is enabled by this plug-in.
+ // Keep the external adapter separate from the opt-in built-in reader.
  let voice;
  globalThis.GujiGramophone=Object.freeze({
    open:()=>entry.click(),stop,

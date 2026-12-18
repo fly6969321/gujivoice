@@ -1,6 +1,6 @@
 import {excerpt,checkTransient} from './excerpt.js';
 import {fitScore,bestLocal,soundKey,oneClap} from './fit.js';
-import {normalize,groupOf,fetchAudio,publicLink} from './assets.js';
+import {normalize,groupOf,channelName,fetchAudio,publicLink} from './assets.js';
 import {checkLength} from './importer.js';
 import {hash,queryText} from './score.js';
 function database(name){
@@ -318,6 +318,13 @@ export class Bank{
  }
  async init(){
    this.info=(await this.db('info','getAll')).map(i=>i.temporary?i:normalize(i));
+   // Carry over switches that used to cover an entire ungrouped channel.
+   const disabled=new Set(this.cfg.disabledGroups||[]);
+   for(const item of this.info)if(!item.temporary&&!item.group&&disabled.has(channelName(item)))disabled.add(groupOf(item));
+   for(const name of ['纯音乐','环境声','动作音']){
+     if(!this.info.some(i=>i.group===name))disabled.delete(name);
+   }
+   this.cfg.disabledGroups=[...disabled];
    for(const row of this.info.filter(i=>i.temporary&&i.pack))await this.remove(row.id);
    await this.prune();return this;
  }
@@ -330,6 +337,7 @@ export class Bank{
    const entry=normalize({...item,id:old?.id||id,url,temporary:false,used:Date.now(),bytes:0});
    if(old){
      entry.keys=[...new Set([...(old.keys||[]),...(entry.keys||[])])];
+     if(!entry.group&&old.group)entry.group=old.group;
      if(old.edited)Object.assign(entry,{name:old.name,kind:old.kind,group:old.group,url:old.url,edited:true});
      entry.muted=!!old.muted;entry.explicit=old.explicit||entry.explicit;
    }
@@ -359,6 +367,26 @@ export class Bank{
    this.info=this.info.filter(i=>i.id!==id).concat(meta);
    if(temporary)await this.prune();
    return meta;
+ }
+ async regroup(labels,onlyMissing=false){
+   // Only update metadata, never download, replace or remove any recordings.
+   let count=0,matched=0;
+   const disabled=new Set(this.cfg.disabledGroups||[]);
+   const known=new Set(this.info.filter(i=>!i.temporary).map(groupOf));
+   for(const item of this.info){
+     if(item.temporary||item.edited||onlyMissing&&item.group)continue;
+     const tag=[...(item.keys||[]),item.name].map(k=>labels.get(k.trim())).find(Boolean);
+     if(!tag)continue;
+     matched++;
+     if(item.group===tag.group)continue;
+     const old=groupOf(item);
+     const next={...item,group:tag.group};
+     await this.db('info','put',next,item.id);
+     if(!known.has(tag.group)&&(!tag.enabled||disabled.has(old)))disabled.add(tag.group);
+     Object.assign(item,next);count++;
+   }
+   this.cfg.disabledGroups=[...disabled];
+   return {matched,count};
  }
  async mute(id,muted){
    const old=this.info.find(i=>i.id===id&&!i.temporary);

@@ -35,7 +35,7 @@ export function mount(){
  <div id="layer" hidden>
  <section id="main" role="dialog" aria-modal="true" aria-label="${title}">
  <header class="row"><div class="brand">${art}</div><h1>${title}</h1>${button('theme','moon','切换日夜')}${button('close','close','收起')}</header>
- <nav><button data-tab="player" class="on">随读</button><button data-tab="edit">编排</button><button data-tab="sounds">声音库</button><button data-tab="settings">设置</button></nav>
+ <nav><button data-tab="player" class="on">随读</button><button data-tab="voices">配音</button><button data-tab="sounds">声音库</button><button data-tab="settings">设置</button></nav>
  <div id="pages">
  <article id="player">
  <div class="card hero">
@@ -55,81 +55,73 @@ export function mount(){
  <div class="fade-grid"><small>单位 · 秒</small><small>淡入</small><small>淡出</small>
  ${[['music','纯音乐'],['ambient','环境声'],['fx','动作音'],['wait','等待音']].map(([id,label])=>`<span>${label}</span><input type="number" id="fade${id}In" aria-label="${label}淡入" min="0" max="8" step="0.01"><input type="number" id="fade${id}Out" aria-label="${label}淡出" min="0" max="8" step="0.01">`).join('')}
  </div><button id="fadeReset">恢复默认淡入淡出</button></div></details></div>
- <div class="card" id="queue"><div class="row"><h3>本轮声音</h3><button id="editCurrent">调整本楼</button></div><div id="list"></div></div>
+ <div class="card" id="queue"><div class="row"><h3>本轮声音</h3></div><div id="list"></div></div>
  </article>
- <article id="edit" hidden>
+ <article id="voices" hidden>
  <div class="card">
- <div class="row"><h3>本楼编排</h3><button id="cueQuiet">停止试听</button></div>
- <p id="editHelp">选中正在随读的楼层，或最近一条角色回复。可先看方案再播放。</p>
- <div class="row duo"><button id="openPlan" class="save">查看配音方案</button><button id="emptyPlan">手动编排</button></div>
+ <div class="row"><h3>随读配音</h3><input type="checkbox" id="voiceOn" aria-label="启用随读配音"></div>
+ <div class="voice-row">
+ <div class="row"><strong>旁白</strong><select id="narratorService" aria-label="旁白服务"></select><button id="narratorListen">试听</button></div>
+ <div id="narratorControls" class="voice-picker"><select id="narratorVoice" aria-label="旁白音色"></select>
+ <input id="narratorId" aria-label="旁白音色 ID" placeholder="音色 ID" hidden></div></div>
+ <div class="voice-row">
+ <div class="row"><strong>台词</strong><select id="dialogueService" aria-label="台词服务"></select><button id="dialogueListen">试听</button></div>
+ <div id="dialogueControls" class="voice-picker"><select id="dialogueVoice" aria-label="台词音色"></select>
+ <input id="dialogueId" aria-label="台词音色 ID" placeholder="音色 ID" hidden></div></div>
+ ${range('voiceVolume','配音音量',100)}
+ <div class="row"><input id="voiceLine" placeholder="自定义试听句（可选）" aria-label="自定义试听句"><button id="voiceStop">停止试听</button></div>
+ <small>开启后分句发送正文，试听和随读可能计费。</small>
  </div>
- <div id="arranger" class="card" hidden>
- <div class="row"><h3 id="cueTitle"></h3><button id="cueClose">收起</button></div>
- <div class="row"><select id="cueFilter" aria-label="筛选声音"><option value="">全部声音</option><option value="music">纯音乐</option><option value="ambient">环境声</option><option value="fx">动作音</option></select><button id="cueNew">＋ 添加</button></div>
- <details id="cueReference"><summary>查看本楼正文 · 点段落添加声音</summary><div id="cueLines"></div></details>
- <div id="cueList"></div>
- <div id="cueForm" class="fold inset" hidden>
- <div class="row duo"><select id="cueKind" aria-label="类别"><option value="music">纯音乐</option><option value="ambient">环境声</option><option value="fx">动作音</option></select><select id="cueAsset" aria-label="素材"></select></div>
- <div class="row"><input id="cueQuote" placeholder="粘贴该楼原文定位" aria-label="触发原词"><button id="cueFind">定位</button></div>
- <div class="row duo"><label>起始字<input type="number" min="1" id="cueAt"></label>
- <label id="cueLoop">结束字<input type="number" min="1" id="cueEnd" placeholder="留空延续"></label>
- <label>音量 %<input type="number" min="0" max="100" id="cueGain"></label></div>
- <p id="cueText"></p>
- <label class="row mode" id="cueLayerRow">环境声部<select id="cueLayer"><option value="1">第一层</option><option value="2">第二层</option></select></label>
- <div class="row duo"><label>方位<select id="cueSpace"></select></label><label>混响<select id="cueRoom"></select></label></div>
- <div class="row duo"><label>滤镜<select id="cueEffect"></select></label><label>声像 ±100<input type="number" min="-100" max="100" id="cuePan"></label></div>
- <div id="cueFx" class="fold"><div class="row duo"><label>延迟秒数<input type="number" min="0" max="4" step="0.1" id="cueDelay"></label>
- <label>震动<select id="cueBuzz"><option value="auto">自动</option><option value="on">开启</option><option value="off">关闭</option></select></label></div>
- <div class="row duo"><label>从第几秒截取<input id="cueOffset" type="number" min="0" step="0.1" placeholder="自动"></label><label>播放秒数<input id="cueSeconds" type="number" min="0.1" max="600" step="0.1" placeholder="自动"></label></div>
- ${toggle('cueWait','等声音播完再继续读')}</div>
- <div class="row duo"><button id="cueListen">试听</button><button id="cueCancel">取消</button><button class="save" id="cueApply">应用</button></div>
+ <div class="card">
+ <h3>语音接口</h3>
+ <div class="voice-tabs"><button data-voice-site="mimo">小米</button><button data-voice-site="doubao">豆包</button><button data-voice-site="fish">Fish Audio</button></div>
+ <input type="password" autocomplete="off" id="voiceKey" aria-label="配音接口密钥">
+ <div id="voiceApp" hidden><input id="voiceAppId" aria-label="豆包旧版 App ID" placeholder="旧版 App ID（新版留空）"></div>
+ <div id="voiceFish" class="voice-picker" hidden>
+ <div class="row duo"><select id="voiceModel" aria-label="Fish 合成模型"><option>s3-pro</option><option>s2.1-pro</option><option>s2-pro</option></select>
+ <select id="voiceScope" aria-label="Fish 音色范围"><option value="licensed">授权中文音色</option><option value="public">公开中文音色</option><option value="mine">我的音色</option></select></div>
+ <input id="voiceQuery" aria-label="搜索 Fish 音色" placeholder="输入音色名后拉取，可留空"></div>
+ <div class="row"><small id="voiceStatus" role="status"></small><button id="voiceFetch" class="save">拉取音色</button><button id="voiceNext" hidden>更多</button></div>
+ ${toggle('voiceKeep','在本机记住配音密钥')}
+ <small>自动保存。未勾选时密钥仅在当前标签页保留。</small>
+ <details><summary>连接方式</summary><div class="fold"><select id="voiceRoute" aria-label="配音连接方式"><option value="direct">直连官方接口</option><option value="proxy">酒馆内置代理</option><option id="voiceRelay" value="relay">咕叽音乐服务端组件</option></select>
+ <small>按接口分别保存。使用代理或组件时，密钥和文本会经你的酒馆服务器转发，需服务端已启用。</small></div></details>
  </div>
- <details><summary>编辑方案文本 · 导入标签</summary><div class="fold">
- <p>支持 cues JSON 或 Music、Ambiance、SFX、SFX_WAIT 标签。JSON 的 at 从 0 起算，标签用原词定位。</p>
- <textarea id="cueData" rows="8" aria-label="本楼方案"></textarea><button id="cueParse">解析到列表</button></div></details>
- <p>手动方案仅用于这一版正文。重新提取成功会替换它。</p>
- <button id="cueSave" class="save">保存本楼并播放</button>
- </div>
- <div class="card"><h3>方案缓存</h3><p id="planCount"></p>
- <div class="row duo"><button id="clearFloor">清除本楼</button><button id="clearPlans">清理自动缓存</button></div>
- <p>清理自动缓存会保留手动编排和素材。</p></div>
  </article>
  <article id="sounds" hidden>
  <div class="card">
  <div class="row"><h3>我的声音</h3><button id="quiet">停止试听</button></div>
  <small id="libraryCount"></small>
- <details id="imports"><summary>导入素材</summary><div class="fold">
- <div class="row duo">
- <label class="file-pick save" id="upload">导入音频 / ZIP<input type="file" multiple id="files" aria-label="导入音频或 ZIP"></label>
- <label class="file-pick save" id="packFile">导入预设<input type="file" multiple id="packInput" aria-label="导入声临其境预设"></label>
- </div>
+ <div class="row library-find"><input id="localQuery" aria-label="搜索自定义素材" placeholder="搜索分类或素材">
+ <label class="file-pick save" id="packFile">导入素材<input type="file" multiple id="packInput" aria-label="导入音频、ZIP 或声临其境预设"></label></div>
+ <details id="imports"><summary>更多导入方式</summary><div class="fold">
  <div class="row duo import-tools">
  <label class="file-pick" id="folder">导入文件夹<input type="file" webkitdirectory multiple id="folderFiles" aria-label="导入文件夹"></label>
  <button id="fromST">读取已装插件</button><button id="pastePack" aria-expanded="false" aria-controls="packPaste">粘贴列表</button></div>
- <p>声临其境的资源列表和音效设定可以一起选。链接默认按需加载。</p>
+ <small>「导入素材」支持音频、ZIP、JSON 和 TXT。单独选音效设定可为已有素材更新分组。</small>
  <div id="packPaste" class="fold" hidden>
  <textarea id="packText" rows="4" aria-label="粘贴预设或链接" placeholder="粘贴预设 JSON，或每行一条 HTTPS 链接、名称=链接"></textarea>
  <button id="packLoad">检查列表</button></div>
+ </div></details>
  <small id="packStatus" role="status" hidden></small>
  <div id="packReview" class="fold" hidden>
  <select id="packSelect" aria-label="资源预设" hidden></select>
  <div id="packItems"></div>
- <p>只导入你有权使用的素材。按需入库会保存链接，第一次播放时联网。</p>
+ <button id="groupApply" class="save" hidden>应用到已有素材</button>
  <div class="row duo"><button id="packLink" class="save" disabled>按需入库</button><button id="packFetch" disabled>离线入库</button><button id="packAbort" hidden>取消</button></div></div>
  <div id="importNotes" hidden></div>
  <div id="staging" hidden>
  <div class="row"><h3 id="stageCount">待确认</h3><button id="cancelImport">取消</button></div>
  <button id="commitImport" class="save">确认入库</button><div id="pending"></div>
- </div></div></details>
- <div class="row"><input id="localQuery" aria-label="搜索自定义素材" placeholder="搜索分类或素材"><select id="filterKind" aria-label="筛选素材"><option value="">全部分类</option><option value="music">纯音乐</option><option value="ambient">环境声</option><option value="fx">动作音</option></select></div>
+ </div>
  <div id="mine"></div></div>
  <div class="card"><div class="row"><h3>在线搜索</h3><select id="kind" aria-label="素材类型"><option value="fx">动作音</option><option value="ambient">环境声</option><option value="music">纯音乐</option></select></div>
  <div class="row"><input id="query" placeholder="如 开门、轻柔钢琴" aria-label="搜索词"><button id="search">在线搜索</button></div>
  <p id="source"></p><div id="found"></div></div>
 
- <div class="card"><h3>在线缓存</h3><div class="row"><small id="usage"></small><button id="clear">清空临时音频</button></div>
+ <details class="card"><summary>在线缓存</summary><div class="fold"><div class="row"><small id="usage"></small><button id="clear">清空临时音频</button></div>
  ${range('mb','缓存上限',500,0,25)}<p>按需暂存七天，优先清理旧音频。手动收录与导入的素材会保留。</p>
- <div id="cached"></div><button id="unhide">解除全部屏蔽</button></div>
+ <div id="cached"></div><button id="unhide">解除全部屏蔽</button></div></details>
  </article>
  <article id="settings" hidden>
  <div class="card">${toggle('enabled','启用咕叽留声机')}${toggle('orbEnabled','显示悬浮小鸡')}${range('orbSize','图标大小',56,28)}
@@ -176,7 +168,7 @@ export function mount(){
  <input id="prefsFile" type="file" accept=".json" hidden><p>仅备份阅读、声音设置与提示词。导入保留原有站点、模型及密钥。</p>
  <pre id="logs">暂无记录</pre><button id="clearLogs">清空记录</button></div></details>
  <p>酒馆站点沿用酒馆的密钥。手填模型密钥仅当前标签页有效。其他设置和素材独立保存。</p>
- <small>咕叽留声机 0.3.3</small>
+ <small>咕叽留声机 0.4.0</small>
  </article></div>
  <div id="notice" role="status">点角色楼层的 ▶ 开始随读</div>
  </section></div>

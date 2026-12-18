@@ -44,29 +44,19 @@ test('旧版默认隐藏的小鸡首次升级后可见，保留已生效的规�
  $('orb').click();assert.equal($('layer').hidden,false);$('close').click();
  assert.equal($('layer').hidden,true);
 });
-test('编排页可独立生成、查词、修改并播放，保留手动缓存，重新提取替换',async()=>{
+test('配音页替换手动编排，初始关闭，不影响随读与重新提取',async()=>{
  try{
    const ids=Array.from(root.querySelectorAll('[id]'),el=>el.id);
    assert.equal(new Set(ids).size,ids.length);
-   open();tab('edit');
-   await $('openPlan').onclick();
-   assert.equal($('arranger').hidden,false);assert.ok($('cueList').children.length>=2);
-   await $('emptyPlan').onclick();await $('cueNew').onclick();
-   change('cueKind','fx');$('cueAsset').value='ping';$('cueQuote').value='敲门';await $('cueFind').onclick();
-   assert.equal($('cueAt').value,'7');$('cueWait').checked=true;
-   $('cueSpace').value='right';$('cueRoom').value='hall';$('cueGain').value='45';
-   await $('cueApply').onclick();assert.equal($('cueList').children.length,1);
-   await $('cueSave').onclick();assert.equal(player.state,'playing');
-   assert.equal(player.cues[0].id,'ping');assert.equal(player.cues[0].at,6);
-   assert.equal(player.cues[0].gain,.45);assert.equal(player.cues[0].room,'hall');
-   stop();open();tab('edit');await $('clearPlans').onclick();
-   await $('play').onclick();assert.equal(player.cues[0].id,'ping');
-   await $('fresh').onclick();assert.ok(player.cues.some(c=>c.id==='knock'));
-   assert.ok(!player.cues.some(c=>c.id==='ping'));stop();
-   open();tab('edit');await $('emptyPlan').onclick();
-   $('cueData').value='<SFX_WAIT>[src=敲门,regex=/敲门/]</SFX_WAIT>';
-   await $('cueParse').onclick();await $('cueSave').onclick();
-   assert.equal(player.cues.length,1);assert.equal(player.cues[0].wait,true);
+   open();tab('voices');
+   for(const id of ['edit','arranger','openPlan','editCurrent','cueSave','filterKind'])assert.equal($(id),null);
+   assert.equal($('voiceOn').checked,false);
+   assert.notEqual($('narratorVoice').value,$('dialogueVoice').value);
+   change('dialogueService','doubao');
+   assert.ok($('dialogueVoice').options.length>100);
+   assert.equal($('narratorService').value,'mimo');
+   await $('play').onclick();assert.equal(player.state,'playing');
+   await $('fresh').onclick();assert.ok(player.cues.some(c=>c.id==='knock'));stop();
    ctx.chatId='chat-2';hooks.CHAT_CHANGED();await $('play').onclick();
    assert.ok(player.cues.length>1);
  }finally{stop()}
@@ -152,12 +142,9 @@ test('单框编辑与清空恢复默认，测试仅发示例且不传模型参�
    $('rules').value='  ';await $('save').onclick();
    assert.match($('rules').value,/轻音乐/);
    assert.equal(ctx.extensionSettings.gujiGramophone.rules,$('rules').value);
-   tab('edit');await $('emptyPlan').onclick();
+   tab('voices');
    assert.equal(sent.length,1);
-   assert.equal($('cueLines').children.length,2);
-   $('cueLines').children[1].click();assert.equal(Number($('cueAt').value),10);
-   await $('cueApply').onclick();await $('cueSave').onclick();
-   assert.equal(sent.length,1);assert.equal(player.cues[0].at,9);
+   assert.equal($('voiceOn').checked,false);
  }finally{globalThis.fetch=orig;stop()}
 });
 test('读取已安装插件的音频预设，检查时不请求音源，确认后才下载',async()=>{
@@ -173,7 +160,7 @@ test('读取已安装插件的音频预设，检查时不请求音源，确认�
    assert.equal(urls.length,0);
    await $('packFetch').onclick();
    assert.deepEqual(urls,[['https://audio.example/bell.mp3','omit']]);
-   assert.match($('packStatus').textContent,/新增 1/);change('filterKind','fx');$('localQuery').value='铃声';$('localQuery').oninput();
+   assert.match($('packStatus').textContent,/新增 1/);$('localQuery').value='铃声';$('localQuery').oninput();
    assert.match($('mine').textContent,/铃声/);assert.match($('mine').textContent,/小白/);
  }finally{globalThis.fetch=orig;stop()}
 });

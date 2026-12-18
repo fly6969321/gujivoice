@@ -98,7 +98,7 @@ summary{cursor:pointer;color:var(--head)}
 #pending,#importNotes{max-height:38dvh;overflow-y:auto;overflow-wrap:anywhere}
 #pending:empty,#importNotes:empty{display:none}
 #importNotes{color:var(--hint);font-size:13px;white-space:pre-line}
-#filterKind,#kind,.sound-editor select{width:auto;max-width:43%}
+#kind,.sound-editor select{width:auto;max-width:43%}
 .sound-editor{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;padding:9px 0;border-top:1px solid var(--line)}
 .sound-editor .row{gap:5px}
 .sound-editor button{font-size:13px;padding:5px 9px}
@@ -115,22 +115,13 @@ details>summary{padding:3px 0;font-weight:600}
 .fold label{min-width:0}
 .fold select{margin-top:4px}
 .inset{background:var(--hero);border:1px solid var(--line);border-radius:14px;padding:10px}
-pre,#packItems,#cueList{max-height:32dvh;overflow:auto;overscroll-behavior:contain;margin:0;font-size:13px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--hint)}
+pre,#packItems{max-height:32dvh;overflow:auto;overscroll-behavior:contain;margin:0;font-size:13px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--hint)}
 pre{font-family:inherit;font-size:13px}
-#packItems label{display:flex;gap:8px;align-items:center;padding-block:3px;overflow-wrap:anywhere;font-size:13px}
-#cueText,#planSource,#editHelp,#packStatus{overflow-wrap:anywhere}
-#cueList .sound{white-space:normal}
-#cueList .sound button{padding:5px 8px}
-#cueForm,#arranger{scroll-margin:8px}
-#cueForm select,#cueForm input:not([type="checkbox"]){padding:7px 6px}
+#planSource,#packStatus{overflow-wrap:anywhere}
 .fade-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;align-items:center;font-size:14px}
 input[type=color]{height:34px;cursor:pointer!important;padding:3px!important}
 nav button{white-space:nowrap}
 @media(max-width:360px){.row.duo{gap:5px}.duo button{font-size:13px;padding-inline:5px}}
-#cueLines{max-height:36dvh;overflow:auto;display:grid;gap:6px}
-#cueLines button{white-space:pre-line;overflow-wrap:anywhere;text-align:left;font-size:13px;line-height:1.65}
-#cueReference summary{font-size:13px}
-#cueForm .row label{overflow-wrap:anywhere}
 
 #pending{max-height:36dvh;overflow:auto}
 #commitImport{width:100%;margin-block:8px}
@@ -140,7 +131,7 @@ nav button{white-space:nowrap}
 .sound-group{border-radius:13px;overflow:hidden;min-width:0;border:1px solid var(--line)}
 .group-head{padding:1px 12px 1px 0;background:var(--soft)}
 .group-head button{width:0;flex:1;text-align:left;overflow-wrap:anywhere;padding:10px;font-size:14px;font-weight:600}
-.group-head button:before{content:"›";display:inline-block;margin-right:8px;font-size:16px;line-height:1}
+.group-head button:before{content:"\203A";display:inline-block;margin-right:8px;font-size:16px;line-height:1}
 .group-head button[aria-expanded=true]:before{transform:rotate(90deg)}
 .group-body{max-height:42dvh;overflow:auto;padding:0 11px}
 #mine .library-item{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;padding:10px 0;color:var(--ink);overflow-wrap:anywhere}
@@ -149,6 +140,17 @@ nav button{white-space:nowrap}
 .library-item .clip-ops input{margin-right:auto}
 .library-item .clip-ops button{padding:5px 10px;font-size:13px}
 #packLink,#packFetch,#packAbort{padding:8px 3px;font-size:13px}
-#layer #filterKind{width:7em;max-width:42%;padding-inline:7px}
 #layer #localQuery{width:0;flex:1}
 #soundTest{white-space:pre-line;overflow-wrap:anywhere}
+.library-find .file-pick{min-width:88px;padding-inline:12px}
+#packItems{max-height:17dvh;display:grid;gap:4px}
+#packItems>div{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.voice-row,.voice-picker{display:grid;grid-template-columns:minmax(0,1fr);gap:7px}
+.voice-row{border-top:1px solid var(--line);padding-block:9px 3px}
+.voice-row strong{font-size:14px;color:var(--head);width:3em;flex:none}
+.voice-row .row select{flex:1}
+.voice-tabs{display:flex;padding:3px;gap:3px;background:var(--soft);border-radius:12px}
+.voice-tabs button{flex:1;padding-inline:2px;font-size:13px}
+.voice-tabs button[aria-pressed=true]{background:var(--card);box-shadow:0 2px 5px #7150c113;font-weight:600}
+#voiceStatus{min-width:0;overflow-wrap:anywhere}
+#voices button:disabled{cursor:default}

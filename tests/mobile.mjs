@@ -127,7 +127,7 @@ test('手机原生选文件支持声临其境预设、列表和重新选同一�
    await page.waitForFunction(()=>document.querySelector('#guji-gramophone').shadowRoot.getElementById('packStatus').textContent.includes('格式不完整'));
    assert.ok(await el('packFetch').isDisabled());
    assert.equal(await el('packItems').locator('label').count(),0);
-   await pick('upload',single);
+   await pick('packFile',single);
    await el('packItems').getByText('敲门',{exact:false}).waitFor();
    const multi=fixture('st-is-audio-asset-all.json',JSON.stringify({下雨:{content:'Ambiance_雨=https://guji.test/audio/rain.mp3',enabled:false},门:{enabled:true,content:src}}));
    await pick('packFile',[multi,fixture('链接.txt','https://guji.test/audio/walk.mp3?key=a=b')]);
@@ -153,7 +153,7 @@ test('手机原生选文件支持声临其境预设、列表和重新选同一�
    await el('pastePack').tap();
    await el('packText').fill('https://guji.test/audio/walk.mp3\n新提示=https://guji.test/audio/ping.mp3');
    await el('packLoad').tap();
-   assert.equal(await el('packItems').locator('label').count(),2);
+   assert.equal(await el('packItems').locator('input').count(),0);assert.match(await el('packItems').textContent(),/新提示/);
    assert.equal(audio.length,1);
    assert.ok(await page.locator('#guji-gramophone').locator('#pages').evaluate(x=>x.scrollWidth<=x.clientWidth));
 }));
@@ -270,4 +270,65 @@ test('手机双站测试分开显示，保存后同时搜索，关闭单站仍�
  assert.ok(!await el('useFs').isChecked());assert.ok(await el('useOv').isChecked());
  await page.locator('[data-tab=sounds]').tap();await el('query').fill('knock');await el('search').tap();
  await el('source').filter({hasText:/Openverse 1 条/}).waitFor();assert.equal(calls.at(-1),'ov');
+}));
+
+test('配音页跨服务拉取、试听、刷新和正文播放，暂停、恢复和停止与高亮同步',()=>withPanel(async(page,el)=>{
+ const calls=[],headers={'access-control-allow-origin':'*','access-control-allow-headers':'*'};
+ const audio=wav();
+ await page.route(/^https:\/\/(?:api\.fish\.audio|api\.xiaomimimo\.com|openspeech\.bytedance\.com)\//,r=>{
+   const req=r.request(),host=new URL(req.url()).hostname;
+   if(req.method()==='OPTIONS')return r.fulfill({status:204,headers:{...headers,'access-control-allow-methods':'GET, POST','access-control-allow-headers':req.headers()['access-control-request-headers']||'*'}});
+   if(req.method()==='GET')return r.fulfill({headers,json:{items:[{_id:'fish-1',title:'测试一'},{_id:'fish-2',title:'测试二'}],total:2}});
+   const body=req.postDataJSON();calls.push([host,body]);
+   if(host==='api.fish.audio')return r.fulfill({headers,body:audio,contentType:'audio/wav'});
+   if(host==='api.xiaomimimo.com')return r.fulfill({headers,json:{choices:[{message:{audio:{data:audio.toString('base64')}}}]}});
+   return r.fulfill({headers,contentType:'text/event-stream',body:'data: '+JSON.stringify({code:0,data:audio.toString('base64')})+'\n\ndata: {"code":20000000}\n\n'});
+ });
+ const open=async()=>{await el('orb').tap();await page.locator('[data-tab=voices]').tap()};
+ await open();
+ assert.equal(await el('voiceOn').isChecked(),false);
+ await el('voiceKey').fill('fixture-xiaomi');
+ await el('voiceKeep').check();
+ await el('dialogueService').selectOption('doubao');
+ await el('voiceKey').fill('fixture-doubao');
+ await el('dialogueVoice').selectOption('zh_male_m191_uranus_bigtts');
+ await el('dialogueListen').tap();
+ await page.waitForFunction(()=>played.length===1);
+ assert.equal(calls[0][1].req_params.speaker,'zh_male_m191_uranus_bigtts');
+ await el('voiceStop').tap();
+ await el('dialogueService').selectOption('fish');
+ await el('voiceKey').fill('fixture-fish');
+ await el('voiceFetch').tap();await el('voiceStatus').filter({hasText:'已拉取 2'}).waitFor();
+ await el('dialogueVoice').selectOption('fish-2');
+ await el('voiceLine').fill('一次测试');await el('dialogueListen').tap();
+ await page.waitForFunction(()=>played.length===2);
+ assert.equal(calls[1][1].reference_id,'fish-2');assert.equal(calls[1][1].text,'一次测试');
+ await el('voiceStop').tap();await el('voiceOn').check();
+ for(const width of [320,390,430]){
+   await page.setViewportSize({width,height:780});
+   assert.ok(await el('pages').evaluate(v=>v.scrollWidth<=v.clientWidth));
+ }
+ await page.reload();await open();
+ assert.equal(await el('voiceKey').inputValue(),'fixture-xiaomi');
+ assert.equal(await el('dialogueVoice').inputValue(),'fish-2');
+ assert.equal(await el('narratorVoice').inputValue(),'茉莉');
+ assert.equal(await el('voiceOn').isChecked(),true);
+ assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(SillyTavern.getContext().extensionSettings)),/fixture-xiaomi|fixture-fish/);
+ await page.evaluate(()=>{
+   const text='窗外有雨。“我来了。”';
+   const msg=document.querySelector('.mes_text');msg.innerHTML='<p>'+text+'</p>';
+   SillyTavern.getContext().chat[0].mes=text;
+ });
+ await page.locator('[data-tab=player]').tap();await el('play').tap();
+ await page.waitForFunction(()=>played.length===1&&GujiGramophone.getProgress().position>0);
+ const status=()=>page.evaluate(()=>GujiGramophone.getProgress());
+ await page.locator('.guji-floor button').first().tap();
+ const paused=await status();assert.equal(paused.state,'paused');
+ await page.waitForTimeout(200);assert.equal((await status()).position,paused.position);
+ await page.locator('.guji-floor button').first().tap();
+ await page.waitForFunction(()=>GujiGramophone.getProgress().state==='ended');
+ assert.equal(await page.evaluate(()=>played.length),2);
+ assert.equal(calls[2][1].messages.at(-1).content,'窗外有雨。');
+ assert.equal(calls[3][1].text,'我来了。');assert.equal(calls.length,4);
+ await page.evaluate(()=>GujiGramophone.stop());assert.equal((await status()).state,'idle');
 }));
