@@ -7,10 +7,10 @@ import {search} from '../library.js';
 
 class Node {
  constructor(){
-   this.gain=this.pan={cancelAndHoldAtTime(){},linearRampToValueAtTime(v){this.value=v},setTargetAtTime(v){this.value=v}};
+   this.gain=this.pan={cancelScheduledValues(){},setValueAtTime(v){this.value=v},cancelAndHoldAtTime(){},linearRampToValueAtTime(v){this.value=v},setTargetAtTime(v){this.value=v}};
    this.threshold={};this.ratio={};
  }
- connect(n){return n}
+ connect(n){this.output=n;return n}
  disconnect(){}
 }
 class FakeAudio {
@@ -272,3 +272,16 @@ for(const slow of ['语音','音效']){
    }finally{p.interrupt()}
  });
 }
+
+test('只有配乐和环境声经过自动压低，旁白与台词有各自实时音量',async()=>{
+ const p=harness();
+ Object.assign(p.cfg,{master:50,narratorVolume:40,dialogueVolume:80});
+ await p.unlock();
+ const {music,ambient,narrator,dialogue,fx,wait}=p.buses;
+ assert.equal(music.output,p.bed);assert.equal(ambient.output,p.bed);
+ for(const bus of [narrator,dialogue,fx,wait])assert.equal(bus.output,p.bed.output);
+ assert.equal(narrator.gain.value,.2);assert.equal(dialogue.gain.value,.4);
+ p.cfg.dialogueVolume=0;p.levels();
+ assert.equal(narrator.gain.value,.2);assert.equal(dialogue.gain.value,0);
+ assert.equal(music.gain.value,.15);assert.equal(ambient.gain.value,.22);
+});

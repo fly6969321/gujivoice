@@ -4,6 +4,7 @@ import {createRequire} from 'node:module';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {Player} from '../player.js';
+import {Narration} from '../narration.js';
 import {measure} from '../library.js';
 const {OfflineAudioContext}=createRequire(import.meta.url)('node-web-audio-api');
 const rate=44100;
@@ -33,4 +34,30 @@ test('延迟、滤镜和混响产生可测量的变化，延迟段无信号',asy
  const [wet]=await render('knock',{delay:.4,wait:true,seconds:.3,room:'church',filter:'phone'},3);
  assert.equal(rms(wet,0,.3),0);
  assert.ok(rms(wet,.8,1.8)>rms(dry,.8,1.8));assert.notEqual(rms(dry),rms(wet));
+});
+
+test('只有台词压低底声，连读不回弹，结束后恢复当前设置，旁白与台词独立',async()=>{
+ const ac=new OfflineAudioContext(3,rate*4,rate);
+ const out=ac.createChannelMerger(3);
+ out.connect(ac.destination);
+ const bed=ac.createGain(),music=ac.createGain();
+ const narrator=ac.createGain(),dialogue=ac.createGain();
+ narrator.connect(out,0,0);dialogue.connect(out,0,1);bed.connect(out,0,2);
+ narrator.gain.value=.3;dialogue.gain.value=.7;
+ const source=ac.createConstantSource();
+ source.connect(music).connect(bed);source.start();
+ music.gain.setValueAtTime(.8,0);
+ music.gain.setValueAtTime(.5,1.75);
+ const track=new Narration({rows:[]},{bed:bed.gain,buses:{narrator,dialogue},mix:{dialogueVolume:70}},
+    ac,new AbortController().signal,0,assert.fail);
+ const buffer=ac.createBuffer(1,rate,rate);buffer.getChannelData(0).fill(1);
+ for(const [i,role] of ['narrator','dialogue','dialogue','narrator'].entries())track.schedule({role,buffer},i);
+ const result=await ac.startRendering();
+ const sample=(ch,t)=>result.getChannelData(ch)[Math.round(t*rate)];
+ const check=(channel,time,expected)=>assert.ok(Math.abs(sample(channel,time)-expected)<.008,
+   'channel '+channel+' at '+time+'s got '+sample(channel,time)+' expected '+expected);
+ check(0,.5,.3);check(2,.5,.8);check(2,.99,.8);
+ check(1,1.35,.7);check(2,1.35,.8*.35);
+ check(2,1.96,.5*.35);check(2,2.01,.5*.35);check(2,2.99,.5*.35);
+ check(0,3.6,.3);check(2,3.6,.5);
 });

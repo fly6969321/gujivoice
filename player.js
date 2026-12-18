@@ -8,6 +8,18 @@ export const keyOf=c=>{
  const key=c.id==='net'?soundKey(c):c.id;
  return c.kind==='fx'&&(c.startSec!=null||c.seconds)?key+'|'+(c.startSec??'auto')+'|'+(c.seconds??'auto'):key;
 };
+// Use the same trimmed length for playback and for the floor plan, even
+// after the decoded buffer has left the two-paragraph preload window.
+function playbackLength(c,clip,loop){
+ const repeat=!loop&&clip.item?.preset&&clip.item.loop;
+ const duration=clip.buffer.duration-clip.offset||3;
+ const cap=c.seconds||(!loop&&clip.item?.preset?(c.wait?18:12):Infinity);
+ return Math.max(.01,repeat&&c.seconds?cap:Math.min(duration,cap));
+}
+export function clipReport(c,clip){
+ return {name:clip.item?.name,source:clip.source||clip.item?.source,fallback:clip.fallback,startSec:clip.startSec,
+   seconds:c.kind==='fx'?playbackLength(c,clip,false):undefined};
+}
 function fade(gain,level,now,duration){
  if(gain.cancelAndHoldAtTime)gain.cancelAndHoldAtTime(now);
  else{const v=gain.value;gain.cancelScheduledValues(now);gain.setValueAtTime(v,now)}
@@ -24,8 +36,12 @@ export class Player{
     const a=this.ac=new AudioContext();
     const comp=a.createDynamicsCompressor();
     comp.threshold.value=-12;comp.ratio.value=5;comp.connect(a.destination);
-    for(const kind of ['music','ambient','fx','wait','voice']){
-      const bus=this.buses[kind]=a.createGain();bus.gain.value=this.level(kind);bus.connect(comp);
+    // Independent of the user's mix, so moving a slider during dialogue
+    // also sets the level that returns once the line has finished.
+    const bed=this.bed=a.createGain();
+    bed.connect(comp);
+    for(const kind of ['music','ambient','fx','wait','narrator','dialogue']){
+      const bus=this.buses[kind]=a.createGain();bus.gain.value=this.level(kind);bus.connect(kind==='music'||kind==='ambient'?bed:comp);
     }
    }
    const ac=this.ac;
@@ -33,7 +49,7 @@ export class Player{
    if(ac!==this.ac||ac.state!=='running')throw Error('请再点一次播放来启用音频');
  }
  level(kind){
-   const volume=kind==='voice'?(this.speech?.options.volume()??85):this.cfg[kind]??this.cfg.fx;
+   const volume=kind==='narrator'||kind==='dialogue'?(this.cfg[kind+'Volume']??85):this.cfg[kind]??this.cfg.fx;
    return volume/100*((this.cfg.master??100)/100)*(['music','ambient'].includes(kind)?this.duck:1);
  }
  levels(){
@@ -45,8 +61,7 @@ export class Player{
    // Loopable actions are short, bounded cues. A one-shot never repeats.
    const repeat=packFx&&clip.item.loop;
    const duration=clip.buffer.duration-clip.offset||3;
-   const cap=c.seconds||(packFx?(c.wait?18:12):Infinity);
-   const len=Math.max(.01,repeat&&c.seconds?cap:Math.min(duration,cap));
+   const len=playbackLength(c,clip,loop);
    src.buffer=clip.buffer;src.loop=loop||!!(repeat&&len>duration);
    if(src.loop&&!loop)src.loopStart=clip.offset;
    const start=a.currentTime+(loop?0:c.delay||0);
@@ -125,7 +140,7 @@ export class Player{
        if(signal.aborted||this.clips.get(k)!==pending)return;
        this.clips.set(k,clip);
        // Keep the result after large decoded buffers leave the preload window.
-       this.reports.set(k,{name:clip.item?.name,source:clip.source||clip.item?.source,fallback:clip.fallback,startSec:clip.startSec});
+       this.reports.set(k,clipReport(cue,clip));
        if(this.state==='playing'&&!this.block&&cue.kind!=='fx')this.syncLoops();
        this.paint('clip');
      }).catch(e=>{
@@ -164,6 +179,7 @@ export class Player{
      if(!valid())return;
      block.ready=true;
      this.speech.allowThrough(row.end);
+     if(block.lines)this.paint('speech');
    });
    // A seek/stop can cancel a look-ahead that nobody is awaiting yet.
    block.job.catch(e=>{if(valid())this.onError?.(e)});
@@ -185,11 +201,10 @@ export class Player{
    const current=this.signal;
    this.voiceError='';
    if(voice){
-     this.speech=new Narration(book,{...voice,byParagraph:true,bus:this.buses.voice},this.ac,current,this.position,(role,msg,name)=>{
+     this.speech=new Narration(book,{...voice,byParagraph:true,buses:this.buses,mix:this.cfg,bed:this.bed?.gain},this.ac,current,this.position,(role,msg,name)=>{
        this.voiceError=(name||(role==='dialogue'?'台词':'旁白'))+' · '+msg+'，本楼这部分继续随读';
        this.onVoiceError?.(this.voiceError);
      });
-     this.buses.voice.gain.value=this.level('voice');
    }
    if(this.speech?.segments.length)this.block=this.prepareBlock(this.position);
    if(!this.block)this.preload(this.position,current);

@@ -97,7 +97,7 @@ export function parsePlan(raw,book,assets,online) {
    const end=book.rows[Number(c.endLine)-1];
    const until=end&&end.end>at&&c.kind!=='fx'&&!stop?end.end:null;
    const pace=paceOf(c.pace);
-   cues.push({...((q||term)&&pace?{traits:pace}:{}),...locationHint(r.text.slice(Math.max(0,pos-10),pos+14),c.kind),...attributes(c),...(until?{until}:{}),...(c.kind==='fx'&&c.seconds>0?{seconds:clamp(c.seconds,.1,600)}:{}),kind:c.kind,id:stop?'stop':asset?.id||'net',at,line:r.line,q,...(asset&&term?{backup:term}:{}),gain:clamp(c.gain,.08,1,.78),pan:clamp(c.pan,-1,1,0),...performanceHints(c.id,r.text,pos)});
+   cues.push({...((q||term)&&pace?{traits:pace}:{}),...locationHint(r.text.slice(Math.max(0,pos-10),pos+14),c.kind),...attributes(c),...(word?{anchorLength:lengthOf(word)}:{}),...(until?{until}:{}),...(c.kind==='fx'&&c.seconds>0?{seconds:clamp(c.seconds,.1,600)}:{}),kind:c.kind,id:stop?'stop':asset?.id||'net',at,line:r.line,q,...(asset&&term?{backup:term}:{}),gain:clamp(c.gain,.08,1,.78),pan:clamp(c.pan,-1,1,0),...performanceHints(c.id,r.text,pos)});
  }
  if(body.cues.length&&!cues.length&&!ignored)throw Error('没有匹配正文的音效，请检查模型输出');
  return cues.sort((a,b)=>a.at-b.at);
@@ -289,7 +289,7 @@ export async function requestPlan(cfg,book,assets,previous,signal,cast){
  '分开标记同场先后或叠加的声音，例如掌声与人群欢呼、门轴与穿堂风、跑动与衣料。引号内独立拟声词可作锚点，同一动作只配一次。区分已经发生和只提到的声音，回忆、假设、否定、台词内提及的动作不要配音。同段同一词出现多次时用 occurrence 指明 word 在本段第几次出现（从 1 起），或引用能唯一定位的短语，从动词开始。场景变化在实际转场的词上切换，避免提前。'+
  '同种动作有不同节奏时，结合前后文、动作频率和远近选择对应素材的 id。pace=slow 慢速、normal 常速、fast 快速，与 loop 是否循环无关。节奏发生变化时在变化词处换用对应录音。联网动作可另填 pace 并在 query 体现快慢。'+
  '根据实际方位选填 spatial（center/left/right/near/far/behind/up/closer/away/ltr/rtl，最后四个依次是靠近、远离、从左到右、从右到左）。room 可为 dry/indoors/hall/church/cave/outside。filter 可选 wall 隔墙或 phone 电话。'+
- '音乐或环境在指定段落结束可填 endLine（包含最后一段），否则延续。环境并存可另用 layer:2，停止时标明相同层。动作按听感填写 seconds（建议 0.3~8 秒），长录音由播放器自动选段。fx 可选 delay 秒数 0~4，只有重要的声音必须听完才能继续阅读时才设 wait:true。'+
+ '音乐或环境在指定段落结束可填 endLine（包含最后一段），否则延续。环境并存可另用 layer:2，停止时标明相同层。每个动作都按听感填写持续秒数 seconds（建议 0.3~8 秒），长录音由播放器自动选段。fx 可选 delay 秒数 0~4，只有重要的声音必须听完才能继续阅读时才设 wait:true。'+
  '若没有变化可返回空 cues。输出按发生顺序排列。'+(cast?voiceTask:'');
  const available=assets.map(item=>({
    kind:item.kind,name:modelLabel(item),id:item.id,...(assetPace(item)?{pace:assetPace(item)}:{}),...(item.kind==='fx'&&item.loop?{loop:true}:{})

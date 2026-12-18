@@ -55,14 +55,18 @@ export function mount(){
  </div>
  <div class="card"><div class="row"><h3>混音</h3><small>实时调节</small></div>
  ${range('master','总音量',100)}
- ${range('music','纯音乐',100)}${range('ambient','环境声',100)}${range('fx','动作音',100)}${range('wait','等待音',100)}
+ ${range('narratorVolume','旁白',100)}${range('dialogueVolume','台词',100)}
+ ${range('music','纯音乐',100)}${range('ambient','环境声',100)}${range('fx','动作音',100)}${range('wait','停读音效',100)}
  <details><summary>淡入与淡出</summary><div class="fold">
  <div class="fade-grid"><small>单位 · 秒</small><small>淡入</small><small>淡出</small>
- ${[['music','纯音乐'],['ambient','环境声'],['fx','动作音'],['wait','等待音']].map(([id,label])=>`<span>${label}</span><input type="number" id="fade${id}In" aria-label="${label}淡入" min="0" max="8" step="0.01"><input type="number" id="fade${id}Out" aria-label="${label}淡出" min="0" max="8" step="0.01">`).join('')}
+ ${[['narrator','旁白'],['dialogue','台词'],['music','纯音乐'],['ambient','环境声'],['fx','动作音'],['wait','停读音效']].map(([id,label])=>`<span>${label}</span><input type="number" id="fade${id}In" aria-label="${label}淡入" min="0" max="8" step="0.01"><input type="number" id="fade${id}Out" aria-label="${label}淡出" min="0" max="8" step="0.01">`).join('')}
  </div><button id="fadeReset">恢复默认淡入淡出</button></div></details></div>
  <button id="fresh">重新提取本楼</button>
- <p id="planSource" role="status"></p>
- <div class="card" id="queue"><div class="row"><h3>本轮声音</h3><small id="cast"></small></div><small id="castNames" hidden></small><div id="list"></div></div>
+ <p id="planSource"></p>
+ <div class="card" id="queue"><div class="row"><h3>本轮声音</h3><small id="floorPlan"></small></div>
+ <small id="castNames" hidden></small>
+ <details id="speechPlan" hidden><summary id="cast"></summary><div id="speechList"></div></details>
+ <div id="list"></div></div>
  </article>
  <article id="voices" hidden>
  <div class="card">
@@ -75,7 +79,6 @@ export function mount(){
  <div class="row"><strong>默认台词</strong><select id="dialogueService" aria-label="台词服务"></select><button id="dialogueListen">试听</button></div>
  <div id="dialogueControls" class="voice-picker"><select id="dialogueVoice" aria-label="台词音色"></select>
  <input id="dialogueId" aria-label="台词音色 ID" placeholder="音色 ID" hidden></div></div>
- ${range('voiceVolume','配音音量',100)}
  <div class="row"><input id="voiceLine" placeholder="自定义试听句（可选）" aria-label="自定义试听句"><button id="voiceStop">停止试听</button></div>
  <small>开启后分句发送正文，试听和随读可能计费。</small>
  </div>
@@ -180,7 +183,7 @@ export function mount(){
  <input id="prefsFile" type="file" accept=".json" hidden><p>仅备份阅读、声音设置与提示词。导入保留原有站点、模型及密钥。</p>
  <pre id="logs">暂无记录</pre><button id="clearLogs">清空记录</button></div></details>
  <p>酒馆站点沿用酒馆的密钥。手填模型密钥仅当前标签页有效。其他设置和素材独立保存。</p>
- <small>咕叽留声机 0.5.5</small>
+ <small>咕叽留声机 0.5.6</small>
  </article></div>
  <div id="notice" role="status">双击正文选择播放位置</div>
  </section></div>

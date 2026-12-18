@@ -67,6 +67,7 @@ export function normalizeCue(raw,book,assets,online){
    id=item.id;
  }
  const cue={kind,id,line,at,q,gain:clamp(raw.gain,0,1,.8),pan:clamp(raw.pan,-1,1,0),...attributes(raw)};
+ if(Number.isInteger(raw.anchorLength)&&raw.anchorLength>0)cue.anchorLength=Math.min(raw.anchorLength,book.total-at);
  if(net&&validTraits(raw.traits))cue.traits=validTraits(raw.traits);
  if(!stop&&kind!=='fx'&&(raw.until!=null||raw.endLine!=null)){
    const until=raw.until!=null?Number(raw.until):book.rows[Number(raw.endLine)-1]?.end;

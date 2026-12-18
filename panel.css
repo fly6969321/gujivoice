@@ -174,3 +174,15 @@ nav button{white-space:nowrap}
 #readMenu #menuHere{background:var(--head);color:var(--bg)}
 #readMenu #menuCancel{background:transparent;color:var(--hint)}
 #readMenu #menuFresh,#readMenu #menuStop{background:var(--card);box-shadow:inset 0 0 0 1px var(--line);color:var(--ink)}
+#planSource{text-align:center;font-variant-numeric:tabular-nums}
+#planSource:empty{display:none}
+#queue .sound{display:grid;grid-template-columns:minmax(0,1fr) auto auto;row-gap:3px}
+#queue .sound .grow{display:contents}
+#queue .sound{overflow-wrap:anywhere}
+#queue .sound small{grid-column:1/-1;grid-row:2;white-space:pre-line;font-variant-numeric:tabular-nums}
+#queue .sound button{grid-row:1}
+#queue .sound button:first-of-type{grid-column:2}
+#queue .sound button:last-of-type{grid-column:3}
+#speechPlan summary{font-size:14px}
+#speechList .sound{display:block}
+#speechList .sound small{margin-top:2px}

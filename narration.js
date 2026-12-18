@@ -1,3 +1,4 @@
+import {timing} from './acoustics.js';
 import {within} from './deadline.js';
 import {synthesize} from './speech.js';
 import {splitSpeech} from './casting.js';
@@ -6,7 +7,7 @@ export {splitSpeech};
 const slot=s=>s.speaker||s.role;
 const render=(config,s,text,signal)=>within(signal,50000,'合成语音超时',
  attempt=>synthesize(s.tone?{...config,tone:s.tone}:config,text,attempt));
-const configFor=(options,s)=>s.speaker?options.cast?.configs.get(s.speaker):options[s.role];
+export const configFor=(options,s)=>s.speaker?options.cast?.configs.get(s.speaker):options[s.role];
 
 // Prepare one sentence even if the browser has not allowed sound output yet.
 // The pending request is transferred to the player, never stored on disk.
@@ -25,12 +26,22 @@ export class Narration{
  constructor(book,options,ac,signal,offset,fail){
    this.book=book;this.ac=ac;this.options=options;this.signal=signal;this.fail=fail;
    this.segments=splitSpeech(book).filter(s=>this.config(s));
-   this.failed=new Set();this.pending=new Map();this.reset(offset);
+   this.durations=new Map();this.failed=new Set();this.pending=new Map();this.reset(offset);
    signal.addEventListener('abort',()=>this.stop(),{once:true});
  }
  config(s){return configFor(this.options,s)}
  stop(){
    this.cancel?.abort();
+   if(this.duckEnd!=null){
+     const gain=this.options.bed,now=this.ac.currentTime;
+     if(gain.cancelAndHoldAtTime)gain.cancelAndHoldAtTime(now);
+     else{
+       const level=gain.value;
+       gain.cancelScheduledValues(now);gain.setValueAtTime(level,now);
+     }
+     gain.linearRampToValueAtTime(1,now+.12);
+     this.duckEnd=null;
+   }
    for(const {source} of this.pending.values())if(source){source.stop();source.disconnect()}
    this.pending.clear();this.limit=0;
    this.playing=null;
@@ -57,7 +68,7 @@ export class Narration{
      text=Array.from(row.text).slice(start-row.start,s.end-row.start).join('').replace(/^[“「『‘"]|[”」』’"]$/gu,'').trim();
    }
    if(!/[\p{L}\p{N}]/u.test(text))return;
-   const config=this.config(s),state={start};
+   const config=this.config(s),state={start,role:s.role};
    const signal=this.cancel.signal;
    this.pending.set(i,state);
    const first=this.options.first;
@@ -70,6 +81,7 @@ export class Narration{
      signal.throwIfAborted();
      if(!buffer?.duration)throw Error('返回的语音为空');
      state.buffer=buffer;
+     if(start===s.start)this.durations.set(start,buffer.duration);
    }).catch(e=>{
      if(signal.aborted||this.signal.aborted)return;
      this.failed.add(slot(s));
@@ -98,8 +110,34 @@ export class Narration{
  schedule(state,at){
    if(state.source)return;
    const src=state.source=this.ac.createBufferSource();
-   src.buffer=state.buffer;src.connect(this.options.bus);
+   const {mix,buses}=this.options,role=state.role;
+   const bus=buses?.[role]||this.options.bus;
+   src.buffer=state.buffer;
+   const duration=src.buffer.duration;
+   const fadeIn=mix&&Math.min(duration*.48,timing(mix,role+'In'));
+   const fadeOut=mix&&Math.min(duration*.48,timing(mix,role+'Out'));
+   if(fadeIn||fadeOut){
+     // Each queued sentence gets its own envelope. The shared role bus stays live.
+     const envelope=this.ac.createGain(),gain=envelope.gain;
+     src.connect(envelope);envelope.connect(bus);
+     if(fadeIn){gain.setValueAtTime(0,at);gain.linearRampToValueAtTime(1,at+fadeIn)}
+     if(fadeOut){gain.setValueAtTime(1,at+duration-fadeOut);gain.linearRampToValueAtTime(0,at+duration)}
+     src.onended=()=>envelope.disconnect();
+   }else src.connect(bus);
    state.at=at;src.start(at);
+   const gain=this.options.bed;
+   if(role==='dialogue'&&gain&&mix?.dialogueVolume!==0){
+     // Schedule on the same clock as the audio, including future sentences.
+     // Adjacent dialogue replaces the release at the shared boundary.
+     const low=.35,release=.35,gap=at-(this.duckEnd??-Infinity);
+     gain.cancelScheduledValues(at);
+     if(gap>0&&gap<=release)gain.linearRampToValueAtTime(low+(1-low)*gap/release,at);
+     else gain.setValueAtTime(gap<=0?low:1,at);
+     gain.linearRampToValueAtTime(low,at+Math.min(.06,duration/2));
+     this.duckEnd=at+duration;
+     gain.setValueAtTime(low,this.duckEnd);
+     gain.linearRampToValueAtTime(1,this.duckEnd+release);
+   }
  }
  // Queue contiguous clips on the Web Audio clock, not on the next UI tick.
  // Gaps in the script are unvoiced text and must use the reading clock.

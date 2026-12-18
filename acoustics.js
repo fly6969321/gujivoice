@@ -2,7 +2,7 @@
 export const directions={center:'居中',left:'左侧',right:'右侧',near:'耳边',far:'远处',behind:'身后',up:'上方',closer:'由远及近',away:'由近及远',ltr:'左 → 右',rtl:'右 → 左'};
 export const rooms={dry:'原声',indoors:'小房间',hall:'大厅',church:'教堂',cave:'山洞',outside:'户外'};
 export const filters={none:'无滤镜',wall:'隔墙',phone:'电话',soft:'柔和',radio:'收音机'};
-export const fadeDefaults={musicIn:1.9,musicOut:1.85,ambientIn:.8,ambientOut:.8,fxIn:.009,fxOut:.05,waitIn:.01,waitOut:.08};
+export const fadeDefaults={narratorIn:0,narratorOut:0,dialogueIn:0,dialogueOut:0,musicIn:1.9,musicOut:1.85,ambientIn:.8,ambientOut:.8,fxIn:.009,fxOut:.05,waitIn:.01,waitOut:.08};
 const limit=(x,min,max,other)=>Number.isFinite(+x)?Math.max(min,Math.min(max,Number(x))):other;
 export function timing(cfg,id){return limit(cfg[id],0,8,fadeDefaults[id])}
 export function attributes(raw){

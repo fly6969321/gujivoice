@@ -8,14 +8,14 @@ function option(parent,value,label){
  const opt=document.createElement('option');
  opt.value=value;opt.textContent=label;parent.append(opt);
 }
-export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,levels,ctx}){
+export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ctx}){
  const slot='gujiAudio.voice.'+scope;
  function read(storage,name){
    try{return JSON.parse(globalThis[storage].getItem(slot+name)||'{}')||{}}catch{return {}}
  }
  const saved=read('localStorage','.settings');
  const settings={enabled:!!saved.enabled,remember:!!saved.remember,routes:saved.routes||{},
-   model:saved.model||'s3-pro',narrator:'mimo',dialogue:'mimo',voices:{},volume:saved.volume??85};
+   model:saved.model||'s3-pro',narrator:'mimo',dialogue:'mimo',voices:{}};
  const keys=read(settings.remember?'localStorage':'sessionStorage','.keys');
  const lists={...stock,fish:[]},browsing={};
  const catalog=$('voiceCatalog'),assign={narrator:$('setNarrator'),dialogue:$('setDialogue')};
@@ -78,13 +78,13 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,le
    settings.voices[role][provider]=voice;settings.voices[role][provider+'Name']=name;
    changed();fill(role);
  }
- function listen(provider,voice,label,example,button){
+ function listen(provider,voice,label,example,button,role='dialogue'){
    if(button.textContent==='停止'){quiet();say('试听已停止');return}
    const conf=config(provider,voice);
    if(!conf?.key){show(provider);$('voiceKey').focus();throw Error('请先填写'+providers[provider]+'密钥')}
    if(!voice)throw Error('请选择音色');
    say('正在试听'+label+'…');
-   return preview(signal=>synthesize(conf,$('voiceLine').value.trim()||example,signal),settings.volume,button);
+   return preview(signal=>synthesize(conf,$('voiceLine').value.trim()||example,signal),role,button);
  }
  catalog.onchange=()=>{quiet();browsing[site]=catalog.value};
  $('catalogListen').onclick=guard(()=>listen(site,catalog.value,catalog.selectedOptions[0]?.textContent,lines.narrator,$('catalogListen')));
@@ -155,15 +155,11 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,le
    };
    $(role+'Listen').onclick=guard(()=>{
      show(settings[role]);
-     return listen(settings[role],current(role),label,lines[role],$(role+'Listen'));
+     return listen(settings[role],current(role),label,lines[role],$(role+'Listen'),role);
    });
  }
  $('voiceOn').checked=settings.enabled;
  $('voiceOn').onchange=()=>{settings.enabled=$('voiceOn').checked;changed();say(settings.enabled?'已开启配音，下次播放生效':'已关闭配音')};
- $('voiceVolume').value=settings.volume;
- const level=()=>{$('voiceVolumeOut').textContent=settings.volume+'%';$('voiceVolume').style.setProperty('--value',settings.volume+'%')};
- level();
- $('voiceVolume').oninput=()=>{settings.volume=+$('voiceVolume').value;level();levels();save()};
  for(const b of root.querySelectorAll('[data-voice-site]'))b.onclick=()=>show(b.dataset.voiceSite);
  $('voiceKey').oninput=()=>{
    pull?.abort();keys[site]=$('voiceKey').value.trim();changed(true);
@@ -288,7 +284,7 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,le
  return {refresh,
    options(floor){
      if(!settings.enabled)return null;
-     const opts={volume:()=>settings.volume};
+     const opts={};
      const missing=[];
      for(const [role,label] of Object.entries(roles)){
        const conf=config(settings[role],current(role));

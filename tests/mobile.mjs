@@ -815,10 +815,10 @@ for(const auto of [false,true]){
    });
    await page.evaluate(()=>reply('窗外雨声不断，有人敲门。孩子们拍手欢呼。“请进。”'));
    if(!auto)await menuAction(page,el,'menuStart',1);
-   await page.waitForFunction(()=>document.querySelector('#guji-gramophone').shadowRoot.querySelector('#planSource').textContent.includes('429'));
+   await page.waitForFunction(()=>document.querySelector('#guji-gramophone').shadowRoot.querySelector('#notice').textContent.includes('429'));
    await page.evaluate(()=>hooks.CHARACTER_MESSAGE_RENDERED(1,'normal'));
    await page.waitForTimeout(550);
-   const note=await el('planSource').textContent();
+   const note=await el('notice').textContent();
    assert.match(note,/1 楼.*副 API.*限流.*429/);
    assert.doesNotMatch(note,/匹配|检索|处声音|使用本楼记录/);
    assert.equal(await page.evaluate(()=>GujiGramophone.getProgress().state),'idle');
@@ -829,7 +829,7 @@ for(const auto of [false,true]){
    await menuAction(page,el,'menuStart',1);
    await page.waitForFunction(()=>started.length>0);
    assert.equal(requests,2);assert.ok(voices.length>0);assert.deepEqual(sounds,[]);
-   assert.match(await el('planSource').textContent(),/无新增声音/);
+   assert.match(await el('list').textContent(),/本楼暂无配乐或音效/);
  }));
 }
 
@@ -841,7 +841,7 @@ test('下一楼预提取被限流，不打断当前楼的台词，面板重试�
    refused=true;return r.fulfill({status:429,headers:{'access-control-allow-origin':'*'}});
  });
  await page.evaluate(()=>reply('“下一楼。”'));
- await page.waitForFunction(()=>document.querySelector('#guji-gramophone').shadowRoot.querySelector('#planSource').textContent.includes('429'));
+ await page.waitForFunction(()=>document.querySelector('#guji-gramophone').shadowRoot.querySelector('#notice').textContent.includes('429'));
  await page.waitForFunction(()=>GujiGramophone.getProgress().state==='ended',null,{timeout:6500});
  assert.deepEqual(await page.evaluate(()=>started),[0,0,0]);
  await el('orb').tap();await el('fresh').tap();
@@ -865,13 +865,16 @@ for(const auto of [false,true]){
    await page.evaluate(()=>reply('“回来了。”'));
    if(!auto)await menuAction(page,el,'menuStart',1);
    await first;
-   assert.match(await el('planSource').textContent(),/等待副 API 返回.*已等 \d+ 秒/);
+   assert.match(await el('planSource').textContent(),/^test-model · \d+\.\d 秒$/);
    assert.equal(await el('orb').getAttribute('data-state'),'working');
    await visibility(page,true);release();
    await page.waitForFunction(()=>document.querySelector('#guji-gramophone').shadowRoot.querySelector('#orb').dataset.state==='ready');
    await visibility(page,false);await page.waitForTimeout(390);
    assert.equal(voices.length,0);
-   assert.match(await el('planSource').textContent(),/已提取/);
+   assert.match(await el('notice').textContent(),/已提取/);
+   assert.match(await el('planSource').textContent(),/^test-model · \d+\.\d 秒$/);
+   assert.match(await el('castNames').textContent(),/叶申 · 白桦/);
+   assert.match(await el('speechList').textContent(),/第 1–6 字.*\s+回来了。/);
    assert.equal(await el('fresh').isEnabled(),true);
    await menuAction(page,el,'menuStart',1);
    await page.waitForFunction(()=>started.length===1);
@@ -896,7 +899,7 @@ test('提取超过三分钟不提示、不截断，可从面板停止，迟到�
    Date.now=()=>now()+181000;
    document.dispatchEvent(new Event('visibilitychange'));
  });
- await page.waitForFunction(()=>/已等 18[1-9] 秒/.test(document.querySelector('#guji-gramophone').shadowRoot.querySelector('#planSource').textContent));
+ await page.waitForFunction(()=>/^test-model · 18[1-9]\.\d 秒$/.test(document.querySelector('#guji-gramophone').shadowRoot.querySelector('#planSource').textContent));
  assert.equal(await page.evaluate(()=>oldSignal.aborted),false);
  assert.equal(await el('orb').getAttribute('data-state'),'working');
  assert.doesNotMatch(await el('notice').textContent(),/超时|提醒|仍在等待|可随时停止/);
@@ -905,7 +908,7 @@ test('提取超过三分钟不提示、不截断，可从面板停止，迟到�
  await el('fresh').tap();
  assert.equal(await page.evaluate(()=>oldSignal.aborted),true);
  assert.equal(await el('fresh').textContent(),'重新提取本楼');
- assert.match(await el('planSource').textContent(),/已取消提取/);
+ assert.match(await el('notice').textContent(),/已取消提取/);
  await el('close').tap();
  assert.equal(await el('fresh').isEnabled(),true);
  assert.equal(await el('orb').getAttribute('data-state'),'idle');
@@ -931,7 +934,7 @@ test('手动接管自动提取时保留原请求和停止按钮，取消后不�
  await page.waitForTimeout(420);
  assert.equal(plans.length,1);assert.deepEqual(voices,[]);
  assert.equal(await el('orb').getAttribute('data-state'),'idle');
- assert.match(await el('planSource').textContent(),/已取消提取/);
+ assert.match(await el('notice').textContent(),/已取消提取/);
 }));
 test('提取期间正文变更且没有事件，提示与小鸡同时结束',()=>withPanel(async(page,el)=>{
  let release;
@@ -943,7 +946,7 @@ test('提取期间正文变更且没有事件，提示与小鸡同时结束',()=
  await page.evaluate(()=>SillyTavern.getContext().chat[1].mes='新内容');
  release();
  await page.waitForFunction(()=>document.querySelector('#guji-gramophone').shadowRoot.querySelector('#orb').dataset.state==='idle');
- assert.match(await el('planSource').textContent(),/正文已变化/);
+ assert.match(await el('notice').textContent(),/正文已变化/);
  assert.match(await el('notice').textContent(),/已取消/);
  assert.equal(await el('fresh').isEnabled(),true);
  assert.deepEqual(voices,[]);
@@ -959,7 +962,7 @@ test('手动播放受阻仍先提取，重新允许出声后不再请求副 API'
  await menuAction(page,el,'menuStart',1);
  await page.waitForFunction(()=>document.querySelector('#guji-gramophone').shadowRoot.querySelector('#orb').dataset.state==='ready');
  assert.equal(plans.length,1);assert.equal(voices.length,0);
- assert.match(await el('planSource').textContent(),/已提取.*浏览器启动音频超时/);
+ assert.match(await el('notice').textContent(),/已提取.*浏览器启动音频超时/);
  await page.evaluate(()=>window.permit=true);await el('orb').tap();await el('play').tap();
  await page.waitForFunction(()=>started.length===1);
  assert.equal(plans.length,1);assert.deepEqual(voices,[['白桦','收到。']]);
@@ -1049,7 +1052,7 @@ test('双击正文能单独停止未返回的自动提取，不重试、不合�
  await page.evaluate(()=>hooks.CHARACTER_MESSAGE_RENDERED(1,'normal'));
  await page.waitForTimeout(410);
  assert.equal(plans.length,1);assert.deepEqual(voices,[]);
- assert.match(await el('planSource').textContent(),/已取消/);
+ assert.match(await el('notice').textContent(),/已取消/);
  assert.equal(await el('orb').getAttribute('data-state'),'idle');
  assert.equal(await el('fresh').isEnabled(),true);
 }));
@@ -1073,4 +1076,71 @@ test('首段合成时切后台，准备好后等点播放，已合成的句子�
  await menuAction(page,el,'menuToggle',1);
  await page.waitForFunction(()=>started.length===1);
  assert.equal(plans.length,1);assert.deepEqual(voices,[['白桦','等你。']]);
+}));
+
+test('副 API 结束立即列出整楼配音方案，首句未合成也能看到后面的音效与音色',()=>withPanel(async(page,el)=>{
+ const {voices}=await startVoiceSession(page,el,{initial:false,auto:false});
+ const tab=name=>page.locator('[data-tab='+name+']').tap();
+ const text='雨声淅沥，他敲门。“请进。”';
+ let release;
+ const wait=new Promise(done=>release=done);
+ await page.route('https://api.xiaomimimo.com/**',async r=>{
+   if(r.request().method()==='POST')await wait;
+   return r.fallback();
+ });
+ await page.route('https://relay.test/**',r=>{
+   if(r.request().method()==='OPTIONS')return r.fallback();
+   const cues=[
+     {line:1,kind:'music',id:'net',query:'soft piano'},
+     {line:1,kind:'ambient',id:'net',query:'light rain',word:'雨声'},
+     {line:1,kind:'fx',id:'net',query:'door knock',word:'敲门',seconds:1.2},
+     {line:1,kind:'ambient',id:'stop',word:'他敲门'}];
+   const voices=[{line:1,quote:1,speaker:'v1',character:'林舟',tone:'低声'}];
+   return r.fulfill({headers:{'access-control-allow-origin':'*'},json:{content:JSON.stringify({cues,voices})}});
+ });
+ await page.route('https://api.openverse.org/**',r=>r.fulfill({headers:{'access-control-allow-origin':'*'},json:{results:[]}}));
+ await el('orb').tap();await tab('settings');await el('net').check();await el('save').tap();await tab('player');
+ await el('speed').fill('180');await el('speed').blur();
+ await el('close').tap();
+ await page.evaluate(t=>reply(t),text);
+ await menuAction(page,el,'menuStart',1);
+ try{
+   await page.waitForFunction(()=>GujiGramophone.getProgress().state==='loading');
+   await el('orb').tap();
+   assert.deepEqual(voices,[]);assert.deepEqual(await page.evaluate(()=>started),[]);
+   assert.match(await el('planSource').textContent(),/^test-model · \d+\.\d 秒$/);
+   assert.match(await el('floorPlan').textContent(),/1 楼 · 3 处声音/);
+   const list=await el('list').textContent();
+   assert.match(list,/纯音乐 · soft piano.*第 1–14 字/);
+   assert.match(list,/环境声 · light rain.*第 1–5 字/);
+   assert.match(list,/动作音 · door knock.*第 7–10 字.*1.2 秒/);
+   assert.match(await el('castNames').textContent(),/旁白 · 茉莉.*林舟 · 白桦/);
+   assert.match(await el('speechList').textContent(),/林舟 · 白桦.*第 10–14 字.*低声\s+请进。/);
+   await el('cast').tap();
+   for(const width of [390,320]){
+     await page.setViewportSize({width,height:800});
+     assert.equal(await el('queue').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+   }
+ }finally{release()}
+}));
+
+test('旧配音音量同时迁入两路，独立滑杆和淡入淡出刷新后保留',()=>withPanel(async(page,el)=>{
+ await page.evaluate(()=>{
+   const cfg=JSON.parse(localStorage.preferences);
+   delete cfg.narratorVolume;delete cfg.dialogueVolume;
+   localStorage.preferences=JSON.stringify(cfg);
+   localStorage.setItem('gujiAudio.voice.'+cfg.scope+'.settings',JSON.stringify({volume:43}));
+ });
+ await page.reload();await el('orb').tap();
+ for(const role of ['narrator','dialogue'])assert.equal(await el(role+'Volume').inputValue(),'43');
+ for(const [key,value] of [['narratorVolume','23'],['dialogueVolume','79']]){
+   await el(key).fill(value);await el(key).dispatchEvent('change');
+ }
+ await el('player').locator('details').first().locator('summary').tap();
+ await el('fadenarratorIn').fill('0.04');await el('fadenarratorIn').blur();
+ await el('fadedialogueOut').fill('0.08');await el('fadedialogueOut').blur();
+ await page.reload();await el('orb').tap();
+ for(const [id,value] of [['narratorVolume','23'],['dialogueVolume','79'],['fadenarratorIn','0.04'],['fadedialogueOut','0.08']]){
+   assert.equal(await el(id).inputValue(),value);
+ }
 }));
