@@ -87,7 +87,7 @@ test('切歌淡出、环境静音和过期下载',async()=>{
    assert.ok(original.src.until>=1.8);
  }finally{p.interrupt()}
 });
-test('副 API 和素材搜索的密钥及正文分离，只选 CC0',async()=>{
+test('副 API 和素材搜索的密钥及正文分离，保留授权信息并过滤不适合的自动候选',async()=>{
  const old=globalThis.fetch;const sig=new AbortController().signal;
  const settings={base:'https://example.org/v1',key:'key-a',fs:'key-b',rules:'无歌词',model:'test',net:true,hidden:[]};
  const calls=[];
@@ -101,11 +101,11 @@ test('副 API 和素材搜索的密钥及正文分离，只选 CC0',async()=>{
        return Response.json({results:[{id:4,title:'door bell',url:'https://cdn.freesound.org/preview.mp3',duration:3000,license:'cc0'}]});
      }
      const row={id:7,name:'Door bell',duration:3,license:'https://creativecommons.org/publicdomain/zero/1.0/',previews:{'preview-hq-mp3':'https://cdn.freesound.org/ok.mp3'}};
-     return Response.json({results:[row,{...row,license:'by'},{...row,name:'lyrics'},{...row,previews:{'preview-hq-mp3':'https://untrusted.example/clip'}}]});
+     return Response.json({results:[row,{...row,id:8,license:'by'},{...row,name:'lyrics'},{...row,previews:{'preview-hq-mp3':'https://untrusted.example/clip'}}]});
    };
    const a=await analyze(settings,story(['门铃响了。']),[],{},sig);assert.equal(a.length,1);
    const assets=await search('fx',a[0].q,settings,sig);
-   assert.equal(assets.length,1);assert.equal(assets[0].name,'Door bell');
+   assert.equal(assets.length,2);assert.equal(assets[0].name,'Door bell');assert.equal(assets[1].license,'CC BY');
    assert.equal(calls[0][1].headers.Authorization,'Bearer key-a');
    assert.equal(calls[1][1].headers.Authorization,'Token key-b');
    assert.equal(calls[1][0].searchParams.get('query'),'door bell');

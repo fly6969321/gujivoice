@@ -56,7 +56,7 @@ export function normalizeCue(raw,book,assets,online){
  if(!Number.isInteger(at)||at<0||at>=book.total)throw Error('触发字位超出正文');
  const line=book.rows.find(r=>r.end>at).line;
  let id=raw.id;
- const stop=id==='stop'&&kind!=='fx',net=id==='net'&&kind!=='music';
+ const stop=id==='stop'&&kind!=='fx',net=id==='net';
  const q=net?queryText(raw.q||raw.query):'';
  if(net&&(!online||!q))throw Error('请开启在线搜索并检查英文搜索词');
  if(!stop&&!net){
@@ -71,7 +71,8 @@ export function normalizeCue(raw,book,assets,online){
    if(!Number.isInteger(until)||until<=at||until>book.total)throw Error('结束位置应在触发位置之后，且不能超过本楼');
    cue.until=until;
  }
- if(kind==='fx'&&raw.seconds>0)cue.seconds=clamp(raw.seconds,.1,18);
+ if(kind==='fx'&&raw.seconds>0)cue.seconds=clamp(raw.seconds,.1,600);
+ if(kind==='fx'&&raw.startSec!=null&&Number.isFinite(+raw.startSec)&&+raw.startSec>=0)cue.startSec=+raw.startSec;
  if(id==='knock'&&raw.seconds>0)cue.seconds=clamp(raw.seconds,.05,4);
  if(raw.away&&!cue.spatial)cue.spatial='away';
  if(raw.matched&&typeof raw.matched==='string')cue.matched=raw.matched;
@@ -149,6 +150,7 @@ export function bindArrangement({$,bank,cfg,say,guard,preview,quiet,commit,aband
    $('cueLayer').value=c.layer||1;$('cueGain').value=Math.round(c.gain*100);
    $('cueSpace').value=c.spatial||'center';$('cueRoom').value=c.room||'dry';$('cueEffect').value=c.filter||'none';
    $('cuePan').value=Math.round((c.pan||0)*100);
+   $('cueOffset').value=c.startSec??'';$('cueSeconds').value=c.seconds??'';
    $('cueWait').checked=!!c.wait;$('cueDelay').value=c.delay||0;
    $('cueBuzz').value=c.vibrate==null?'auto':c.vibrate?'on':'off';
    locate();$('cueForm').scrollIntoView?.({block:'nearest'});
@@ -160,7 +162,7 @@ export function bindArrangement({$,bank,cfg,say,guard,preview,quiet,commit,aband
      layer:Number($('cueLayer').value),gain:Number($('cueGain').value)/100,pan:Number($('cuePan').value)/100,
      spatial:$('cueSpace').value,room:$('cueRoom').value,filter:$('cueEffect').value,
      delay:Number($('cueDelay').value),wait:$('cueWait').checked,vibrate:$('cueBuzz').value==='auto'?undefined:$('cueBuzz').value==='on',
-     q:old?.q,seconds:old?.id===id?old.seconds:undefined},book(),bank.assets,cfg.net);
+     q:old?.q,startSec:$('cueOffset').value||undefined,seconds:$('cueSeconds').value||undefined},book(),bank.assets,cfg.net);
  }
  function accept(){
    if($('cueForm').hidden)return;

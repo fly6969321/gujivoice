@@ -1,4 +1,4 @@
-import {channels,story,hash,rules,offline,analyze,request,clamp} from './score.js';
+import {channels,story,hash,rules,completePlan,analyze,request,clamp} from './score.js';
 import {bindMaterials} from './materials.js';
 import {mount,icon} from './panel.js';
 import {Bank,search,measure} from './library.js';
@@ -59,7 +59,12 @@ function init(){
    context().extensionSettings[moduleName]=values;context().saveSettingsDebounced();
  }
  let secrets={};try{secrets=JSON.parse(sessionStorage.getItem(tokenSlot)||'{}')}catch{}
- cfg.key=secrets.base===cfg.base?secrets.key||'':'';cfg.fs=secrets.fs||'';
+ cfg.key=secrets.base===cfg.base?secrets.key||'':'';
+ const fsSlot=tokenSlot+'.freesound';
+ let remembered='';
+ try{remembered=localStorage.getItem(fsSlot)||''}catch{}
+ cfg.fs=remembered||secrets.fs||'';
+ $('keepFs').checked=!!remembered;
  if(upgrading||!previous.scope||!previous.readMode)persist();
  const history=[];
  const say=t=>{
@@ -79,7 +84,7 @@ function init(){
 
  const player=new Player(cfg,bank,paint);
  function showSource(result=''){
-   $('planSource').textContent=result||(cfg.ai?'副 API · '+(cfg.model||'请选择中转站和模型'):'离线匹配 · 需要副模型时，请在设置中开启副 API');
+   $('planSource').textContent=result||(cfg.ai?'副 API · '+(cfg.model||'请选择中转站和模型'):cfg.net?'自动匹配与联网补音':'离线匹配 · 需要副模型时，请在设置中开启副 API');
  }
  showSource();
  function warn(text){
@@ -171,7 +176,7 @@ function init(){
      const provider=cfg.fs?'Freesound':'Openverse';
      const ready=report?.source?'已就绪 · '+report.source:report?.name?'本地素材':'';
      const state=error||ready||(val?'正在搜索 · '+provider:'待加载');
-     const note=[cue.id==='net'?[cue.q,state].join(' · '):error||ready,
+     const note=[cue.id==='net'?[cue.q,state].join(' · '):error||ready,report?.startSec!=null?'从 '+report.startSec.toFixed(1)+' 秒截取':'',
        cue.skipped&&!error?'已错过触发字，点段落重播':''].filter(Boolean).join(' · ');
      const ops=[['第 '+cue.line+' 段',()=>jump(cue.at)]];
      if(cue.id!=='stop'&&active?.floor)ops.unshift([error?'重试试听':'试听',()=>previewCue(cue)]);
@@ -236,10 +241,10 @@ function init(){
  }
  async function preparePlan(goal,beds,signal,force=false){
    const assets=bank.assets,model=cfg.ai;
-   const key=goal.identity+':'+hash(JSON.stringify(['v8',model?[cfg.model,siteKey(context(),cfg),cfg.rules,cfg.net,cfg.intimate]:null,
+   const key=goal.identity+':'+hash(JSON.stringify(['v9',cfg.net,model?[cfg.model,siteKey(context(),cfg),cfg.rules,cfg.net,cfg.intimate]:null,
      assets.map(v=>[v.id,v.kind,v.name,v.group,v.manual,v.loop]),Object.values(beds).map(keyOf)]));
    const manualKey='edit:'+goal.identity;
-   const mode=model?'副 API · '+cfg.model:'离线匹配';
+   const mode=model?'副 API · '+cfg.model:cfg.net?'自动匹配与联网补音':'离线匹配';
    if(!force){
      const manual=await bank.getScore(manualKey).catch(()=>null);
      if(manual){
@@ -254,10 +259,11 @@ function init(){
    let plan;
    try{
      if(model&&(!cfg.model||(cfg.site==='manual'&&!cfg.base)))throw Error('请先选择中转站和模型');
-     plan=model?await analyze(cfg,goal.book,assets,beds,signal):offline(goal.book,beds,assets);
+     const modelPlan=model?await analyze(cfg,goal.book,assets,beds,signal):null;
+     plan=completePlan(goal.book,beds,assets,cfg.net,modelPlan);
    }catch(e){
      signal.throwIfAborted();
-     return {failed:true,plan:offline(goal.book,beds,assets),status:'副 API 提取失败，已改用离线匹配 · '+message(e)};
+     return {failed:true,plan:completePlan(goal.book,beds,assets,cfg.net),status:'副 API 提取失败，已改用'+(cfg.net?'自动':'离线')+'匹配 · '+message(e)};
    }
    signal.throwIfAborted();
    if(goal.valid()){
@@ -285,7 +291,7 @@ function init(){
    if(goal.floor&&!carry)close();
    paint('begin');
    $('play').disabled=$('fresh').disabled=true;
-   say(cfg.ai?'正在整理本轮声音…':'正在加载本地素材…');
+   say(cfg.ai?'正在整理本轮声音…':cfg.net?'正在匹配声音…':'正在加载本地素材…');
    showSource(goal.id+' 楼 · 正在匹配声音…');
    try{
      // Mark the chosen character while the model and clips are loading.
@@ -392,6 +398,9 @@ function init(){
    resetGestures();Object.assign(cfg,val);prefs.refresh();scan();
    persist();
    sessionStorage.setItem(tokenSlot,JSON.stringify({base:val.base,key:val.key,fs:val.fs}));
+   if($('keepFs').checked&&val.fs)localStorage.setItem(fsSlot,val.fs);
+   else if(remembered)localStorage.removeItem(fsSlot);
+   remembered=$('keepFs').checked?val.fs:'';
    if(!active)showSource();
    renderLibrary();say('已保存，提取设置在下次分析时生效');
  });
@@ -432,7 +441,7 @@ function init(){
    signal.throwIfAborted();
    if(player.cues.includes(cue)&&existing?.error&&player.clips.get(key)===existing){
      player.clips.set(key,clip);
-     player.reports.set(key,{name:clip.item.name,source:clip.source||clip.item.source,fallback:clip.fallback});
+     player.reports.set(key,{name:clip.item.name,source:clip.source||clip.item.source,fallback:clip.fallback,startSec:clip.startSec});
      timeline();
    }
    const ac=previewCtx,src=ac.createBufferSource(),start=ac.currentTime+(cue.delay||0);
@@ -530,13 +539,15 @@ function init(){
    const {signal}=checkCtl=new AbortController();
    const fs=$('fs').value.trim(),provider=fs?'Freesound':'Openverse';
    const label=$('soundTest');
-   const report=text=>{label.hidden=false;label.textContent=provider+' · '+text};
+   let used=provider;
+   const report=text=>{label.hidden=false;label.textContent=used+' · '+text};
    report('正在测试搜索…');
    try{
      // Deliberately bypass caches and local fallback: this tests the entered key.
      const list=await search('fx','knock',{fs,intimate:false,hidden:[]},signal);
      signal.throwIfAborted();
-     if(!list.length){report('搜索已连通，敲门声没有可用的 CC0 预览');return}
+     if(list[0]?.source)used=list[0].source;
+     if(!list.length){report('搜索已连通，敲门声没有可用的预览');return}
      report('搜索成功，正在检查音频…');
      const ac=previewCtx??=new AudioContext();
      for(const item of list.slice(0,2)){
@@ -544,7 +555,7 @@ function init(){
          try{
            await bank.read({...item,link},ac,signal);
            signal.throwIfAborted();
-           const hint=!$('net').checked?'请开启自动搜索':!$('ai').checked?'自动补音效还需开启副 API':'';
+           const hint=!$('net').checked?'请开启自动搜索':'';
            report('搜索、下载和解码正常'+(hint?' · '+hint:'')+(fs!==cfg.fs?' · 记得保存设置':''));
            return;
          }catch{signal.throwIfAborted()}
@@ -555,16 +566,20 @@ function init(){
  });
  let lastHeard=null,results=[];
  function reference(item){
-   return item.source?item.source+' · '+item.credit+' · CC0':item.url?'按需加载':item.author?'导入 · '+item.author:'本地导入';
+   return item.source?[item.source,item.credit,item.license||'CC0'].filter(Boolean).join(' · '):item.url?'按需加载':item.author?'导入 · '+item.author:'本地导入';
  }
  function drawResults(){
    const found=$('found');found.replaceChildren();
-   for(const item of results)row(found,item.name,reference(item)+' · '+Math.round(item.duration)+' 秒',[
+   for(const item of results)row(found,item.name,reference(item)+(item.duration?' · '+Math.round(item.duration)+' 秒':''),[
      ['试听',()=>listen(item)],
      ['收录',async()=>{
-       if(lastHeard?.ref!==item.ref)throw Error('请先试听本条素材，确认内容合适');
-       if(item.kind==='music'&&!confirm('确认这首曲子没有歌词、哼唱或其他人声？'))return;
-       const chosen=await bank.add(item,lastHeard.bytes);renderLibrary();say('已收录 '+chosen.name);
+       if(bank.info.some(i=>!i.temporary&&i.ref===item.ref)){say('这条声音已经收录');return}
+       const signal=findCtl.signal;
+       say('正在收录…');
+       const bytes=lastHeard?.ref===item.ref?lastHeard.bytes:(await bank.read(item,decoder(),signal,true)).bytes;
+       signal.throwIfAborted();
+       if(bank.info.some(i=>!i.temporary&&i.ref===item.ref))return;
+       const chosen=await bank.add(item,bytes);renderLibrary();say('已收录 '+chosen.name);
      }],['屏蔽',()=>hide(item)]
    ],item.homepage);
  }
@@ -579,7 +594,7 @@ function init(){
  }
  function renderLibrary(){
    updateUsage();
-   $('source').textContent=(cfg.fs?'Freesound':'Openverse')+' · 仅搜索 CC0 素材，请试听后再收录';
+   $('source').textContent=cfg.fs?'Freesound · 可直接收录':'Openverse · 未使用 Freesound Key';
    materials.render();$('cached').replaceChildren();
    for(const item of bank.info.filter(i=>i.temporary&&!i.forUrl&&!i.pack&&(!i.explicit||cfg.intimate)))row($('cached'),item.name,reference(item),[
      ['试听',()=>listen(item)],['收录',async()=>{
@@ -598,12 +613,14 @@ function init(){
    const {signal}=findCtl;say('正在搜索…');
    results=[];drawResults();
    const items=await search($('kind').value,$('query').value,cfg,signal,true);
+   if(!signal.aborted)$('source').textContent=items[0]?.source==='Wikimedia'?'Openverse 已限流，已切换 Wikimedia':(cfg.fs?'Freesound':'Openverse')+' · '+items.length+' 条';
    if(signal.aborted)return;
-   results=items;drawResults();say(items.length?'找到 '+items.length+' 条候选，收录前请先试听':'未找到可用音频，试试更短的英文关键词');
+   results=items;drawResults();say(items.length?'找到 '+items.length+' 条候选':'未找到可用音频，试试更短的关键词');
  });
+ const decoder=()=>typeof OfflineAudioContext==='function'?new OfflineAudioContext(2,1,24000):previewCtx??=new AudioContext();
  const materials=bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,reference,redraw:renderLibrary,measure,
    change:()=>{if(active||run||editor)stop();else endPreview();persist();renderLibrary()},
-   decoder:()=>typeof OfflineAudioContext==='function'?new OfflineAudioContext(2,1,24000):previewCtx??=new AudioContext()});
+   decoder});
  bindPacks({$,ctx:context,guard,say,materials});
  ready.then(renderLibrary);
  root.querySelector('[data-tab="sounds"]').addEventListener('click',renderLibrary);

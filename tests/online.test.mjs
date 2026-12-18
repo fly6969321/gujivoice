@@ -22,7 +22,7 @@ test('先用原搜索词，未命中再精简，只有同类声音才有本地�
  assert.equal(matchingClip(cue('door knock','ambient'),catalogue),null);
  assert.equal(matchingClip(cue('low heartbeat'),catalogue),null);
 });
-test('第一次未命中后重搜，首选预览损坏再换格式，始终仅选 CC0 且不向预览传 Key',async t=>{
+test('第一次未命中后重搜，首选预览损坏再换格式，不向预览传 Key',async t=>{
  const b=harness(),queries=[],urls=[];
  const ac={async decodeAudioData(bytes){
    assert.equal(bytes.byteLength,2);
@@ -37,7 +37,7 @@ test('第一次未命中后重搜，首选预览损坏再换格式，始终仅�
      queries.push(u.searchParams.get('query'));
      const row={id:123,name:'wood footsteps',license:'https://creativecommons.org/publicdomain/zero/1.0/',duration:3,
        previews:{'preview-hq-mp3':src,'preview-hq-ogg':other}};
-     return Response.json({results:queries.length===1?[{...row,license:'by'}]:[row]});
+     return Response.json({results:queries.length===1?[]:[row]});
    }
    assert.equal(opt.headers?.Authorization,undefined);
    urls.push(u.href);
@@ -65,7 +65,7 @@ test('不合适的音源无法通过重试绕开限制，跳楼后不再搜',asy
    sent++;
    return Response.json({results:[{id:2,name:'example',is_explicit:true,license:'Creative Commons 0',duration:1,previews:{'preview-hq-mp3':src}}]});
  });
- await assert.rejects(b.resolve(cue('soft slow breathing'),{},signal),/CC0/);
+ await assert.rejects(b.resolve(cue('soft slow breathing'),{},signal),/没有匹配/);
  assert.equal(sent,3);
  b.cfg.intimate=true;
  assert.equal((await b.resolve(cue('soft slow breathing'),{},signal)).item.explicit,true);

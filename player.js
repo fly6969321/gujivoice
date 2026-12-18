@@ -1,7 +1,10 @@
 import {route,timing,buzz} from './acoustics.js';
 import {finalBeds,clamp} from './score.js';
 const cueBus=c=>c.kind==='fx'&&c.wait?'wait':c.kind;
-export const keyOf=c=>c.id==='net'?c.kind+'|'+c.q:c.id;
+export const keyOf=c=>{
+ const key=c.id==='net'?c.kind+'|'+c.q:c.id;
+ return c.kind==='fx'&&(c.startSec!=null||c.seconds)?key+'|'+(c.startSec??'auto')+'|'+(c.seconds??'auto'):key;
+};
 function fade(gain,level,now,duration){
  if(gain.cancelAndHoldAtTime)gain.cancelAndHoldAtTime(now);
  else{const v=gain.value;gain.cancelScheduledValues(now);gain.setValueAtTime(v,now)}
@@ -38,7 +41,7 @@ export class Player{
    // Loopable actions are short, bounded cues. A one-shot never repeats.
    const repeat=packFx&&clip.item.loop;
    const duration=clip.buffer.duration-clip.offset||3;
-   const cap=packFx?Math.min(c.seconds||(c.wait?18:12),18):c.seconds||Infinity;
+   const cap=c.seconds||(packFx?(c.wait?18:12):Infinity);
    const len=Math.max(.01,repeat&&c.seconds?cap:Math.min(duration,cap));
    src.buffer=clip.buffer;src.loop=loop||!!(repeat&&len>duration);
    if(src.loop&&!loop)src.loopStart=clip.offset;
@@ -95,6 +98,9 @@ export class Player{
      const ahead=c.id.startsWith('ref-')?Math.max(18,this.cfg.speed*.32):c.id==='net'?horizon:Math.max(horizon,160);
      return c.id!=='stop'&&c.at>=pos&&c.at<=pos+ahead;
    }));
+   // Prime immediate one-shots before long background downloads.
+   const first=c=>c.kind==='fx'&&c.at<=pos+Math.max(4,this.cfg.speed/15);
+   list.sort((a,b)=>Number(first(b))-Number(first(a)));
    const needed=new Set(list.map(keyOf));
    for(const [k,value] of this.clips)if(!needed.has(k)){
      value.controller?.abort();this.clips.delete(k);
@@ -113,7 +119,7 @@ export class Player{
        if(signal.aborted||this.clips.get(k)!==pending)return;
        this.clips.set(k,clip);
        // Keep the result after large decoded buffers leave the preload window.
-       this.reports.set(k,{name:clip.item?.name,source:clip.source||clip.item?.source,fallback:clip.fallback});
+       this.reports.set(k,{name:clip.item?.name,source:clip.source||clip.item?.source,fallback:clip.fallback,startSec:clip.startSec});
        if(this.state==='playing'&&cue.kind!=='fx')this.syncLoops();
        this.paint('clip');
      }).catch(e=>{
@@ -130,7 +136,7 @@ export class Player{
    const current=this.signal;
    this.preload(this.position,current);
    this.paint('load');
-   const early=[...Object.values(finalBeds(cues,previous,this.position)),...cues.filter(c=>c.at>=this.position&&c.at<this.position+Math.max(1,this.cfg.speed/30))];
+   const early=[...Object.values(finalBeds(cues,previous,this.position)),...cues.filter(c=>c.at>=this.position&&c.at<this.position+Math.max(4,this.cfg.speed/15))];
    const timeoutMs=early.some(c=>c.id==='net'||c.id.startsWith('ref-'))?5200:2400;
    let timeout;
    try{

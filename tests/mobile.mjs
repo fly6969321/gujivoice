@@ -225,3 +225,19 @@ test('双文件入库、分组与单条开关、编辑、重载、试听和删�
  await page.reload();await show();
  assert.equal(await library.locator('.sound-group').count(),0);
 }));
+
+test('匿名检索用正确页长与中文关键词，不强制试听，可直接收录并显示来源',()=>withPanel(async(page,el)=>{
+ const queries=[],headers={'access-control-allow-origin':'*'};
+ await page.route('https://api.openverse.org/**',r=>{
+   queries.push(new URL(r.request().url()).searchParams);
+   return r.fulfill({headers,json:{results:[{id:'x',title:'Door opening',url:'https://cdn.freesound.org/door.wav',duration:1000,license:'by',license_version:'4.0'}]}});
+ });
+ await page.route('https://cdn.freesound.org/**',r=>r.fulfill({headers,contentType:'audio/wav',body:wav()}));
+ await el('orb').tap();await page.locator('[data-tab=sounds]').tap();
+ await el('kind').selectOption('fx');await el('query').fill('开门');await el('search').tap();
+ await el('found').getByText('收录',{exact:true}).tap();
+ await el('libraryCount').filter({hasText:'共 1 条'}).waitFor();
+ assert.equal(queries[0].get('q'),'door open');assert.equal(queries[0].get('page_size'),'20');
+ assert.ok(!queries[0].has('category')&&!queries[0].has('license'));
+ assert.match(await el('mine').textContent(),/CC BY 4\.0/);assert.equal(await page.evaluate(()=>played.length),0);
+}));

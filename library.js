@@ -1,3 +1,4 @@
+import {excerpt} from './excerpt.js';
 import {normalize,groupOf,fetchAudio,publicLink} from './assets.js';
 import {checkLength} from './importer.js';
 import {hash,queryText} from './score.js';
@@ -30,6 +31,15 @@ function safeClip(url){
 // Freesound requires every term by default. Keep the exact query first, then
 // remove nonessential descriptors or try a conservative synonym on a miss.
 const aliases=[
+ [/\bchildren\b.*\b(chatter|talking|murmur)\b/,'children talking','kids classroom'],
+ [/\bchildren\b.*\bcheer/,'kids cheering','children applause'],
+ [/\b(single clap|hand clap)\b/,'hand clap','clap'],
+ [/\b(door creak|creaking door)\b/,'creaking door','door squeak'],
+ [/\b(jacket pat|coat rustle|cloth rustle)\b/,'clothing movement','fabric rustle'],
+ [/\bhands? pockets?\b/,'pocket clothing','clothes rustle'],
+ [/\b(shoe scuff|shoe skid)\b/,'shoe scrape','footstep'],
+ [/\bwinter wind|\bwind gust/,'wind blowing','wind'],
+ [/\bpiano\b/,'piano instrumental','piano'],
  [/\bdoor ?bell\b/,'doorbell','door bell'],[/\bknock(?:ing)?\b/,'door knock','knock'],
  [/\bfootsteps?\b/,'footsteps','walking'],[/\bheartbeat\b/,'heartbeat','heart beat'],
  [/\bkiss(?:ing|es)?\b/,'kiss','kissing'],[/\bbreath(?:e|ing|s)?\b/,'breathing','breath'],
@@ -88,47 +98,115 @@ export function matchingClip(c,assets){
  const [,pattern,cn]=match;
  return user.find(a=>cn.test(a.name)||pattern.test(a.name.toLowerCase().replace(/[_-]+/g,' ')))||null;
 }
-const badTag=/\b(speech|talking|narration|voiceover|voice-over|dialogue|spoken|lyrics|vocal|choir|singing|humming|rapper)\b/;
+const translated=[
+ [/掌声|鼓掌/,'applause'],[/拍手|击掌/,'single clap'],[/欢呼/,'cheering'],[/交谈|聊天|嘈杂|喧闹|说话/,'chatter'],
+ [/小孩|儿童|孩子/,'children'],[/门铃/,'door bell'],[/敲门/,'door knock'],[/门锁/,'door lock'],
+ [/吱呀|嘎吱|门轴/,'door creak'],[/开门|推门/,'door open'],[/关门/,'door close'],[/高跟鞋/,'high heels'],
+ [/脚步|走路/,'footsteps'],[/奔跑|跑步/,'running footsteps'],[/拉链/,'zipper'],[/衣料|衣服/,'cloth rustle'],
+ [/口袋/,'hands pockets'],[/倒水/,'pour water'],[/键盘/,'keyboard typing'],[/翻书|翻页/,'page turn'],
+ [/手机|消息提示/,'notification'],[/心跳/,'heartbeat'],[/呼吸/,'breathing'],[/接吻|亲吻/,'kiss'],
+ [/窗.*雨|雨.*窗/,'rain window'],[/雨/,'rain'],[/雷/,'thunder'],[/风/,'wind'],[/海浪/,'waves'],
+ [/森林/,'forest'],[/鸟叫|鸟鸣/,'birds'],[/咖啡/,'cafe'],[/街道|马路/,'street traffic'],
+ [/钢琴/,'piano'],[/吉他/,'guitar'],[/小提琴/,'violin'],[/轻音乐|纯音乐/,'instrumental']
+];
+function manualQuery(value){
+ const term=String(value||'').trim().slice(0,85);
+ if(!/[\u3400-\u9fff]/.test(term))return queryText(term);
+ const hit=translated.find(([re])=>re.test(term))?.[1];
+ if(!hit)return term;
+ const prefix=/孩子|儿童|小孩/.test(term)&&hit!=='children'?'children ':
+   /悲伤|忧伤/.test(term)?'sad ':/温柔|舒缓|轻柔/.test(term)?'soft ':/欢快|轻快/.test(term)?'happy ':'';
+ return prefix+hit;
+}
+const noMusic=/\b(lyrics?|vocals?|choir|singing|humming|rapper|rapping|song|singalong|karaoke)\b/i;
+const narration=/\b(narrat\w*|voice[ -]?over|monologue|podcast|audiobook|interview|recitation|dialogue)\b/i;
+const chatter=/\b(talk\w*|speech|spoken|chatter\w*|voices?|chatting|conversation)\b/;
+const people=/\b(crowd|walla|children|child|kids?|chatter|conversation|talking|murmur|cheer\w*|classroom|cafe|school|babble|people|playground|market|laughter)\b/;
+function licenseLabel(v){
+ const license=String(v.license||'').trim();
+ const code=license.match(/creativecommons\.org\/licenses\/([\w-]+)\/([\d.]+)/i);
+ if(code)return 'CC '+code[1].toUpperCase()+' '+code[2];
+ if(/publicdomain\/zero|creative commons 0|^cc0$/i.test(license))return 'CC0';
+ return [/^by/i.test(license)?'CC '+license.toUpperCase():license,v.license_version].filter(Boolean).join(' ')||'许可见来源';
+}
+const backoff=new Map();
+async function commons(q,signal){
+ const url=new URL('https://commons.wikimedia.org/w/api.php');
+ url.search=new URLSearchParams({origin:'*',action:'query',format:'json',formatversion:2,generator:'search',
+   gsrsearch:'filetype:audio '+q,gsrnamespace:6,gsrlimit:20,prop:'imageinfo',iiprop:'url|mime|size|extmetadata',
+   iiextmetadatafilter:'LicenseShortName|Artist'});
+ const rsp=await fetch(url,{...opt,signal:AbortSignal.any([signal,AbortSignal.timeout(8500)])});
+ if(!rsp.ok)throw Error('Openverse 搜索已限流，Wikimedia HTTP '+rsp.status);
+ const data=await rsp.json();
+ if(data.error)throw Error('Openverse 搜索已限流，Wikimedia 暂时繁忙');
+ return (data.query?.pages||[]).flatMap(page=>{
+   const f=page.imageinfo?.[0],name=page.title.replace(/^File:/,'');
+   if(!f||!f.mime?.startsWith('audio/')||/^(?:LL-|[a-z]{2,3}[-_](?:[a-z]{2}[-_])?|pronunciation|lingua)/i.test(name))return [];
+   if(!q.toLowerCase().split(' ').some(word=>name.toLowerCase().includes(word.replace(/s$/,''))))return [];
+   return [{id:page.pageid,title:name,url:f.url,foreign_landing_url:f.descriptionurl,duration:f.duration*1000,
+     license:f.extmetadata?.LicenseShortName?.value,creator:f.extmetadata?.Artist?.value?.replace(/<[^>]+>/g,'').slice(0,100)}];
+ });
+}
 export async function search(kind,query,cfg,signal,manual=false){
- const q=queryText(query);
- if(!q)throw Error('请输入简短的英文搜索词');
+ const q=manual?manualQuery(query):queryText(query);
+ if(!q)throw Error('请输入搜索词');
  const fs=!!cfg.fs;
- const [lo,hi]=kind==='fx'?[.08,18]:kind==='music'?[12,240]:[3,150];
  const url=new URL(fs?'https://freesound.org/apiv2/search/':'https://api.openverse.org/v1/audio/');
  const sensitive=!!cfg.intimate&&kind==='fx';
  const term=kind==='music'&&!/instrumental/i.test(q)?q+' instrumental':q;
- url.search=new URLSearchParams(fs?{query:term,filter:'license:"Creative Commons 0" duration:['+lo+' TO '+hi+']',
+ url.search=new URLSearchParams(fs?{query:term,
    fields:'id,name,username,duration,license,previews,tags,description,url,avg_rating,num_ratings,is_explicit',page_size:'30'}
-  :{q:term,license:'cc0',...(sensitive?{mature:'true'}:{}),category:kind==='music'?'music':'sound_effect',page_size:'30'});
- const provider=fs?'Freesound':'Openverse';
- let rsp;
- try{
-   rsp=await fetch(url,{...opt,signal:AbortSignal.any([signal,AbortSignal.timeout(11000)]),headers:fs?{Authorization:'Token '+cfg.fs}:{}});
- }catch(e){
-   signal.throwIfAborted();
-   throw Error(provider+(e.name==='TimeoutError'?' 搜索超时':' 无法连接，请检查网络或跨域限制'));
+  :{q:term,...(sensitive?{mature:'true'}:{}),page_size:'20'});
+ let provider=fs?'Freesound':'Openverse';
+ let list;
+ if((backoff.get(provider)||0)<=Date.now()){
+   let rsp;
+   try{
+     rsp=await fetch(url,{...opt,signal:AbortSignal.any([signal,AbortSignal.timeout(11000)]),headers:fs?{Authorization:'Token '+cfg.fs}:{}});
+   }catch(e){
+     signal.throwIfAborted();
+     throw Error(provider+(e.name==='TimeoutError'?' 搜索超时':' 无法连接，请检查网络或跨域限制'));
+   }
+   if(fs&&[401,403].includes(rsp.status))throw Error('Freesound 密钥无效或无权限，请填写 Client secret/Api key');
+   if(rsp.status===429&&!fs){
+     const retry=Number(rsp.headers?.get('Retry-After'))||600;
+     backoff.set(provider,Date.now()+Math.min(86400,retry)*1000);
+   }else{
+     if(rsp.status===429)throw Error(provider+' 请求过于频繁，请稍后再试');
+     if(!rsp.ok)throw Error(provider+' 返回 HTTP '+rsp.status);
+     list=(await rsp.json()).results||[];
+   }
  }
- if(fs&&[401,403].includes(rsp.status))throw Error('Freesound 密钥无效或无权限，请填写 Client secret/Api key');
- if(rsp.status===429)throw Error(provider+' 请求过于频繁，请稍后再试');
- if(!rsp.ok)throw Error(provider+' 返回 HTTP '+rsp.status);
- const list=(await rsp.json()).results||[];
- return list.flatMap(v=>{
-   if(fs?!/^(?:https?:\/\/(?:www\.)?creativecommons\.org\/publicdomain\/zero\/1\.0(?:\/.*)?|Creative Commons 0|CC0)$/i.test(v.license):v.license!=='cc0')return [];
+ if(!list){provider='Wikimedia';list=await commons(term,signal)}
+ const terms=q.toLowerCase().split(/\s+/).filter(Boolean);
+ const candidates=list.flatMap(v=>{
    const name=String(v.name||v.title||q).slice(0,120);
    const links=fs?['preview-hq-mp3','preview-hq-ogg','preview-lq-mp3'].map(k=>safeClip(v.previews?.[k])).filter(Boolean):[safeClip(v.url)];
    const [link,alternate]=links;
    const duration=Number(v.duration)/(fs?1:1000);
-   const words=(name+' '+(v.tags||[]).map(t=>t.name||t).join(' ')+' '+(v.description||'')).toLowerCase();
-   const source=provider;
-   const ref=source+'/'+v.id;
-   if(!link||!Number.isFinite(duration)||duration<lo||duration>hi||cfg.hidden?.includes(ref))return [];
+   const tags=(v.tags||[]).map(t=>t.name||t).join(' ');
+   const words=(name+' '+tags+' '+(v.description||'')).toLowerCase().replace(/[_-]/g,' ').replace(/\b(?:no|without) (?:lyrics|vocals|singing|speech)\b/g,'');
+   const ref=provider+'/'+v.id;
+   if(!link||duration>600||cfg.hidden?.includes(ref))return [];
    const explicit=!!(v.is_explicit||v.mature||/\b(nsfw|erotic|sexual|moaning)\b/.test(words));
    if(explicit&&!sensitive)return [];
-   if(!manual&&(badTag.test(words)||v.num_ratings>=3&&v.avg_rating<2.5))return [];
-   const match=q.toLowerCase().split(' ').filter(t=>words.includes(t)).length;
-   return [{kind,name,link,alternate,source,ref,explicit,duration,credit:String(v.username||v.creator||''),
-     homepage:safeClip(v.url&&fs?v.url:v.foreign_landing_url),score:match*3+(Number(v.avg_rating)||0)*.22+(kind!=='fx'&&words.includes('loop')?1:0)}];
- }).sort((a,b)=>b.score-a.score);
+   const crowd=people.test(q.toLowerCase())&&kind!=='music';
+   if(!manual){
+     if(narration.test(words)||noMusic.test(words)||(!crowd&&chatter.test(words)))return [];
+     if(kind==='music'&&((duration>0&&duration<10)||!/\b(piano|instrumental|guitar|violin|orchestral|classical|soundtrack|lofi|music)\b/.test(words)))return [];
+     if(kind!=='music'&&/\b(soundtrack|guitar solo|instrumental song|melody|music loop)\b/.test(words))return [];
+     if(provider==='Wikimedia'&&/\b(screaming|horror|monster|growl)\b/.test(words)&&!/\b(screaming|horror|monster|growl)\b/.test(q))return [];
+   }
+   const title=name.toLowerCase().replace(/[_-]/g,' ');
+   const match=terms.reduce((n,t)=>n+(title.includes(t)?4:words.includes(t)?2:0),0);
+   const score=match+(Number(v.avg_rating)||0)*.22+(kind!=='fx'&&words.includes('loop')?1:0)
+      +(title.includes(q.toLowerCase())?2:0)+(kind==='music'&&/instrumental|solo piano/.test(words)?2:0)
+      -(crowd&&/english|russian|german|french|spanish|intelligible|conversation/.test(words)?2:0)
+      -(kind==='fx'&&duration>60?.5:0)-(v.num_ratings>=3&&v.avg_rating<2.5?4:0);
+   return [{kind,name,link,alternate,source:provider,ref,explicit,duration:duration>0?duration:0,
+     credit:String(v.username||v.creator||''),license:licenseLabel(v),homepage:safeClip(v.url&&fs?v.url:v.foreign_landing_url),score}];
+ });
+ return candidates.sort((a,b)=>b.score-a.score);
 }
 export function measure(buffer,kind) {
  const data=buffer.getChannelData(0);
@@ -273,7 +351,7 @@ export class Bank{
    }else bytes=await this.db('clips','get',item.id);
    if(!bytes||bytes.byteLength>24*mb)throw Error('请选择 24 MB 以内的音频');
    signal.throwIfAborted();
-   const decoder=item.duration>30&&typeof OfflineAudioContext==='function'?new OfflineAudioContext(2,1,24000):ac;
+   const decoder=(item.duration>30||bytes.byteLength>1000000)&&typeof OfflineAudioContext==='function'?new OfflineAudioContext(2,1,item.kind==='fx'?16000:24000):ac;
    const buffer=await decoder.decodeAudioData(keep?bytes.slice(0):bytes);
    signal.throwIfAborted();
    checkLength(item.kind,buffer.duration);
@@ -296,17 +374,28 @@ export class Bank{
    return slot;
  }
  async resolve(c,ac,signal,urgent=false){
+   const clip=await this.resolveFull(c,ac,signal,urgent);
+   signal.throwIfAborted();
+   return excerpt(c,clip,ac);
+ }
+ async resolveFull(c,ac,signal,urgent=false){
    if(c.id!=='net'){
     const item=this.assets.find(v=>v.id===c.id&&v.kind===c.kind);
     if(!item)throw Error('素材已移除');
     return this.read(item,ac,signal);
    }
-   if(!this.cfg.net||!c.q||c.kind==='music')throw Error('在线选音已关闭');
+   if(!this.cfg.net||!c.q)throw Error('在线选音已关闭');
    const local=matchingClip(c,this.assets);
-   if(local){
+   const precise=local&&(local.name.toLowerCase()===c.q.toLowerCase()||/^(?:door knock|knock|footsteps|door open|door close|rain|rain window|thunder)$/i.test(c.q));
+   if(precise){
      try{return await this.read(local,ac,signal)}catch{signal.throwIfAborted()}
    }
-   return this.remote(c,ac,signal);
+   try{return await this.remote(c,ac,signal)}
+   catch(e){
+     signal.throwIfAborted();
+     if(!local||precise)throw e;
+     return {...await this.read(local,ac,signal),fallback:true};
+   }
  }
  async remote(c,ac,signal){
    const id='temp-'+hash(c.kind+'|'+c.q+'|'+!!this.cfg.fs+'|'+!!this.cfg.intimate);
@@ -337,10 +426,10 @@ export class Bank{
            failure=e.name==='TypeError'?'音源无法访问或跨域受限':e.name==='EncodingError'?'浏览器无法解码':e.name==='TimeoutError'?'音频加载超时':e.message;
          }
        }
-       if(tried.size>=3)break;
+       if(tried.size>=10)break;
      }
-     if(tried.size>=3)break;
+     if(tried.size>=10)break;
    }
-   throw Error(failure||'没有匹配的 CC0 音效');
+   throw Error(failure||'没有匹配的录音');
  }
 }

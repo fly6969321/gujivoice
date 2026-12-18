@@ -17,7 +17,8 @@ test('标签解析绑定本地素材、等待动作和指定字区间，不执�
  assert.throws(()=>readPlan(tags.replace('推开门','(.*)+'),b,catalogue,false));
  assert.throws(()=>readPlan('<SFX>[src=敲门, regex=/敲门/]</SFX>',b,catalogue,false),/找不到/);
  assert.throws(()=>normalizeCue({at:9,id:'dusk',kind:'music',until:5},b,catalogue,false));
- assert.throws(()=>normalizeCue({at:5,id:'net',kind:'music',q:'test'},b,catalogue,true));
+ assert.equal(normalizeCue({at:5,id:'net',kind:'music',q:'soft piano'},b,catalogue,true).q,'soft piano');
+ assert.throws(()=>normalizeCue({at:5,id:'net',kind:'music',q:'soft piano'},b,catalogue,false));
 });
 test('两条环境声独立起止，等待音、延迟和空间参数可保存再播放',()=>{
  const cues=parsePlan({cues:[

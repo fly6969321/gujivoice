@@ -80,6 +80,7 @@ export function mount(){
  <div class="row duo"><label>滤镜<select id="cueEffect"></select></label><label>声像 ±100<input type="number" min="-100" max="100" id="cuePan"></label></div>
  <div id="cueFx" class="fold"><div class="row duo"><label>延迟秒数<input type="number" min="0" max="4" step="0.1" id="cueDelay"></label>
  <label>震动<select id="cueBuzz"><option value="auto">自动</option><option value="on">开启</option><option value="off">关闭</option></select></label></div>
+ <div class="row duo"><label>从第几秒截取<input id="cueOffset" type="number" min="0" step="0.1" placeholder="自动"></label><label>播放秒数<input id="cueSeconds" type="number" min="0.1" max="600" step="0.1" placeholder="自动"></label></div>
  ${toggle('cueWait','等声音播完再继续读')}</div>
  <div class="row duo"><button id="cueListen">试听</button><button id="cueCancel">取消</button><button class="save" id="cueApply">应用</button></div>
  </div>
@@ -122,8 +123,8 @@ export function mount(){
  </div></div></details>
  <div class="row"><input id="localQuery" aria-label="搜索自定义素材" placeholder="搜索分类或素材"><select id="filterKind" aria-label="筛选素材"><option value="">全部分类</option><option value="music">纯音乐</option><option value="ambient">环境声</option><option value="fx">动作音</option></select></div>
  <div id="mine"></div></div>
- <div class="card"><div class="row"><h3>在线搜索</h3><select id="kind" aria-label="素材类型"><option value="music">纯音乐</option><option value="ambient">环境声</option><option value="fx">动作音</option></select></div>
- <div class="row"><input id="query" placeholder="英文关键词，如 soft piano" aria-label="英文搜索词"><button id="search">在线搜索</button></div>
+ <div class="card"><div class="row"><h3>在线搜索</h3><select id="kind" aria-label="素材类型"><option value="fx">动作音</option><option value="ambient">环境声</option><option value="music">纯音乐</option></select></div>
+ <div class="row"><input id="query" placeholder="如 开门、轻柔钢琴" aria-label="搜索词"><button id="search">在线搜索</button></div>
  <p id="source"></p><div id="found"></div></div>
 
  <div class="card"><h3>在线缓存</h3><div class="row"><small id="usage"></small><button id="clear">清空临时音频</button></div>
@@ -161,9 +162,10 @@ export function mount(){
  <div class="card"><h3>剧情声音</h3>
  ${toggle('intimate','允许双方的亲密音效')}<p>仅用于成年双方自愿互动。此开关控制带成人标记的在线音效和自定义素材。</p></div>
  <div class="card"><h3>在线音效库</h3>${toggle('net','自动搜索缺少的音效')}<label>Freesound API Key<input id="fs" type="password" placeholder="留空使用 Openverse" autocomplete="off"></label>
+ ${toggle('keepFs','在本机记住 Freesound Key')}
  <button id="testSound">测试音效库</button><small id="soundTest" role="status" hidden></small>
- <p>留空使用 Openverse。Freesound 非商用免费，填入 Client secret/Api key 后保存。测试只搜索敲门声并检查能否解码。</p>
- <p>自动补音效需要开启副 API。纯音乐请先试听再收录。</p>
+ <p>留空使用 Openverse，限流时尝试 Wikimedia。未勾选记住时，密钥只在当前标签页保留。</p>
+ <p>可独立联网补音，空库也能用。配乐会按标签筛选纯音乐。</p>
  <div class="row"><a href="https://freesound.org/apiv2/apply/" target="_blank" rel="noopener noreferrer">申请 Freesound 密钥 ↗</a>
  <a href="https://freesound.org/home/reactivate/" target="_blank" rel="noopener noreferrer">重发激活邮件 ↗</a></div>
  </div>
@@ -172,8 +174,8 @@ export function mount(){
  <div class="row duo"><button id="prefsOut">导出偏好</button><button id="prefsIn">导入偏好</button></div>
  <input id="prefsFile" type="file" accept=".json" hidden><p>仅备份阅读、声音设置与提示词。导入保留原有站点、模型及密钥。</p>
  <pre id="logs">暂无记录</pre><button id="clearLogs">清空记录</button></div></details>
- <p>酒馆站点沿用酒馆的密钥。手填密钥保存在当前标签页的会话存储中。关闭标签页后可能需要重填。其他设置和素材独立保存。</p>
- <small>咕叽留声机 0.3.0</small>
+ <p>酒馆站点沿用酒馆的密钥。手填模型密钥仅当前标签页有效。其他设置和素材独立保存。</p>
+ <small>咕叽留声机 0.3.1</small>
  </article></div>
  <div id="notice" role="status">点角色楼层的 ▶ 开始随读</div>
  </section></div>

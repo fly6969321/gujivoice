@@ -12,10 +12,10 @@ test('表情按一个字符计数，原文锚点修正段号，重复项只放�
  const arr=parsePlan({cues:[cue,cue,{...cue,id:'../secret'},{...cue,word:'假设'}]},story(['🌙夜。','突然叩门']),catalogue,false);
  assert.equal(arr.length,1);assert.equal(arr[0].at,5);assert.equal(arr[0].line,2);
 });
-test('网络只查缺少的非配乐，禁止模型提供音频 URL',()=>{
+test('网络检索包含配乐，禁止模型提供音频 URL',()=>{
  const cue={line:1,kind:'ambient',id:'net',query:'rain window'};
- const arr=parsePlan({cues:[cue,{...cue,kind:'music'},{...cue,query:'https://invalid.example/'}]},story(['雨']),catalogue,true);
- assert.equal(arr.length,1);assert.equal(arr[0].q,'rain window');
+ const arr=parsePlan({cues:[cue,{...cue,kind:'music',query:'soft piano'},{...cue,query:'https://invalid.example/'}]},story(['雨']),catalogue,true);
+ assert.equal(arr.length,2);assert.equal(arr[0].q,'rain window');assert.equal(arr[1].q,'soft piano');
  assert.throws(()=>parsePlan({cues:[cue]},story(['雨']),catalogue,false));
 });
 test('跨楼状态和进度跳转',()=>{

@@ -13,9 +13,6 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
  function defaults(item){
    if(item.enabled===false&&!bank.info.some(i=>!i.temporary&&groupOf(i)===groupOf(item)))setGroup(groupOf(item),false);
  }
- function musicOK(){
-   return confirm('请确认选为「纯音乐」的文件没有歌词、哼唱或其他人声。');
- }
  function report(s,errors=[]){
    $('importNotes').hidden=false;
    $('importNotes').textContent=[s,...errors].join('\n');
@@ -64,7 +61,6 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
        if(stored.kind!==item.kind&&!stored.url){
          const duration=stored.duration??(await bank.read(stored,decoder(),new AbortController().signal)).buffer.duration;
          checkLength(item.kind,duration);
-         if(item.kind==='music'&&!musicOK())return;
        }
        const saved=await bank.edit(stored.id,text,item.kind,group.value,url.value);openGroups.add(groupOf(saved));change();say('已更新，下次提取会使用新的素材信息');
      }));
@@ -158,7 +154,6 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
  $('commitImport').onclick=guard(async()=>{
    if(busy||!pending.length)return;
    const errors=[],left=[],totals={music:0,ambient:0,fx:0};
-   if(pending.some(v=>v.kind==='music')&&!musicOK())return;
    lock(true);endPreview();
    try{
      for(const item of pending){
