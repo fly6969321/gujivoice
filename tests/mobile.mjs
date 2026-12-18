@@ -61,7 +61,15 @@ async function withPanel(run){
  }finally{await browser.close()}
 }
 
-test('手机触摸开启小鸡，正文连点从指定字开始，同一次手势只播放一次，暂停后可跳读',()=>withPanel(async(page,el)=>{
+async function openMenu(page,el,id=0){
+ const text=page.locator('.mes[mesid="'+id+'"] .mes_text');
+ for(let i=0;i<2;i++)await text.tap({position:{x:13,y:17}});
+ await el('readMenu').waitFor({state:'visible'});
+}
+async function menuAction(page,el,action,id=0){
+ await openMenu(page,el,id);await el(action).tap();
+}
+test('小鸡只打开面板，双击正文选择指定字，暂停、继续和跳读均需明确点按',()=>withPanel(async(page,el)=>{
    const status=()=>page.evaluate(()=>GujiGramophone.getProgress());
    const current=()=>page.evaluate(()=>[...CSS.highlights.get('guji-current')].join(''));
    const point=async(selector,n)=>page.locator(selector).evaluate((el,n)=>{
@@ -78,30 +86,39 @@ test('手机触摸开启小鸡，正文连点从指定字开始，同一次手�
    await page.reload();await el('orb').waitFor({state:'visible'});
    assert.ok(Math.abs((await el('orb').boundingBox()).x-moved.x)<2);
    assert.equal(await page.locator('.guji-floor').count(),0);
-   const pos=await el('orb').boundingBox();
-   await page.mouse.move(pos.x+17,pos.y+17);await page.mouse.down();await page.waitForTimeout(560);await page.mouse.up();
+   await el('orb').tap();assert.equal((await status()).state,'idle');
    await el('layer').waitFor({state:'visible'});await el('close').tap();
    await page.locator('.mes_text button').tap();await page.locator('.mes_text button').tap();
    assert.equal((await status()).state,'idle');
    const knock=await point('.mes_text b',2);
    await pair(knock);
+   assert.equal((await status()).state,'idle');assert.equal(await el('menuToggle').isVisible(),false);
+   const boxMenu=await el('readMenu').boundingBox();
+   assert.ok(boxMenu.width<=200&&boxMenu.height<=105&&boxMenu.x>=0&&boxMenu.y>=0);
+   await el('menuHere').tap();assert.equal(await el('readMenu').isVisible(),false);
    await page.waitForFunction(()=>GujiGramophone.getProgress().state==='playing');
    assert.equal(await current(),'敲');
    await page.waitForTimeout(520);
    assert.equal(await current(),'敲');
    assert.equal(Math.floor((await status()).position),7);
    assert.equal(await page.evaluate(()=>played.length),0);
-   await pair(knock);assert.equal((await status()).state,'paused');
+   await pair(knock);assert.equal((await status()).state,'playing');
+   await el('menuToggle').tap();assert.equal((await status()).state,'paused');
    const held=(await status()).position;
-   await pair(knock);await page.waitForFunction(()=>GujiGramophone.getProgress().state==='playing');
+   await pair(knock);assert.equal((await status()).state,'paused');await el('menuToggle').tap();await page.waitForFunction(()=>GujiGramophone.getProgress().state==='playing');
    assert.ok((await status()).position>=held);
-   await el('orb').tap();
+   await el('orb').tap();assert.equal((await status()).state,'playing');await el('close').tap();
+   await pair(knock);await el('menuToggle').tap();
    assert.equal((await status()).state,'paused');
-   await pair(await point('.mes_text p:nth-child(2)',2));
+   const next=await point('.mes_text p:nth-child(2)',2);
+   await pair(next);await page.touchscreen.tap(...next);await page.waitForTimeout(470);
+   assert.equal(await el('readMenu').isVisible(),false);assert.equal(await current(),'敲');
+   await pair(next);await el('menuHere').tap();
    await page.waitForFunction(()=>GujiGramophone.getProgress().state==='playing');
    assert.equal(await current(),'近');
-   await page.evaluate(()=>GujiGramophone.stop());
-   await page.mouse.dblclick(...knock);
+   await pair(next);await el('menuStart').tap();assert.equal(await current(),'窗');
+   await pair(knock);await el('menuStop').tap();assert.equal((await status()).state,'idle');
+   await page.mouse.dblclick(...knock);assert.equal((await status()).state,'idle');await el('menuHere').click();
    await page.waitForFunction(()=>GujiGramophone.getProgress().state==='playing');
    assert.equal(await current(),'敲');
    await page.evaluate(()=>GujiGramophone.stop());
@@ -333,10 +350,10 @@ test('配音页跨服务拉取、试听、刷新和正文播放，暂停、恢�
  await page.locator('[data-tab=player]').tap();await el('play').tap();
  await page.waitForFunction(()=>played.length===1&&GujiGramophone.getProgress().position>0);
  const status=()=>page.evaluate(()=>GujiGramophone.getProgress());
- await el('orb').tap();
+ await menuAction(page,el,'menuToggle');
  const paused=await status();assert.equal(paused.state,'paused');
  await page.waitForTimeout(200);assert.equal((await status()).position,paused.position);
- await el('orb').tap();
+ await menuAction(page,el,'menuToggle');
  await page.waitForFunction(()=>GujiGramophone.getProgress().state==='ended');
  assert.equal(await page.evaluate(()=>played.length),2);
  assert.equal(calls[2][1].messages.at(-1).content,'窗外有雨。');
@@ -506,7 +523,7 @@ test('角色音色表跨三家服务，同一句分给两人，刷新和换卡�
  assert.equal(scripts[0].cast.rules,'许宁用风铃');
  assert.doesNotMatch(JSON.stringify(scripts),/fixture-|fish-private-id|bigtts/);
  assert.match(await el('castNames').textContent(),/林舟 · 云舟.*许宁 · 风铃/);
- await el('orb').tap();
+ await menuAction(page,el,'menuStart');
  await page.waitForFunction(()=>played.length>3);await ended();
  assert.equal(scripts.length,1);
  assert.deepEqual(calls.slice(3),expected);
@@ -608,7 +625,7 @@ for(const [mode,title] of Object.entries({early:'下一楼早到不截断当前�
  normal:'楼尾等待新回复，接播时保持音色',stop:'停止后不再提取排队的楼层',switch:'切换聊天后不接播旧楼层'})){
  test(title,()=>withPanel(async(page,el)=>{
    const {voices,plans}=await startVoiceSession(page,el);
-   const toggle=()=>el('orb').tap();
+   const toggle=()=>menuAction(page,el,'menuToggle');
    if(mode==='pause')await toggle();
    if(mode==='normal')await page.waitForFunction(()=>GujiGramophone.getProgress().state==='ended');
    await page.evaluate(()=>reply('“第二楼。”'));
@@ -629,17 +646,22 @@ for(const [mode,title] of Object.entries({early:'下一楼早到不截断当前�
  }));
 }
 
-test('关闭自动时点小鸡才提取，单击暂停与继续均复用本楼配音',()=>withPanel(async(page,el)=>{
+test('自动关闭时小鸡、双击、取消均不请求，菜单播放只提取一次，重新提取只针对所选楼层',()=>withPanel(async(page,el)=>{
  const {voices,plans}=await startVoiceSession(page,el,{initial:false,auto:false});
  await page.evaluate(()=>reply('“手动。”'));
- await page.waitForTimeout(480);
- assert.equal(plans.length,0);
- await el('orb').tap();await page.waitForFunction(()=>started.length===1);
+ await el('orb').tap();await el('layer').waitFor({state:'visible'});await el('close').tap();
+ await menuAction(page,el,'menuCancel',1);
+ await page.waitForTimeout(480);assert.equal(plans.length,0);assert.equal(voices.length,0);
+ await menuAction(page,el,'menuStart',1);await page.waitForFunction(()=>started.length===1);
  assert.equal(await el('orb').getAttribute('data-state'),'playing');
- await el('orb').tap();assert.equal(await el('orb').getAttribute('data-state'),'paused');
- await el('orb').tap();await page.waitForFunction(()=>GujiGramophone.getProgress().state==='ended');
+ await menuAction(page,el,'menuToggle',1);assert.equal(await el('orb').getAttribute('data-state'),'paused');
+ await menuAction(page,el,'menuToggle',1);await page.waitForFunction(()=>GujiGramophone.getProgress().state==='ended');
  assert.equal(await el('layer').isVisible(),false);
  assert.equal(plans.length,1);assert.deepEqual(voices,[['白桦','手动。']]);
+ await page.evaluate(()=>reply('“下一楼。”'));
+ await menuAction(page,el,'menuFresh',1);await page.waitForFunction(()=>started.length===2);
+ assert.equal(plans.length,2);assert.equal(plans[1].paragraphs[0].text,'“手动。”');
+ assert.deepEqual(await page.evaluate(()=>started),[1,1]);
 }));
 
 test('新标签页没有点过播放，流式回复结束后自动提取并播放，重复通知只发一次',()=>withPanel(async(page,el)=>{
@@ -667,18 +689,19 @@ test('新标签页没有点过播放，流式回复结束后自动提取并播�
  assert.deepEqual(voices,[['白桦','写完了。']]);
 }));
 
-test('自动提取过程中点小鸡接手同一次副 API 请求',()=>withPanel(async(page,el)=>{
+test('自动提取时菜单播放沿用同一次请求，不允许重复提取',()=>withPanel(async(page,el)=>{
  let release;
  const delay=new Promise(resolve=>release=resolve);
  const {voices,plans}=await startVoiceSession(page,el,{initial:false,delay});
  await page.evaluate(()=>reply('“等等。”'));
  await page.waitForFunction(()=>document.querySelector('#guji-gramophone').shadowRoot.querySelector('#orb').dataset.state==='working');
- await el('orb').tap();await el('orb').tap();await page.waitForTimeout(120);release();
+ await openMenu(page,el,1);assert.equal(await el('menuFresh').isDisabled(),true);
+ await el('menuStart').tap();await page.waitForTimeout(120);release();
  await page.waitForFunction(()=>started.length===1);
  assert.equal(plans.length,1);assert.deepEqual(voices,[['白桦','等等。']]);
 }));
 
-test('浏览器阻止出声仍自动提取和合成首句，点小鸡解锁不重复合成',()=>withPanel(async(page,el)=>{
+test('浏览器阻止出声仍自动提取和合成首句，从菜单解锁不重复合成',()=>withPanel(async(page,el)=>{
  const {voices,plans}=await startVoiceSession(page,el,{initial:false});
  await page.evaluate(()=>{
    const real=AudioContext.prototype.resume;
@@ -689,7 +712,7 @@ test('浏览器阻止出声仍自动提取和合成首句，点小鸡解锁不�
  await page.waitForTimeout(380);
  assert.equal(await page.evaluate(()=>started.length),0);assert.equal(voices.length,1);
  await page.evaluate(()=>window.okToPlay=true);
- await el('orb').tap();await page.waitForFunction(()=>started.length===1);
+ await menuAction(page,el,'menuStart',1);await page.waitForFunction(()=>started.length===1);
  assert.equal(plans.length,1);assert.deepEqual(voices,[['白桦','收到。']]);
 }));
 
@@ -739,4 +762,33 @@ test('中止生成后不自动发送半条正文，下一条完整回复仍能�
  await page.evaluate(()=>reply('“完整的回答。”'));
  await page.waitForFunction(()=>started.length===1);
  assert.equal(plans.length,1);assert.deepEqual(voices,[['白桦','完整的回答。']]);
+}));
+
+test('窄屏、深色和四角定位不越界，返回、滚动或切换聊天均收起菜单',()=>withPanel(async(page,el)=>{
+ await el('orb').tap();await el('theme').tap();await el('close').tap();
+ await page.evaluate(()=>{
+   const t='她抬起头。'.repeat(100);
+   document.querySelector('.mes_text').textContent=t;
+   SillyTavern.getContext().chat[0].mes=t;
+   document.querySelector('#extensions_settings2').hidden=true;
+ });
+ for(const width of [320,430]){
+   await page.setViewportSize({width,height:690});
+   for(const [x,y] of [[18,24],[width-20,615]]){
+     for(let i=0;i<2;i++)await page.touchscreen.tap(x,y);
+     const box=await el('readMenu').boundingBox();
+     assert.ok(box&&box.x>=6&&box.x+box.width<=width-6&&box.y>=6&&box.y+box.height<=684);
+     assert.ok(box.y>y||box.y+box.height<y);
+     assert.ok(await el('readMenu').evaluate(m=>m.scrollWidth<=m.clientWidth));
+     await page.keyboard.press('Escape');assert.equal(await el('readMenu').isVisible(),false);
+   }
+ }
+ await openMenu(page,el);
+ await page.evaluate(()=>document.querySelector('#chat').scrollTop=60);
+ await el('readMenu').waitFor({state:'hidden'});
+ await page.evaluate(()=>document.querySelector('#chat').scrollTop=0);
+ await openMenu(page,el);
+ await page.evaluate(()=>{SillyTavern.getContext().chatId='another';hooks.CHAT_CHANGED()});
+ assert.equal(await el('readMenu').isVisible(),false);
+ assert.equal(await page.evaluate(()=>GujiGramophone.getProgress().state),'idle');
 }));

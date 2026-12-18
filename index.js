@@ -2,7 +2,7 @@ import {primeSpeech} from './narration.js';
 import {assignLines} from './casting.js';
 import {channels,story,hash,rules,previousRules,finalBeds,completePlan,analyze,requestPlan,parsePlan,request,clamp} from './score.js';
 import {bindMaterials} from './materials.js';
-import {mount,icon} from './panel.js';
+import {mount,icon,placeReadMenu} from './panel.js';
 import {Bank,search,measure,providers,sourceLabel,searchProvider,audioKey} from './library.js';
 import {sites,chosenSite,bindSites,siteKey} from './sites.js';
 import {route} from './acoustics.js';
@@ -90,7 +90,8 @@ function init(){
  const queued=new Map();
  let revision=0,autoTimer,followTimer,preview=null,preCtl,previewCtx;
  const reader=new Reader();
- let chat,observer,resetGestures;
+ let chat,observer,resetGestures,selection;
+ const menu=$('readMenu');
  let lastPaint=-1,userScroll=0,testCtl;
 
  const autoNetwork=()=>cfg.net&&providers(cfg).length>0;
@@ -125,10 +126,11 @@ function init(){
    const orb=$('orb'),state=player.state,waiting=[...queued.values()].find(v=>v.job);
    const busy=state==='loading'||state==='idle'&&active;
    const mode=state==='playing'||state==='paused'?state:busy||waiting&&!waiting.data?'working':waiting?'ready':'idle';
-   const action={working:'正在提取配音',ready:'已提取，点按播放',idle:'点按提取并播放',playing:'点按暂停',paused:'点按继续'}[mode];
+   const status={working:'正在提取',ready:'已提取',idle:'',playing:'播放中',paused:'已暂停'}[mode];
    orb.setAttribute('data-state',mode);
-   orb.title=action+'，长按打开面板';
-   orb.setAttribute('aria-label','小鸡，'+orb.title);
+   orb.title='打开咕叽留声机'+(status?' · '+status:'');
+   orb.setAttribute('aria-label',orb.title);
+   if(selection)refreshReadMenu();
  }
  function updateButtons(){paintOrb();chat?.querySelectorAll('.guji-floor').forEach(updateFloor)}
  function addButtons(mes){
@@ -233,7 +235,7 @@ function init(){
        active=updated;
      }
      if(!reader.view)reader.attach(active.floor,cfg);
-     reader.draw(at,playing&&$('layer').hidden&&performance.now()>=userScroll);
+     reader.draw(at,playing&&menu.hidden&&$('layer').hidden&&performance.now()>=userScroll);
    }
    $('pos').textContent=total?'第 '+Math.min(at+1,total)+' 字 · 共 '+total+' 字':'';
    const music=p.loops.music?.c,amb=p.loops.ambient?.c;
@@ -380,7 +382,8 @@ function init(){
    if(player.state==='paused'){
      endPreview();if(active?.floor)close();await player.resume();say('继续随读');return;
    }
-   await start();
+   const next=[...queued.keys()].sort((a,b)=>a-b)[0];
+   await start(next);
  });
  $('play').onclick=togglePlay;
  $('stop').onclick=stop;
@@ -420,15 +423,7 @@ function init(){
  const checks=[...flags,'auto','ai','net','useFs','useOv','tap','follow'],fields=[...texts,'base','key','fs','rules'];
  for(const k of checks)$(k).checked=cfg[k];
  for(const k of fields)$(k).value=cfg[k];
- function quick(){
-   if(!$('layer').hidden||$('play').disabled)return;
-   if(['playing','paused'].includes(player.state))return togglePlay();
-   const next=[...queued.keys()].sort((a,b)=>a-b)[0];
-   if(next!=null)return start(next);
-   if(!context().chat.some(m=>m&&!m.is_user&&!m.is_system&&m.mes?.trim()))return entry.click();
-   return start();
- }
- const prefs=bindPreferences({$,cfg,persist,entry,guard,say,quick,apply(data){
+ const prefs=bindPreferences({$,cfg,persist,entry,guard,say,apply(data){
    stop();Object.assign(cfg,data);toggleTheme();setSpeed(cfg.speed,false);
    $('readMode').value=cfg.readMode;refreshRanges.forEach(fn=>fn());
    for(const k of checks)if(k in data)$(k).checked=cfg[k];
@@ -694,39 +689,94 @@ function init(){
    });
  }
  scan();
- resetGestures=bindReadingGestures({
-   cfg,
-   eligible(id,el){
-     if(!$('layer').hidden||el.closest(omit))return false;
-     const m=context().chat[id];
-     return m&&!m.is_user&&!m.is_system;
-   },
-   double:guard(async(e,id)=>{
-     if(chat!==document.getElementById('chat'))scan();
-     const same=active?.id===id&&active.valid()&&reader.view&&reader.floor.node===e.floor&&reader.connected();
-     const floor=same?{...reader.floor,runs:reader.runs}:target(id).floor;
-     const at=pointInFloor(floor,e);
-     if(at==null){warn('请双击可读的剧情正文');return}
-     document.getSelection()?.removeAllRanges();
-     clearTimeout(followTimer);userScroll=0;
-     if(active?.id===id&&$('play').disabled)return;
-     if(same&&['playing','paused'].includes(player.state)){
-       const current=floor.book.rows.find(r=>r.end>player.position);
-       if(current&&at>=current.start&&at<current.end)return togglePlay();
-       player.seek(at,true);
-       if(player.state==='paused')await player.resume();
-     }else await start(id,false,false,at);
-   }),
+ function dismissMenu(){
+   if(!selection)return false;
+   selection=null;menu.hidden=true;return true;
+ }
+ function refreshReadMenu(){
+   const {goal,point}=selection;
+   if(!goal.valid()||messageNode(goal.id)!==goal.floor.node){dismissMenu();return}
+   const same=active?.identity===goal.identity,state=player.state;
+   const playing=same&&['playing','paused'].includes(state);
+   const busy=same&&['idle','loading'].includes(state);
+   const pending=queued.get(goal.id);
+   $('menuHere').disabled=$('menuStart').disabled=busy;
+   $('menuFresh').disabled=!!(busy||pending?.job&&!pending.data);
+   // Never slide the re-extract button under a finger when a floor ends.
+   if(menu.hidden)$('menuToggle').hidden=$('menuStop').hidden=!(playing||busy||same&&player.hold);
+   $('menuToggle').disabled=!playing;
+   $('menuStop').disabled=!same;
+   const label=playing?(state==='paused'?'继续':'暂停'):busy?'准备中':same&&player.hold?'等接播':'已结束';
+   if($('menuToggle').textContent!==label)$('menuToggle').innerHTML=icon(playing&&state==='playing'?'pause':'play')+label;
+   if(menu.hidden)placeReadMenu(menu,point);
+ }
+ function showReadMenu(e,id){
+   if(chat!==document.getElementById('chat'))scan();
+   const same=active?.id===id&&active.valid()&&reader.view&&reader.floor.node===e.floor&&reader.connected();
+   const goal=same?active:target(id);
+   const floor=same?{...reader.floor,runs:reader.runs}:goal.floor;
+   const at=pointInFloor(floor,e);
+   if(at==null){warn('请双击可读的剧情正文');return}
+   document.getSelection()?.removeAllRanges();
+   clearTimeout(followTimer);
+   selection={goal,at,point:{clientX:e.clientX,clientY:e.clientY}};
+   refreshReadMenu();
+ }
+ // Keep the exact tapped offset. Opening or dismissing the menu does no audio work.
+ menu.onclick=guard(async e=>{
+   const button=e.target.closest('button');
+   if(!selection||!button||button.disabled)return;
+   const {goal,at}=selection;
+   dismissMenu();
+   if(button.id==='menuCancel'||!cfg.enabled||!goal.valid()||messageNode(goal.id)!==goal.floor.node)return;
+   const same=active?.identity===goal.identity;
+   if(button.id==='menuStop'){if(same)stop();return}
+   if(button.id==='menuToggle'){
+     if(same&&['playing','paused'].includes(player.state))await togglePlay();
+     return;
+   }
+   if(same&&$('play').disabled)return;
+   userScroll=0;
+   if(button.id==='menuFresh')return start(goal.id,true);
+   const offset=button.id==='menuHere'?at:0;
+   if(same&&['playing','paused'].includes(player.state)){
+     player.seek(offset,true);
+     if(player.state==='paused')await player.resume();
+   }else await start(goal.id,false,false,offset);
+ });
+ entry.addEventListener('click',dismissMenu);
+ for(const type of ['pointerdown','touchstart'])document.addEventListener(type,e=>{
+   if(!selection||e.composedPath().includes(menu))return;
+   // Taps on readable text are consumed by the gesture handler, before seeking.
+   const text=e.target.closest?.('#chat .mes[mesid] .mes_text');
+   if(!text||e.target.closest('a,summary,[contenteditable=true],[role=button],audio,video,label')||
+     !readable(Number(text.closest('.mes').getAttribute('mesid')),e.target))dismissMenu();
+ },{capture:true,passive:true});
+ document.addEventListener('keydown',e=>{
+   if(e.key==='Escape'&&dismissMenu()){e.preventDefault();e.stopPropagation()}
+ },true);
+ globalThis.addEventListener?.('resize',dismissMenu);
+ globalThis.visualViewport?.addEventListener('resize',dismissMenu);
+ globalThis.visualViewport?.addEventListener('scroll',dismissMenu);
+ function readable(id,el){
+   if(!$('layer').hidden||el.closest(omit))return false;
+   const m=context().chat[id];
+   return m&&!m.is_user&&!m.is_system;
+ }
+ const resetInput=bindReadingGestures({
+   cfg,eligible:readable,dismiss:dismissMenu,double:guard(showReadMenu),
    single(e,id){
      if(active?.id!==id||!active.valid())return;
      const r=anchor(e.target.closest('p,li,blockquote'));
      if(r)player.seek(r.start,true);
    }
  });
+ resetGestures=()=>{dismissMenu();resetInput()};
  for(const name of ['touchmove','wheel'])document.addEventListener(name,e=>{
    if(chat?.contains(e.target))userScroll=performance.now()+1200;
  },{passive:true,capture:true});
  document.addEventListener('scroll',e=>{
+   if(e.target===document||e.target===chat)dismissMenu();
    if(e.target!==chat)return;
    if(!cfg.follow||!$('layer').hidden||performance.now()>userScroll||!active||active.id<0)return;
    clearTimeout(followTimer);
@@ -831,7 +881,7 @@ function init(){
      item.blocked=true;
      const {result,voice}=item.data;
      primeSpeech({...item.book,dialogues:result.dialogues},voice,item.controller.signal);
-     const note=id+' 楼 · 已提取，点'+(cfg.orbEnabled?'小鸡':'播放')+'开始播放';
+     const note=id+' 楼 · 已提取，点播放开始随读';
      say(note);showSource(note);paintOrb();return;
    }
    await start(id,false,true);
@@ -859,6 +909,7 @@ function init(){
  });
  on('GENERATION_STARTED',(type,_args,dry)=>{
    if(dry||['quiet','impersonate'].includes(type))return;
+   dismissMenu();
    streaming=true;pending=undefined;stoppedFloor=undefined;
    const chat=context().chat,last=chat.length-1;
    beforeGeneration={key:room(),last,raw:chat[last]?.mes,swipe:chat[last]?.swipe_id};

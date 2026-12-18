@@ -16,7 +16,7 @@ export const art=`<svg viewBox="0 0 96 90" aria-hidden="true">
  <path d="M45 44q-3-24 15-24t17 23" fill="none" stroke-width="4"/>
  <g fill="#bdaaf0"><rect x="36" y="35" width="9" height="15" rx="4"/><rect x="77" y="35" width="9" height="15" rx="4"/></g></g></svg>`;
 const paths={
- play:'M7 4L20 12 7 20Z',pause:'M8 5V19M16 5V19',close:'M5 5L19 19M19 5L5 19',stop:'M6 6H18V18H6Z',
+ first:'M5 5V19M19 5L9 12 19 19Z',play:'M7 4L20 12 7 20Z',pause:'M8 5V19M16 5V19',close:'M5 5L19 19M19 5L5 19',stop:'M6 6H18V18H6Z',
  moon:'M21 14A9 9 0 0 1 10 3 9 9 0 1 0 21 14Z',sun:'M17 12A5 5 0 1 1 7 12 5 5 0 1 1 17 12M12 2V4M2 12H4M12 20V22M20 12H22M5 5L6 6M18 18L19 19M5 19L6 18M18 6L19 5',
  again:'M4 10A8 8 0 1 1 5 17M4 4V10H10',down:'M4 8L12 16 20 8',expand:'M5 9V5H9M15 5H19V9M19 15V19H15M9 19H5V15',
 };
@@ -31,7 +31,15 @@ export function mount(){
  const host=document.createElement('div');host.id='guji-gramophone';document.body.append(host);
  const root=host.attachShadow({mode:'open'});
  root.innerHTML=`<link rel="stylesheet" href="${new URL('./panel.css',import.meta.url).href}">
- <button type="button" id="orb" title="点按提取并播放，长按打开面板" aria-label="小鸡，点按提取并播放，长按打开面板" hidden>${art}<span id="orbBadge" aria-hidden="true">${icon("play")}${icon("pause")}</span></button>
+ <button type="button" id="orb" title="打开咕叽留声机" aria-label="打开咕叽留声机" hidden>${art}<span id="orbBadge" aria-hidden="true"></span></button>
+ <div id="readMenu" role="dialog" aria-label="本楼随读" hidden>
+   <button type="button" id="menuHere">${icon('play')}从这里播</button>
+   <button type="button" id="menuStart">${icon('first')}从头播放</button>
+   <button type="button" id="menuToggle"></button>
+   <button type="button" id="menuStop">${icon('stop')}停止</button>
+   <button type="button" id="menuFresh" title="忽略本楼提取记录，重新提取并播放">${icon('again')}重新提取</button>
+   <button type="button" id="menuCancel">${icon('close')}取消</button>
+ </div>
  <div id="layer" hidden>
  <section id="main" role="dialog" aria-modal="true" aria-label="${title}">
  <header class="row"><div class="brand">${art}</div><h1>${title}</h1>${button('theme','moon','切换日夜')}${button('close','close','收起')}</header>
@@ -132,11 +140,11 @@ export function mount(){
  </article>
  <article id="settings" hidden>
  <div class="card">${toggle('enabled','启用咕叽留声机')}${toggle('orbEnabled','显示悬浮小鸡')}${range('orbSize','图标大小',56,28)}
- <small>点小鸡提取并播放，播放中点按暂停或继续。长按打开面板，拖动换位置。双击当前段暂停或继续，双击其他段从该字起读。</small>
+ <small>点小鸡打开面板，拖动换位置。双击正文打开随读菜单。</small>
  ${toggle('auto','新回复自动提取并接播')}
  <small>正文生成完就开始处理。副 API 和配音服务可能计费。若浏览器拦住声音，轻点播放。</small>
  </div>
- <div class="card"><h3>阅读习惯</h3>${toggle('doubleTap','双击正文播放或暂停')}${toggle('tap','轻点正文段落定位')}${toggle('follow','滑动停下后校准进度')}
+ <div class="card"><h3>阅读习惯</h3>${toggle('doubleTap','双击正文打开随读菜单')}${toggle('tap','轻点正文段落定位')}${toggle('follow','滑动停下后校准进度')}
 </div>
  <details class="card"><summary>高亮与正文过滤</summary><div class="fold">
  <div class="row duo"><label>高亮底色<input id="hiBg" type="color"></label><label>字色<input id="hiInk" type="color"></label></div>
@@ -172,9 +180,9 @@ export function mount(){
  <input id="prefsFile" type="file" accept=".json" hidden><p>仅备份阅读、声音设置与提示词。导入保留原有站点、模型及密钥。</p>
  <pre id="logs">暂无记录</pre><button id="clearLogs">清空记录</button></div></details>
  <p>酒馆站点沿用酒馆的密钥。手填模型密钥仅当前标签页有效。其他设置和素材独立保存。</p>
- <small>咕叽留声机 0.5.1</small>
+ <small>咕叽留声机 0.5.2</small>
  </article></div>
- <div id="notice" role="status">点小鸡提取播放，长按打开面板</div>
+ <div id="notice" role="status">双击正文选择播放位置</div>
  </section></div>
 `;
  const $=id=>root.getElementById(id);
@@ -190,4 +198,20 @@ export function mount(){
    $('pages').scrollTop=0;
  };
  return {root,$,host,entry,close};
+}
+
+// Keep the menu close to the chosen character without covering the tap.
+export function placeReadMenu(menu,{clientX:x,clientY:y}){
+ const view=globalThis.visualViewport;
+ const left=view?.offsetLeft||0,top=view?.offsetTop||0;
+ const width=view?.width||globalThis.innerWidth||360,height=view?.height||globalThis.innerHeight||640;
+ const pad=8,gap=23;
+ menu.style.maxWidth=Math.max(0,width-pad*2)+'px';
+ menu.style.maxHeight=Math.max(0,height-pad*2)+'px';
+ menu.hidden=false;
+ const box=menu.getBoundingClientRect();
+ const above=y-gap-box.height;
+ const preferred=above>=top+pad?above:y+gap;
+ menu.style.left=Math.round(Math.max(left+pad,Math.min(x-box.width/2,left+width-box.width-pad)))+'px';
+ menu.style.top=Math.round(Math.max(top+pad,Math.min(preferred,top+height-box.height-pad)))+'px';
 }

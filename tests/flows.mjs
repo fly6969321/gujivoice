@@ -61,15 +61,16 @@ test('配音页替换手动编排，初始关闭，不影响随读与重新提�
    assert.ok(player.cues.length>1);
  }finally{stop()}
 });
-test('移动端双击准确跳到原文，暂停后双击继续，关闭总开关停止并移除所有入口',async()=>{
+test('移动端双击只开菜单，选择指定字播放和继续，关闭总开关停止并移除所有入口',async()=>{
  try{
    const p=document.querySelector('.mes_text p');
    const node=p.firstChild;
    document.caretPositionFromPoint=()=>({offsetNode:node,offset:7});
    const tap=()=>p.dispatchEvent(new win.MouseEvent('click',{bubbles:true,detail:1,clientX:10,clientY:8}));
-   tap();tap();await waitFor(()=>player.state==='playing');assert.equal(current(),'敲');
+   tap();tap();assert.equal($('readMenu').hidden,false);assert.equal(player.state,'idle');
+   $('menuHere').click();await waitFor(()=>player.state==='playing');assert.equal(current(),'敲');
    player.pause();await wait(210);
-   document.caretPositionFromPoint=()=>({offsetNode:node,offset:3});tap();tap();
+   document.caretPositionFromPoint=()=>({offsetNode:node,offset:3});tap();tap();assert.equal(player.state,'paused');$('menuToggle').click();
    await waitFor(()=>player.state==='playing');assert.equal(current(),'敲');
    open();tab('settings');
    $('hiBg').value='#112233';$('orbEnabled').checked=true;await $('save').onclick();
@@ -103,13 +104,13 @@ test('仅有触摸事件的浏览器可跳到所点段落，划动、双指和�
    tap();assert.equal(player.state,'idle');
    touch(p,'touchstart',20,true);touch(p,'touchend');tap();assert.equal(player.state,'idle');
    hooks.CHAT_CHANGED();tap();assert.equal(player.state,'idle');
-   tap();await waitFor(()=>player.state==='playing');
+   tap();assert.equal(player.state,'idle');$('menuHere').click();await waitFor(()=>player.state==='playing');
    assert.equal(current(),'她');
    const pause=replacement.querySelector('.guji-floor button');
    pause.click();assert.equal(player.state,'paused');
    stop();
    open();tab('settings');$('doubleTap').checked=false;await $('save').onclick();$('close').click();
-   tap();tap();await wait(15);assert.equal(player.state,'idle');
+   tap();tap();await wait(15);assert.equal(player.state,'idle');assert.equal($('readMenu').hidden,true);
    open();$('doubleTap').checked=true;await $('save').onclick();$('close').click();
  }finally{stop();replacement.replaceWith(original);document.caretPositionFromPoint=old;hooks.CHAT_CHANGED()}
 });

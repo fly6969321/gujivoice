@@ -1,10 +1,10 @@
 // Capture on the document so a replacement chat or a theme's bubble handlers
 // cannot eat the gesture. Pointer, touch and compatibility clicks can all come
-// from the same pair of taps. Only one of them should start a reading.
+// from the same pair of taps. Only one of them should open the menu.
 const interval=420;
 const near=(a,b,radius)=>a.id===b.id&&a.floor===b.floor&&Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)<=radius;
 
-export function bindReadingGestures({cfg,eligible,double,single}){
+export function bindReadingGestures({cfg,eligible,double,single,dismiss}){
  let down,previous,mobile,matched,timer;
  function reset(){
    clearTimeout(timer);down=previous=mobile=matched=null;
@@ -25,6 +25,8 @@ export function bindReadingGestures({cfg,eligible,double,single}){
  function tap(e,point,native=false){
    const pair=previous&&point.time-previous.time<=interval&&near(previous,point,38);
    clearTimeout(timer);
+   // A tap outside the menu only dismisses it, even with paragraph seeking enabled.
+   if(dismiss?.()){consume(e);previous=null;matched=point;return}
    if(cfg.doubleTap&&(native||pair)){
      consume(e);previous=null;matched=point;
      double(point,point.id);

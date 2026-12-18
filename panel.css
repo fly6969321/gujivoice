@@ -2,7 +2,7 @@
 :host([night]){--ink:#f1eafa;--hint:#bcb3d1;--bg:#232034;--card:#302c45;--line:#48415f;--accent:#ae98ee;--head:#cebcff;--soft:#41365d;--hero:linear-gradient(128deg,#392f51,#302b46);color-scheme:dark}
 *{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 [hidden]{display:none!important}
-#layer{position:fixed;color:var(--ink);font:15px/1.5 "DrawGen Round","DrawGen Common","DrawGen Extended","PingFang SC","Microsoft YaHei",sans-serif;text-shadow:none;letter-spacing:normal;pointer-events:auto;-webkit-tap-highlight-color:transparent;text-align:left}
+#layer,#readMenu{position:fixed;color:var(--ink);font:15px/1.5 "DrawGen Round","DrawGen Common","DrawGen Extended","PingFang SC","Microsoft YaHei",sans-serif;text-shadow:none;letter-spacing:normal;pointer-events:auto;-webkit-tap-highlight-color:transparent;text-align:left}
 #layer{inset:0;display:grid;place-items:center;background:#22173b57;backdrop-filter:blur(3px);height:100dvh}
 #main{border:1px solid var(--line);border-radius:23px;background:var(--bg);box-shadow:0 14px 50px #1d132e30;overflow:hidden}
 #main{display:flex;flex-direction:column;width:min(430px,94vw);max-height:min(740px,93dvh);height:89dvh}
@@ -163,10 +163,14 @@ nav button{white-space:nowrap}
 #voices button:disabled{cursor:default}
 
 #orb{-webkit-touch-callout:none}
-#orbBadge{position:absolute;bottom:-4px;right:-4px;width:47%;height:47%;min-width:15px;min-height:15px;background:var(--head);color:var(--card);border:1.5px solid var(--card);border-radius:50%;box-shadow:0 1px 3px #32235840;pointer-events:none;display:grid;place-items:center}
-#orb #orbBadge svg{width:76%;height:76%;grid-area:1/1}
-#orb #orbBadge svg+svg,#orb[data-state=playing] #orbBadge svg:first-child,#orb[data-state=working] #orbBadge svg:first-child{display:none}
-#orb[data-state=playing] #orbBadge svg+svg{display:block}
-#orb[data-state=working] #orbBadge:after{content:'';width:54%;height:54%;border-radius:50%;border:2px solid currentColor;border-top-color:transparent;animation:record .85s linear infinite}
-#orb[data-state=ready] #orbBadge{background:#427e70;color:white}
-@media(prefers-reduced-motion:reduce){#orb[data-state=working] #orbBadge:after{animation:none}}
+#orbBadge{display:none;pointer-events:none;position:absolute;bottom:-2px;right:-2px;width:11px;height:11px;border:2px solid var(--bg);border-radius:50%;background:var(--accent)}
+#orb[data-state=playing] #orbBadge,#orb[data-state=ready] #orbBadge{display:block}
+#orb[data-state=ready] #orbBadge{background:#427e70}
+#orb[data-state=working] #orbBadge{display:block;border-color:var(--head);border-top-color:var(--bg);background:var(--bg);animation:record .85s linear infinite}
+@media(prefers-reduced-motion:reduce){#orb[data-state=working] #orbBadge{animation:none}}
+#readMenu{z-index:2;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:194px;gap:6px;padding:7px;border:1px solid var(--line);border-radius:16px;background:var(--bg);box-shadow:0 5px 22px #25174129,0 1px 4px #25174112;overflow:auto;overscroll-behavior:contain;user-select:none;-webkit-user-select:none}
+#readMenu button{display:flex;align-items:center;justify-content:center;gap:4px;padding:0 3px;min-height:38px;border-radius:10px;font-size:13px;font-weight:500;white-space:nowrap;touch-action:manipulation}
+#readMenu svg{width:15px;height:15px;flex:none}
+#readMenu #menuHere{background:var(--head);color:var(--bg)}
+#readMenu #menuCancel{background:transparent;color:var(--hint)}
+#readMenu #menuFresh,#readMenu #menuStop{background:var(--card);box-shadow:inset 0 0 0 1px var(--line);color:var(--ink)}
