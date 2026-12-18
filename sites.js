@@ -115,6 +115,11 @@ export async function siteBody(ctx,site){
  if(source!=='custom'&&!relay(body.reverse_proxy))throw Error('请先选择有效的中转站');
  return body;
 }
+// Different relay adapters expose HTTP status codes, error objects or text.
+export function rateLimited(e){
+ return [e?.status,e?.statusCode,e?.response?.status,e?.code,e?.message,typeof e==='object'?'':e]
+   .some(value=>/\b429\b|too many requests|rate[_ ]limit(?:ed|_exceeded)?\b/i.test(String(value)));
+}
 async function post(ctx,path,body,signal){
  signal.throwIfAborted();
  const rsp=await fetch('/api/backends/chat-completions/'+path,{
@@ -122,6 +127,7 @@ async function post(ctx,path,body,signal){
  });
  if(!rsp.ok)throw Error('酒馆接口返回 HTTP '+rsp.status);
  const json=await rsp.json();
+ if(rateLimited(json?.error))throw Error('酒馆接口返回 HTTP 429');
  if(json?.error)throw Error('酒馆站点请求失败，请检查该站点的地址、密钥和模型');
  return json;
 }

@@ -4,7 +4,7 @@ import {channels,story,hash,rules,previousRules,finalBeds,completePlan,analyze,r
 import {bindMaterials} from './materials.js';
 import {mount,icon,placeReadMenu} from './panel.js';
 import {Bank,search,measure,providers,sourceLabel,searchProvider,audioKey} from './library.js';
-import {sites,chosenSite,bindSites,siteKey} from './sites.js';
+import {sites,chosenSite,bindSites,siteKey,rateLimited} from './sites.js';
 import {route} from './acoustics.js';
 import {bindVoices} from './voice-panel.js';
 import {bindPacks,groupsOf} from './packs.js';
@@ -94,10 +94,10 @@ function init(){
  const menu=$('readMenu');
  let lastPaint=-1,userScroll=0,testCtl;
 
- const autoNetwork=()=>cfg.net&&providers(cfg).length>0;
+ const autoNetwork=()=>cfg.ai&&cfg.net&&providers(cfg).length>0;
  const player=new Player(cfg,bank,paint);
  function showSource(result=''){
-   $('planSource').textContent=result||(cfg.ai?'副 API · '+(cfg.model||'请选择中转站和模型'):autoNetwork()?'自动匹配与联网补音':'离线匹配 · 需要副模型时，请在设置中开启副 API');
+   $('planSource').textContent=result||(cfg.ai?'副 API · '+(cfg.model||'请选择中转站和模型'):'本地素材 · 副 API 已关闭');
  }
  showSource();
  function warn(text){
@@ -279,16 +279,18 @@ function init(){
    player.seek(pos,true);
  }
  function selectedId(){
-   return active?.id>=0?active.id:previousFloor?.key===room()&&context().chat[previousFloor.id]?previousFloor.id:undefined;
+   if(previousFloor?.key===room()&&context().chat[previousFloor.id])return previousFloor.id;
+   return active?.id>=0?active.id:undefined;
  }
  function requireEnabled(){
    if(!cfg.enabled)throw Error('请先在设置中启用咕叽留声机');
  }
  async function preparePlan(goal,beds,signal,force,cast){
-   const assets=bank.assets,model=cfg.ai;
-   const key=goal.identity+':'+hash(JSON.stringify(['v15',cast?.signature,autoNetwork(),model?[cfg.model,siteKey(context(),cfg),cfg.rules,cfg.net,bank.includeTagged]:null,
+   const assets=bank.assets,model=cfg.ai,online=autoNetwork();
+   // Only legacy online plans could contain extra locally inferred cues.
+   const key=goal.identity+':'+hash(JSON.stringify([online?'v16':'v15',cast?.signature,online,model?[cfg.model,siteKey(context(),cfg),cfg.rules,cfg.net,bank.includeTagged]:null,
      assets.map(v=>[v.id,v.kind,v.name,v.group,v.manual,v.loop]),Object.values(beds).map(keyOf)]));
-   const mode=model?'副 API · '+cfg.model:autoNetwork()?'自动匹配与联网补音':'离线匹配';
+   const mode=model?'副 API · '+cfg.model:'本地素材 · 副 API 已关闭';
    if(!force){
      const previous=await bank.getScore(key).catch(()=>null);
      if(previous)return {...previous,status:mode+' · 已使用本楼记录'};
@@ -298,7 +300,6 @@ function init(){
    let plan,dialogues=assignLines(goal.book,cast?.prompt);
    try{
      if(model&&(!cfg.model||(cfg.site==='manual'&&!cfg.base)))throw Error('请先选择中转站和模型');
-     const online=autoNetwork();
      const reply=model?await requestPlan({...cfg,net:online,includeTagged:bank.includeTagged},goal.book,assets,beds,signal,cast?.prompt):null;
      if(cast&&reply)dialogues=assignLines(goal.book,cast.prompt,reply.voices);
      const book={...goal.book,dialogues};
@@ -306,13 +307,23 @@ function init(){
      plan=completePlan(book,beds,assets,online,modelPlan);
    }catch(e){
      signal.throwIfAborted();
-     return {failed:true,dialogues,plan:completePlan({...goal.book,dialogues},beds,assets,autoNetwork()),status:'副 API 提取失败，已改用'+(autoNetwork()?'自动':'离线')+'匹配 · '+message(e)};
+     if(!model)throw e;
+     if(rateLimited(e))throw Error('副 API 限流（429），请稍后重新提取');
+     const reason=e instanceof SyntaxError?'返回格式错误':message(e);
+     throw Error('副 API 提取失败 · '+reason);
    }
    signal.throwIfAborted();
    if(goal.valid()){
      await bank.saveScore(key,{plan,dialogues}).catch(()=>{});
    }
    return {plan,dialogues,status:mode};
+ }
+ function reportFailure(id,e){
+   // Late MESSAGE_RECEIVED / RENDERED events must not retry a failed request.
+   stoppedFloor=id;
+   previousFloor={key:room(),id};
+   const text=id+' 楼 · '+message(e);
+   showSource(text);warn(text);
  }
  async function start(id,force=false,carry=false,offset=null){
    requireEnabled();
@@ -343,8 +354,8 @@ function init(){
    if(goal.floor&&!carry)close();
    paint('begin');
    $('play').disabled=$('fresh').disabled=true;
-   say(cfg.ai?'正在整理本轮声音…':autoNetwork()?'正在匹配声音…':'正在加载本地素材…');
-   showSource(goal.id+' 楼 · 正在匹配声音…');
+   say(cfg.ai?'正在整理本轮声音…':'正在加载本地素材…');
+   showSource(goal.id+(cfg.ai?' 楼 · 正在提取…':' 楼 · 正在加载本地素材…'));
    try{
      // Mark the chosen character while the model and clips are loading.
      if(goal.floor&&offset!==null){reader.attach(goal.floor,cfg);reader.draw(offset)}
@@ -353,7 +364,7 @@ function init(){
      const data=prepared?await prepared.job:null;
      const voice=data?data.voice:voices.options(goal.id);
      const result=data?.result??await preparePlan(goal,beds,signal,force,voice?.cast);
-     const {plan,failed}=result;
+     const {plan}=result;
      const status=(goal.id+' 楼 · ')+result.status;
      if(!valid())return;
      const online=plan.filter(c=>c.id==='net').length;
@@ -362,13 +373,12 @@ function init(){
      voice?.cast?.remember(result.dialogues);
      await player.load({...goal.book,dialogues:result.dialogues},plan,beds,cfg.auto,signal,offset??0,voice?.narrator||voice?.dialogue||voice?.cast?voice:null);
      if(!valid())return;
-     if(failed)warn(status);
-     else if(voice?.warning)warn(voice.warning);
+     if(voice?.warning)warn(voice.warning);
      else if(voice){if(!player.voiceError)say(status+' · 配音随读')}
-     else if(cfg.net&&!autoNetwork())say(sourceLabel(cfg));
-     else say(!plan.length&&!bank.assets.length&&!cfg.net?'声音库为空或分类已关闭，可到「声音库」导入或开启分类':status);
+     else if(cfg.ai&&cfg.net&&!autoNetwork())say(sourceLabel(cfg));
+     else say(!cfg.ai&&!plan.length&&!bank.assets.length?'声音库为空或分类已关闭，可到「声音库」导入或开启分类':status);
    }catch(e){
-     if(!signal.aborted&&ver===revision){disarm();showSource();warn(message(e))}
+     if(valid()){disarm();reportFailure(goal.id,e)}
    }finally{
      if(ver===revision){
        if(!goal.valid())disarm();
@@ -864,8 +874,15 @@ function init(){
      if(!activeVoice())showSource(id+' 楼 · 正在自动提取…');
      try{item.data=await item.job}
      catch(e){
-       if(queued.get(id)===item){drop(id);drain(0);throw e}
-       return;
+       // A manual start may already have taken ownership of this same job.
+       if(expired(item))return;
+       drop(id);
+       if(!queued.size&&active&&active.id<id){
+         if(player.state==='ended')disarm();
+         else player.hold=false;
+       }
+       reportFailure(id,e);
+       drain(0);return;
      }
      if(expired(item))return;
      paintOrb();
@@ -896,6 +913,7 @@ function init(){
    if(known&&current(known)){drain();return}
    if(known)drop(id);
    if(!$('voiceOn').checked)clearQueue();
+   if(active)player.hold=true;
    queued.set(id,{id,key:room(),msg:m,raw:m.mes,swipe:m.swipe_id??0,retries:0});
    drain();
  }

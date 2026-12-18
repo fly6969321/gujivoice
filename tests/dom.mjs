@@ -138,10 +138,22 @@ test('模拟酒馆实际面板，拉取竞态、独立副模型、调速和楼�
    assert.equal(current(),'风');assert.equal(player.loops.music,undefined);
    assert.doesNotMatch(JSON.stringify(generated.messages),/窗边来信|雨夜来信|letter/);
    assert.match(el('planSource').textContent,/副 API · b2/);
-   ctx.ChatCompletionService.sendRequest=async()=>{throw Error('模拟断线')};
-   await el('fresh').onclick();
-   assert.equal(player.loops.music.c.id,'still');
-   assert.match(el('planSource').textContent,/已改用离线匹配/);
+   // The local catalogue contains both music and a knock. Neither should
+   // be loaded on a failed relay request, even with network search off.
+   for(const [reply,expected] of [
+     [async()=>{throw Error('模拟断线')},/副 API 提取失败.*模拟断线/],
+     [async()=>{throw Error('Too Many Requests')},/副 API 限流.*429/],
+     [async()=>({error:{code:429}}),/副 API 限流.*429/],
+     [async()=>({content:'bad JSON'}),/副 API 提取失败.*返回格式/],
+     [async()=>({content:'{}'}),/副 API 提取失败.*未返回音效列表/],
+   ]){
+     ctx.ChatCompletionService.sendRequest=reply;
+     await el('fresh').onclick();
+     assert.equal(player.state,'idle');assert.equal(player.loops.music,undefined);
+     assert.equal(player.cues.length,0);assert.equal(current(),'');
+     assert.equal(el('play').disabled,false);assert.equal(el('fresh').disabled,false);
+     assert.match(el('planSource').textContent,expected);
+   }
    ctx.chat[1].mes='改过的剧情';hooks.MESSAGE_EDITED(1);assert.equal(CSS.highlights.size,0);
    ctx.chat.push({mes:'新楼'});main.insertAdjacentHTML('beforeend',mes(3,'新楼'));await flush();
    assert.equal(main.querySelectorAll('.guji-floor').length,3);

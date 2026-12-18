@@ -19,19 +19,26 @@ test('长录音、交谈人群和不同许可的检索不再被误过滤',async 
  assert.equal(out[0].duration,65);
  assert.equal((await search('fx','door knock',{useOv:false,fs:'example'},signal)).length,0);
 });
-test('空库可直接联网。保留拟声词和真实推门，只触发一次，不给议论或回忆配声',()=>{
+test('只执行副模型列出的声音，保留拟声词与推门的定位，空计划不填钢琴或动作',()=>{
  const text='🌱木门“吱呀”一声推开。孩子们欢呼，随后跑了出去。';
  const book=story([text]);
  const plan=word=>parsePlan({cues:[{line:1,word,id:'net',query:'door creak',kind:'fx',seconds:2}]},book,[],true);
  assert.equal(plan('吱呀')[0].at,4);
- for(const p of [plan('推开'),plan('吱呀'),null]){
-   const cues=completePlan(book,{},[],true,p);
-   assert.equal(cues.filter(i=>i.q==='door creak').length,1);
-   assert.ok(cues.some(i=>i.q==='children cheering'));assert.ok(cues.some(i=>i.q==='running footsteps'));
+ const local=[{id:'still',name:'安静钢琴',kind:'music'},{id:'f1',name:'欢呼',kind:'fx'}];
+ for(const p of [plan('推开'),plan('吱呀')]){
+   for(const assets of [[],local]){
+     const cues=completePlan(book,{},assets,true,p);
+     assert.deepEqual(cues.map(c=>c.q),['door creak']);
+     assert.equal(cues[0].at,p[0].at);
+   }
  }
- assert.deepEqual(completePlan(book,{},[],false),[]);
+ for(const online of [true,false]){
+   assert.deepEqual(completePlan(book,{},local,online,[]),[]);
+   assert.deepEqual(completePlan(book,{},[],online),[]);
+ }
+ assert.ok(completePlan(book,{},local,false).some(c=>c.id==='still'));
  for(const text of ['“快拍手，快开门！”','他没拍手。','她想起孩子们的欢呼声。','她说：“吱呀”。']){
-   assert.deepEqual(completePlan(story([text]),{music:{}},[],true),[]);
+   assert.deepEqual(completePlan(story([text]),{music:{}},[{kind:'fx',name:'拍手',id:'ap'},{kind:'fx',name:'欢呼',id:'ch'},{kind:'fx',name:'门轴',id:'door'}],false),[]);
  }
 });
 test('第四条候选能播时，不因前面三条损坏放弃',async t=>{

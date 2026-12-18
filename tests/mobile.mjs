@@ -792,3 +792,58 @@ test('窄屏、深色和四角定位不越界，返回、滚动或切换聊天�
  assert.equal(await el('readMenu').isVisible(),false);
  assert.equal(await page.evaluate(()=>GujiGramophone.getProgress().state),'idle');
 }));
+
+for(const auto of [false,true]){
+ test((auto?'自动':'手动')+'提取遇到 429 停在本楼，零搜音、零合成、零播放，手动重试可恢复',()=>withPanel(async(page,el)=>{
+   const {voices}=await startVoiceSession(page,el,{initial:false,auto});
+   await el('orb').tap();await page.locator('[data-tab=settings]').tap();
+   await el('net').check();await el('fs').fill('mock-fs');await el('save').tap();await el('close').tap();
+   const sounds=[];
+   let requests=0;
+   page.on('request',req=>{
+     if(/freesound|openverse|wikimedia|\/audio\//i.test(req.url()))sounds.push(req.url());
+   });
+   await page.route('https://relay.test/**',async r=>{
+     const headers={'access-control-allow-origin':'*'};
+     if(r.request().method()==='OPTIONS')return r.fallback();
+     requests++;
+     if(requests===1)return r.fulfill({status:429,headers,body:'Too Many Requests'});
+     const reply={cues:[],voices:[{line:1,quote:1,character:'叶申',speaker:'v1'}]};
+     return r.fulfill({headers,json:{choices:[{message:{content:JSON.stringify(reply)}}]}});
+   });
+   await page.evaluate(()=>reply('窗外雨声不断，有人敲门。孩子们拍手欢呼。“请进。”'));
+   if(!auto)await menuAction(page,el,'menuStart',1);
+   await page.waitForFunction(()=>document.querySelector('#guji-gramophone').shadowRoot.querySelector('#planSource').textContent.includes('429'));
+   await page.evaluate(()=>hooks.CHARACTER_MESSAGE_RENDERED(1,'normal'));
+   await page.waitForTimeout(550);
+   const note=await el('planSource').textContent();
+   assert.match(note,/1 楼.*副 API.*限流.*429/);
+   assert.doesNotMatch(note,/匹配|检索|处声音|使用本楼记录/);
+   assert.equal(await page.evaluate(()=>GujiGramophone.getProgress().state),'idle');
+   assert.equal(await el('orb').getAttribute('data-state'),'idle');
+   assert.equal(await el('fresh').isEnabled(),true);
+   assert.deepEqual(await page.evaluate(()=>started),[]);
+   assert.equal(requests,1);assert.deepEqual(voices,[]);assert.deepEqual(sounds,[]);
+   await menuAction(page,el,'menuStart',1);
+   await page.waitForFunction(()=>started.length>0);
+   assert.equal(requests,2);assert.ok(voices.length>0);assert.deepEqual(sounds,[]);
+   assert.match(await el('planSource').textContent(),/无新增声音/);
+ }));
+}
+
+test('下一楼预提取被限流，不打断当前楼的台词，面板重试指向失败楼层',()=>withPanel(async(page,el)=>{
+ const {plans}=await startVoiceSession(page,el);
+ let refused=false;
+ await page.route('https://relay.test/**',r=>{
+   if(refused||r.request().method()==='OPTIONS')return r.fallback();
+   refused=true;return r.fulfill({status:429,headers:{'access-control-allow-origin':'*'}});
+ });
+ await page.evaluate(()=>reply('“下一楼。”'));
+ await page.waitForFunction(()=>document.querySelector('#guji-gramophone').shadowRoot.querySelector('#planSource').textContent.includes('429'));
+ await page.waitForFunction(()=>GujiGramophone.getProgress().state==='ended',null,{timeout:6500});
+ assert.deepEqual(await page.evaluate(()=>started),[0,0,0]);
+ await el('orb').tap();await el('fresh').tap();
+ await page.waitForFunction(()=>started.length===4);
+ assert.equal(plans.length,2);assert.equal(plans[1].paragraphs[0].text,'“下一楼。”');
+ assert.deepEqual(await page.evaluate(()=>started),[0,0,0,1]);
+}));

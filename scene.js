@@ -50,7 +50,7 @@ function matchesEvent(a,b,assets){
  if((/single clap|拍手/i.test(x)&&/applause|鼓掌/i.test(y)||/single clap|拍手/i.test(y)&&/applause|鼓掌/i.test(x))&&a.at!==b.at)return false;
  return Math.abs(a.at-b.at)<=1||[door,/脚步|迈步|footstep|走路/i,/衣料|袖口|衣角|下摆|rustle/i,/交谈|杂音|chat|murmur/i,/拍手|鼓掌|掌声|clap|applause/i,/欢呼|cheer/i].some(re=>re.test(x)&&re.test(y));
 }
-export function fillScene(cues,row,part,base,visible,mine,online,audible){
+export function fillScene(cues,row,part,base,visible,mine,audible){
  for(const [pattern,term,re,seconds,gain,attrs] of events){
    const hit=pattern.exec(part);
    if(!hit||!audible(part.slice(0,hit.index),hit[0])||!visibleEvent(part,hit))continue;
@@ -64,35 +64,17 @@ export function fillScene(cues,row,part,base,visible,mine,online,audible){
    const intent=sceneCue({id:'net',kind:'fx',q,at,...attrs},row);
    const sleeve=context.includes('袖口')&&candidates.find(v=>v.name.includes('袖口'));
    const local=sleeve||bestLocal(intent,candidates);
-   if(!local&&!online)continue;
-   const cue={kind:'fx',line:row.line,at,id:local?.id||'net',q:local?'':q,...(local&&online?{backup:q}:{}),seconds,gain,pan:0,
+   if(!local)continue;
+   const cue={kind:'fx',line:row.line,at,id:local.id,q:'',seconds,gain,pan:0,
      ...attrs,...locationHint(context,'fx')};
    if(term==='crowd murmur'&&/围着|围在|身边|身旁|耳边/.test(part))cue.spatial='near';
    const prior=cues.find(v=>matchesEvent(v,cue,mine));
    if(!prior)cues.push(cue);
-   else if(term==='door creak'&&local&&/门|door/i.test(prior.q||mine.find(a=>a.id===prior.id)?.name||''))Object.assign(prior,cue);
+   else if(term==='door creak'&&/门|door/i.test(prior.q||mine.find(a=>a.id===prior.id)?.name||''))Object.assign(prior,cue);
  }
 }
 function visibleEvent(part,hit){
  const prefix=part.slice(0,hit.index);
  return !/(?:没有|并未|险些|刚要|还未|没听到|没听见|就要).{0,8}$/.test(prefix)&&
   !/^(?:并未|始终没|没有|没再|未曾|没有再)(?:响|发|出现|传)/.test(part.slice(hit.index+hit[0].length));
-}
-export function combinePlan(plan,suggestions,assets){
- const result=plan.slice();
- for(const cue of suggestions){
-   if(cue.id==='stop'||cue.kind==='music')continue;
-   if(cue.kind==='ambient'&&plan.some(v=>v.kind==='ambient'&&(v.layer||1)===(cue.layer||1)))continue;
-   const prior=result.find(v=>matchesEvent(v,cue,assets));
-   if(!prior)result.push(cue);
-   else if(prior.id==='net'&&cue.id==='net'&&prior.q===cue.q){
-     // Preserve model timing and gain. Only supply missing scene details.
-     const patch={};
-     for(const key of ['traits','room','spatial','filter','seconds']){
-       if(prior[key]==null&&cue[key]!=null)patch[key]=cue[key];
-     }
-     if(Object.keys(patch).length)result[result.indexOf(prior)]={...prior,...patch};
-   }
- }
- return result.sort((a,b)=>a.at-b.at);
 }

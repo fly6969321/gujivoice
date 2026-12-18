@@ -86,11 +86,12 @@ test('门、衣物、脚步与日常器物不因名称有同一物体就混用',
  assert.equal(choice.name,'Gentle solo piano');
 });
 test('没有拍打就不补拍肩，跑动的带风不单独补一阵天气声',()=>{
- const cues=text=>completePlan(story([text]),{music:{}},[],true).map(c=>c.q);
+ const assets=['拍肩','跑步声','穿堂风'].map(name=>({kind:'fx',name,id:name}));
+ const cues=text=>completePlan(story([text]),{music:{}},assets,false).map(c=>c.id);
  assert.deepEqual(cues('她扶住我的肩膀。'),[]);
- assert.ok(cues('她拍了拍我的肩膀。').includes('jacket pat'));
- assert.deepEqual(cues('他们带着风声跑了出去。'),['running footsteps']);
- assert.ok(cues('窗外一阵风声。').includes('wind gust'));
+ assert.ok(cues('她拍了拍我的肩膀。').includes('拍肩'));
+ assert.deepEqual(cues('他们带着风声跑了出去。'),['跑步声']);
+ assert.ok(cues('窗外一阵风声。').includes('穿堂风'));
 });
 test('录音名不可信时先检查瞬态，再缓存。只播放一击，手动截取保持原样',async t=>{
  const b=bank(),cached=[],tried=[];
@@ -122,7 +123,9 @@ test('背景声优先取稳定底声，避免突出喊声。手动指定的本�
  assert.equal(sceneCue(local,story(['孩子们欢呼。']).rows[0]),local);
 });
 test('同一段落里个人拍手和后续的集体鼓掌都能保留',()=>{
- const cues=completePlan(story(['她拍手，众人鼓掌。']),{music:{}},[],true);
+ const book=story(['她拍手，众人鼓掌。']);
+ const plans=parsePlan({cues:['拍手','鼓掌'].map(word=>({kind:'fx',line:1,id:'net',word,query:'hand clap'}))},book,[],true);
+ const cues=completePlan(book,{},[],true,plans);
  assert.deepEqual(cues.map(c=>c.q),['single clap','applause']);
 });
 test('有更准确的本地材质时，不被同名泛用脚步抢先',()=>{

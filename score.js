@@ -1,9 +1,9 @@
 import {narration} from './casting.js';
 import {sceneCue,bestLocal} from './fit.js';
-import {fillScene,eventQuery,combinePlan} from './scene.js';
+import {fillScene,eventQuery} from './scene.js';
 import {matchAsset,modelLabel} from './assets.js';
 import {attributes,locationHint} from './acoustics.js';
-import {tavernRequest} from './sites.js';
+import {tavernRequest,rateLimited} from './sites.js';
 // 全部定位按可见正文的 Unicode 字符计算。模型只提供句子锚点，不负责数字计数。
 export const channels = {music:'纯音乐',ambient:'环境声',fx:'动作音'};
 const baseRules='为正在发生的剧情配音。音乐只选无歌词、无哼唱的轻音乐，按整场戏的情绪选择，跨楼延续。允许安静。环境要考虑室内外、远近和遮挡。仅给听得见的重要动作配声，忽略回忆、假设、比喻、否定和对白中的设想。注意双方人物的动作和反应';
@@ -159,7 +159,7 @@ const packRooms=[
  [/走进(?:了)?餐厅/,'餐厅场景'],[/走进(?:了)?办公室/,'办公室场景'],
  [/走进(?:了)?游乐园/,'热闹游乐园'],[/走进(?:了)?教堂/,'教堂环境']
 ];
-export function offline(book,previous={},assets=[],online=false){
+export function offline(book,previous={},assets=[]){
  const cues=[],spoken=narration(book),mine=assets.filter(i=>!i.manual&&!i.explicit);
  const extra=mine.filter(i=>i.preset);
  const byName=new Map(extra.map(i=>[i.name,i]));
@@ -169,10 +169,9 @@ export function offline(book,previous={},assets=[],online=false){
    const at=row.start+lengthOf(row.text.slice(0,idx));
    const term=eventQuery(id);
    const local=byId.get(id)||bestLocal(sceneCue({kind,at,id:'net',q:term},row),mine.filter(i=>i.kind===kind&&localMatch(i,id)));
-   const q=online&&!local&&kind!=='music'?eventQuery(id):'';
-   if(!local&&!q&&id!=='stop')return;
+   if(!local&&id!=='stop')return;
    if(cues.some(c=>c.kind===kind&&c.at===at&&c.id===(local?.id||id)))return;
-   cues.push({...locationHint(row.text.slice(Math.max(0,idx-9),idx+14),kind),line:row.line,kind,at,id:local?.id||(q?'net':id),...(q||local&&id!==local.id?{matched:id}:{}),q,gain:id==='thunder'?.48:.8,pan:0,...performanceHints(id,row.text,idx)});
+   cues.push({...locationHint(row.text.slice(Math.max(0,idx-9),idx+14),kind),line:row.line,kind,at,id:local?.id||id,...(local&&id!==local.id?{matched:id}:{}),q:'',gain:id==='thunder'?.48:.8,pan:0,...performanceHints(id,row.text,idx)});
  }
  if(!book.total)return [];
  // 只在开场选底乐，避免用最后一句的反转给开头剧透。
@@ -200,7 +199,7 @@ export function offline(book,previous={},assets=[],online=false){
        if(id==='walk'&&/没(?:有)?(?:再)?响起|始终没|并未响起/.test(t.slice(m.index+m[0].length)))continue;
        add(row,id,base+m.index);
      }
-     fillScene(cues,row,t,base,s,mine,online,audible);
+     fillScene(cues,row,t,base,s,mine,audible);
      // Exact short Chinese action names also work without an API.
      for(const item of mine){
        if(item.kind!=='fx')continue;
@@ -222,23 +221,17 @@ export function offline(book,previous={},assets=[],online=false){
  return cues.sort((a,b)=>a.at-b.at);
 }
 export function completePlan(book,previous,assets,online,plan){
- if(plan&&!online)return plan;
- const suggestions=offline(book,previous,assets,online);
- const refine=c=>{
+ // Only an explicitly disabled model uses the local library. An empty model
+ // list means silence or continuity, never an invitation to invent new cues.
+ if(plan==null)return offline(book,previous,assets);
+ if(!online)return plan;
+ return plan.map(c=>{
    const row=book.rows[c.line-1];
-   if(!online||c.id==='net'||c.id==='stop')return sceneCue(c,row);
-   const term=c.backup||eventQuery(c.matched||c.id);
-   if(!term)return c;
-   const alt=sceneCue({...c,id:'net',q:term},row);
+   if(c.id==='net')return sceneCue(c,row);
+   if(!c.backup)return c;
+   const alt=sceneCue({...c,id:'net',q:c.backup},row);
    return {...c,backup:alt.q,...(alt.traits?{traits:alt.traits}:{})};
- };
- const inferred=suggestions.map(refine);
- const result=plan?.length?combinePlan(plan.map(refine),inferred,assets):inferred;
- if(online&&book.total&&!previous.music&&!result.some(c=>c.kind==='music')&&(!plan||!assets.some(a=>a.kind==='music'&&!a.manual))){
-   const mood=moods.find(([,re])=>re.test(book.rows[0].text))?.[0];
-   result.unshift({kind:'music',at:0,line:1,id:'net',q:({dusk:'sad piano',lilac:'tender piano',mist:'suspense piano',sunday:'happy piano'})[mood]||'soft piano',gain:.5,pan:0});
- }
- return result;
+ });
 }
 export function finalBeds(cues,base={},pos=Infinity){
  const result={...base};
@@ -290,9 +283,13 @@ export async function requestPlan(cfg,book,assets,previous,signal,cast){
  }));
  const user=JSON.stringify({available,playing:previous,...(cast?{cast}:{}),paragraphs:book.rows.map(({line,text})=>({line,text}))});
  const res=await request(cfg,signal,{model:cfg.model,stream:false,messages:[{role:'system',content:system},{role:'user',content:user}]});
+ if(rateLimited(res?.error)||typeof res==='object'&&rateLimited(res))throw Error('副 API 返回 HTTP 429');
  let reply=res?.choices?.[0]?.message?.content??res?.content??(typeof res==='string'?res:'');
  if(Array.isArray(reply))reply=reply.map(part=>typeof part==='string'?part:part?.text||'').join('');
  if(typeof reply!=='string'||!reply.trim())throw Error('副 API 未返回文本');
  reply=reply.replace(/<think>[\s\S]*?<\/think>/gi,'');
- return JSON.parse(reply.slice(reply.indexOf('{'),reply.lastIndexOf('}')+1));
+ if(!reply.includes('{')&&rateLimited(reply))throw Error('副 API 返回 HTTP 429');
+ const result=JSON.parse(reply.slice(reply.indexOf('{'),reply.lastIndexOf('}')+1));
+ if(rateLimited(result?.error))throw Error('副 API 返回 HTTP 429');
+ return result;
 }

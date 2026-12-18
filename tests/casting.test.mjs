@@ -24,7 +24,7 @@ test('无引号台词逐字定位，模型增写、重叠或不唯一的句子�
  book.dialogues=assignLines(book,cast,entries);
  assert.deepEqual(splitSpeech(book).map(s=>s.text),['🙂林舟：','等我敲门。','稍后再来。']);
  assert.equal(narration(book)[0].length,book.rows[0].text.length);
- assert.deepEqual(offline(book,{},[],true).filter(c=>c.kind==='fx'),[]);
+ assert.deepEqual(offline(book,{},[{kind:'fx',name:'敲门',id:'knock'}]).filter(c=>c.kind==='fx'),[]);
  assert.deepEqual(parsePlan({cues:[{line:1,word:'敲门',kind:'fx',id:'net',query:'knock'}]},book,[],true),[]);
  const twice=story(['好呀。好呀。']);
  assert.equal(assignLines(twice,open,[{line:1,text:'好呀。',speaker:'v2'}]).length,0);
