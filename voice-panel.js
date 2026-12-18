@@ -1,5 +1,5 @@
 import {hash} from './score.js';
-import {stock,providers,voiceList,synthesize} from './speech.js';
+import {stock,providers,voiceList,synthesize,fishFreeModel} from './speech.js';
 
 const roles={narrator:'旁白',dialogue:'台词'};
 const initial={mimo:{narrator:'茉莉',dialogue:'白桦'},doubao:{narrator:'zh_female_vv_uranus_bigtts',dialogue:'zh_male_m191_uranus_bigtts'},fish:{}};
@@ -14,8 +14,10 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
    try{return JSON.parse(globalThis[storage].getItem(slot+name)||'{}')||{}}catch{return {}}
  }
  const saved=read('localStorage','.settings');
+ // Older versions saved the paid default on any settings edit.
+ const model=!saved.model||(!saved.fishModelChosen&&saved.model==='s3-pro')?fishFreeModel:saved.model;
  const settings={enabled:!!saved.enabled,remember:!!saved.remember,routes:saved.routes||{},
-   model:saved.model||'s3-pro',narrator:'mimo',dialogue:'mimo',voices:{}};
+   model,fishModelChosen:!!saved.fishModelChosen,narrator:'mimo',dialogue:'mimo',voices:{}};
  const keys=read(settings.remember?'localStorage':'sessionStorage','.keys');
  const lists={...stock,fish:[]},browsing={};
  const catalog=$('voiceCatalog'),assign={narrator:$('setNarrator'),dialogue:$('setDialogue')};
@@ -171,7 +173,7 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
  $('voiceKeep').checked=settings.remember;
  $('voiceKeep').onchange=()=>{settings.remember=$('voiceKeep').checked;save(true)};
  $('voiceModel').value=settings.model;
- $('voiceModel').onchange=()=>{settings.model=$('voiceModel').value;changed()};
+ $('voiceModel').onchange=()=>{settings.model=$('voiceModel').value;settings.fishModelChosen=true;changed()};
  $('voiceRoute').onchange=()=>{settings.routes[site]=$('voiceRoute').value;changed();show(site)};
  $('voiceFetch').onclick=()=>fetchVoices();$('voiceNext').onclick=()=>fetchVoices(true);
  $('voiceQuery').oninput=$('voiceScope').onchange=()=>{more=false;show(site)};

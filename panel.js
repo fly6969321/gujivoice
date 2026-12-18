@@ -47,7 +47,7 @@ export function mount(){
  <div id="pages">
  <article id="player">
  <div class="card hero">
- <div class="row"><div class="disc" id="disc"><b></b></div><div class="grow"><h2 id="track">等你翻开故事</h2><p id="sub">随正文播放纯音乐、环境声和动作音</p></div></div>
+ <div class="row"><div class="disc" id="disc"><b></b></div><div class="grow"><h2 id="track">等你翻开故事</h2><p id="sub">随正文播放纯音乐、环境音和动作音</p></div></div>
  <div class="row"><small id="pos"></small><small id="time">尚未开始</small></div>
  <div class="controls">${button('redo','again','从头播放')}${button('play','play','播放当前回复','ico primary')}${button('stop','stop','停止')}</div>
  <div class="row pace"><label for="speed">阅读速度</label><div class="step"><button id="slower" aria-label="每分钟减少十字">−</button><input id="speed" type="number" inputmode="numeric" min="10" max="1500" step="1"><button id="faster" aria-label="每分钟增加十字">＋</button></div><small>字/分钟</small></div>
@@ -56,13 +56,13 @@ export function mount(){
  <div class="card"><div class="row"><h3>混音</h3><small>实时调节</small></div>
  ${range('master','总音量',100)}
  ${range('narratorVolume','旁白',100)}${range('dialogueVolume','台词',100)}
- ${range('music','纯音乐',100)}${range('ambient','环境声',100)}${range('fx','动作音',100)}${range('wait','停读音效',100)}
+ ${range('music','纯音乐',100)}${range('ambient','环境音',100)}${range('fx','动作音',100)}
  <details><summary>淡入与淡出</summary><div class="fold">
  <div class="fade-grid"><small>单位 · 秒</small><small>淡入</small><small>淡出</small>
- ${[['narrator','旁白'],['dialogue','台词'],['music','纯音乐'],['ambient','环境声'],['fx','动作音'],['wait','停读音效']].map(([id,label])=>`<span>${label}</span><input type="number" id="fade${id}In" aria-label="${label}淡入" min="0" max="8" step="0.01"><input type="number" id="fade${id}Out" aria-label="${label}淡出" min="0" max="8" step="0.01">`).join('')}
+ ${[['narrator','旁白'],['dialogue','台词'],['music','纯音乐'],['ambient','环境音'],['fx','动作音']].map(([id,label])=>`<span>${label}</span><input type="number" id="fade${id}In" aria-label="${label}淡入" min="0" max="8" step="0.01"><input type="number" id="fade${id}Out" aria-label="${label}淡出" min="0" max="8" step="0.01">`).join('')}
  </div><button id="fadeReset">恢复默认淡入淡出</button></div></details></div>
  <button id="fresh">重新提取本楼</button>
- <p id="planSource"></p>
+ <p id="planSource" hidden></p>
  <div class="card" id="queue"><div class="row"><h3>本轮声音</h3><small id="floorPlan"></small></div>
  <small id="castNames" hidden></small>
  <details id="speechPlan" hidden><summary id="cast"></summary><div id="speechList"></div></details>
@@ -88,7 +88,7 @@ export function mount(){
  <input type="password" autocomplete="off" id="voiceKey" aria-label="配音接口密钥">
  <div id="voiceApp" hidden><input id="voiceAppId" aria-label="豆包旧版 App ID" placeholder="旧版 App ID（新版留空）"></div>
  <div id="voiceFish" class="voice-picker" hidden>
- <div class="row duo"><select id="voiceModel" aria-label="Fish 合成模型"><option>s3-pro</option><option>s2.1-pro</option><option>s2-pro</option></select>
+ <div class="row duo"><select id="voiceModel" aria-label="Fish 合成模型"><option value="s3-pro-free">限免 · s3-pro-free</option><option value="s3-pro">付费 · s3-pro</option><option value="s2.1-pro">付费 · s2.1-pro</option><option value="s2-pro">付费 · s2-pro</option></select>
  <select id="voiceScope" aria-label="Fish 音色范围"><option value="licensed">授权中文音色</option><option value="public">公开中文音色</option><option value="mine">我的音色</option></select></div>
  <input id="voiceQuery" aria-label="搜索 Fish 音色" placeholder="输入音色名后拉取，可留空"></div>
  <div class="row"><small id="voiceStatus" role="status"></small><button id="voiceFetch" class="save">拉取音色</button><button id="voiceNext" hidden>更多</button></div>
@@ -133,7 +133,7 @@ export function mount(){
  <button id="commitImport" class="save">确认入库</button><div id="pending"></div>
  </div>
  <div id="mine"></div></div>
- <div class="card"><div class="row"><h3>在线搜索</h3><select id="kind" aria-label="素材类型"><option value="fx">动作音</option><option value="ambient">环境声</option><option value="music">纯音乐</option></select></div>
+ <div class="card"><div class="row"><h3>在线搜索</h3><select id="kind" aria-label="素材类型"><option value="fx">动作音</option><option value="ambient">环境音</option><option value="music">纯音乐</option></select></div>
  <div class="row"><input id="query" placeholder="如 开门、轻柔钢琴" aria-label="搜索词"><button id="search">在线搜索</button></div>
  <p id="source"></p><div id="found"></div></div>
 
@@ -183,7 +183,7 @@ export function mount(){
  <input id="prefsFile" type="file" accept=".json" hidden><p>仅备份阅读、声音设置与提示词。导入保留原有站点、模型及密钥。</p>
  <pre id="logs">暂无记录</pre><button id="clearLogs">清空记录</button></div></details>
  <p>酒馆站点沿用酒馆的密钥。手填模型密钥仅当前标签页有效。其他设置和素材独立保存。</p>
- <small>咕叽留声机 0.5.6</small>
+ <small>咕叽留声机 0.5.7</small>
  </article></div>
  <div id="notice" role="status">双击正文选择播放位置</div>
  </section></div>

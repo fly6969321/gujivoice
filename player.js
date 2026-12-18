@@ -3,7 +3,6 @@ import {Narration} from './narration.js';
 import {soundKey} from './fit.js';
 import {route,timing,buzz} from './acoustics.js';
 import {finalBeds,clamp} from './score.js';
-const cueBus=c=>c.kind==='fx'&&c.wait?'wait':c.kind;
 export const keyOf=c=>{
  const key=c.id==='net'?soundKey(c):c.id;
  return c.kind==='fx'&&(c.startSec!=null||c.seconds)?key+'|'+(c.startSec??'auto')+'|'+(c.seconds??'auto'):key;
@@ -40,7 +39,7 @@ export class Player{
     // also sets the level that returns once the line has finished.
     const bed=this.bed=a.createGain();
     bed.connect(comp);
-    for(const kind of ['music','ambient','fx','wait','narrator','dialogue']){
+    for(const kind of ['music','ambient','fx','narrator','dialogue']){
       const bus=this.buses[kind]=a.createGain();bus.gain.value=this.level(kind);bus.connect(kind==='music'||kind==='ambient'?bed:comp);
     }
    }
@@ -56,7 +55,7 @@ export class Player{
    for(const [kind,bus] of Object.entries(this.buses))fade(bus.gain,this.level(kind),this.ac.currentTime,.12);
  }
  source(c,clip,loop){
-   const a=this.ac,src=a.createBufferSource(),bus=cueBus(c);
+   const a=this.ac,src=a.createBufferSource(),bus=c.kind;
    const packFx=!loop&&clip.item?.preset;
    // Loopable actions are short, bounded cues. A one-shot never repeats.
    const repeat=packFx&&clip.item.loop;

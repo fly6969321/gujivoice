@@ -143,6 +143,9 @@ nav button{white-space:nowrap}
 #packItems{max-height:17dvh;display:grid;gap:4px}
 #packItems>div{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 .voice-row,.voice-picker{display:grid;grid-template-columns:minmax(0,1fr);gap:7px}
+#voiceFish .duo{flex-wrap:wrap}
+#voiceModel{flex-basis:152px}
+#voiceScope{flex-basis:122px}
 .voice-row{border-top:1px solid var(--line);padding-block:9px 3px}
 .voice-row strong{font-size:14px;color:var(--head);width:4.1em;flex:none}
 .voice-row .row select{flex:1}

@@ -72,7 +72,7 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
    const groups=new Map(),all=bank.visible,disabled=new Set(bank.cfg.disabledGroups||[]);
    for(const item of all){
      const group=groupOf(item);
-     if(q&&![group,channels[item.kind],item.name,...(item.keys||[])].some(x=>x.toLowerCase().includes(q)))continue;
+     if(q&&!(item.kind==='ambient'&&q==='环境声')&&![group,channels[item.kind],item.name,...(item.keys||[])].some(x=>x.toLowerCase().includes(q)))continue;
      if(!groups.has(group))groups.set(group,[]);
      groups.get(group).push(item);
    }
@@ -167,7 +167,7 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
        }catch(e){errors.push(name+' · '+e.message);left.push(item)}
      }
      pending=left;show();$('localQuery').value='';change();
-     report('已入库 · 纯音乐 '+totals.music+'，环境声 '+totals.ambient+'，动作音 '+totals.fx+(left.length?'，失败 '+left.length:''),errors);
+     report('已入库 · 纯音乐 '+totals.music+'，环境音 '+totals.ambient+'，动作音 '+totals.fx+(left.length?'，失败 '+left.length:''),errors);
    }finally{lock(false)}
  });
  async function addLinks(items,signal,offline,progress){

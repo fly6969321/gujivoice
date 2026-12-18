@@ -2,11 +2,11 @@ import {buzz,fadeDefaults,timing} from './acoustics.js';
 import {clamp} from './score.js';
 
 export const extras={...fadeDefaults,enabled:true,spatial:true,musicSpace:true,ambientSpace:true,fxSpace:true,
- reverb:true,vibration:false,buzzMs:55,master:90,narratorVolume:85,dialogueVolume:85,wait:55,doubleTap:true,hiBg:'#7653b2',hiInk:'#ffffff',hiAlpha:100,
+ reverb:true,vibration:false,buzzMs:55,master:90,narratorVolume:85,dialogueVolume:85,doubleTap:true,hiBg:'#7653b2',hiInk:'#ffffff',hiAlpha:100,
  orbEnabled:true,orbSize:38,orbX:1,orbY:.68,readFrom:'',readTo:'',omitLines:''};
 export const flags=['enabled','doubleTap','spatial','musicSpace','ambientSpace','fxSpace','reverb','vibration','orbEnabled'];
 export const texts=['hiBg','hiInk','readFrom','readTo','omitLines'];
-const ranges={speed:[10,1500],master:[0,100],narratorVolume:[0,100],dialogueVolume:[0,100],music:[0,100],ambient:[0,100],fx:[0,100],wait:[0,100],
+const ranges={speed:[10,1500],master:[0,100],narratorVolume:[0,100],dialogueVolume:[0,100],music:[0,100],ambient:[0,100],fx:[0,100],
  hiAlpha:[0,100],orbSize:[28,56],buzzMs:[10,250]};
 const keys=[...flags,...texts,...Object.keys(ranges),...Object.keys(fadeDefaults),'tap','follow','auto','readMode','night','rules'];
 export function portable(cfg){

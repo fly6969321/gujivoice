@@ -97,6 +97,10 @@ test('模拟酒馆实际面板，拉取竞态、独立副模型、调速和楼�
  assert.ok(el('testSound')&&el('keepFs')&&el('fs'));
  assert.equal(el('master').closest('.card').nextElementSibling,el('fresh'));
  assert.equal(el('fresh').nextElementSibling,el('planSource'));
+ assert.equal(el('planSource').hidden,true);
+ assert.equal(root.querySelector('#wait,#fadewaitIn,#fadewaitOut'),null);
+ assert.doesNotMatch(el('player').textContent,/环境声|停读音效|等待音/);
+ assert.match(el('player').textContent,/环境音/);
  assert.equal(el('planSource').nextElementSibling,el('queue'));
  assert.equal(el('speed').value,'60');assert.equal(el('readMode').value,'highlight');
  assert.equal(main.querySelectorAll('.guji-floor').length,2);
@@ -138,7 +142,9 @@ test('模拟酒馆实际面板，拉取竞态、独立副模型、调速和楼�
    assert.equal(GujiGramophone.getProgress().messageId,1);
    assert.equal(current(),'风');assert.equal(player.loops.music,undefined);
    assert.doesNotMatch(JSON.stringify(generated.messages),/窗边来信|雨夜来信|letter/);
-   assert.match(el('planSource').textContent,/^b2 · \d+\.\d 秒$/);
+   assert.equal(el('planSource').textContent,'');
+   assert.equal(el('planSource').hidden,true);
+   assert.doesNotMatch(el('notice').textContent,/b2/);
    assert.match(el('list').textContent,/敲门/);
    // The local catalogue contains both music and a knock. Neither should
    // be loaded on a failed relay request, even with network search off.
@@ -155,6 +161,7 @@ test('模拟酒馆实际面板，拉取竞态、独立副模型、调速和楼�
      assert.equal(player.cues.length,0);assert.equal(current(),'');
      assert.equal(el('play').disabled,false);assert.equal(el('fresh').disabled,false);
      assert.match(el('notice').textContent,expected);
+     assert.equal(el('planSource').hidden,true);
    }
    ctx.chat[1].mes='改过的剧情';hooks.MESSAGE_EDITED(1);assert.equal(CSS.highlights.size,0);
    ctx.chat.push({mes:'新楼'});main.insertAdjacentHTML('beforeend',mes(3,'新楼'));await flush();

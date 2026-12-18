@@ -35,8 +35,21 @@ test('三家请求的鉴权、模型、文本、音色与官方端点分别对�
  assert.equal(legacy.headers['X-Api-App-Key'],'app');assert.equal(legacy.headers['X-Api-Access-Key'],'demo-d');assert.equal(legacy.headers['X-Api-Key'],undefined);
  const f=speechRequest(fish,'再见');
  assert.equal(f.headers.Authorization,'Bearer demo-f');assert.equal(JSON.parse(f.body).reference_id,fish.voice);
- assert.equal(f.headers.model,'s3-pro');
+ assert.equal(f.headers.model,'s3-pro-free');
+ assert.equal('latency' in JSON.parse(f.body),false);
+ assert.equal(JSON.parse(speechRequest({...fish,tone:'温柔'},'再见').body).text,'[gentle] 再见');
  assert.throws(()=>speechRequest({...fish,key:''},'再见'),/密钥/);
+});
+test('Fish 限免与付费请求分别提示 402，失败不会切换模型或重发',async t=>{
+ const models=[];
+ t.mock.method(globalThis,'fetch',async(url,opt)=>{
+   models.push(opt.headers.model);
+   return new Response('',{status:402});
+ });
+ await assert.rejects(synthesize(fish,'你好'),/s3-pro-free.*402.*限免/);
+ assert.deepEqual(models,['s3-pro-free']);
+ await assert.rejects(synthesize({...fish,model:'s3-pro',proxy:true},'你好'),/s3-pro .*402.*余额不足.*s3-pro-free/);
+ assert.deepEqual(models,['s3-pro-free','s3-pro']);
 });
 test('解析小米 Base64、豆包分块与 SSE、Fish 二进制。截断错误不会当成功',async()=>{
  const bytes=async(p,r)=>Array.from(new Uint8Array(await audioBytes(p,r)));

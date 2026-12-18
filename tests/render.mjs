@@ -17,8 +17,8 @@ async function render(id,params,seconds){
  const decoded=ac.createBuffer(1,rate*3,rate);
  const data=decoded.getChannelData(0);
  for(let i=0;i<data.length;i++)data[i]=.35*Math.sin(i*.081)+.17*Math.sin(i*.16);
- const player=new Player({master:85,fx:70,wait:65},null,()=>{});
- player.ac=ac;player.buses.fx=player.buses.wait=ac.destination;
+ const player=new Player({master:85,fx:70},null,()=>{});
+ player.ac=ac;player.buses.fx=ac.destination;
  player.source({id,kind:'fx',gain:.8,...params},{...measure(decoded,'fx'),item:{id}},false);
  const out=await ac.startRendering();
  const a=[out.getChannelData(0),out.getChannelData(1)];

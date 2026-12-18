@@ -114,3 +114,17 @@ test('新预设两个开关不同，顺序不影响合并后的单条状态',asy
    assert.deepEqual(items.filter(i=>!i.muted).map(i=>i.name),['测试1']);
  }
 });
+
+test('旧环境声分组和关闭状态随名称迁移，素材名保持原样',async()=>{
+ const {groupOf}=await import('../assets.js');
+ const rows=[{id:'a',name:'窗外环境声',kind:'ambient',group:'环境声'},
+   {id:'b',name:'雨声',kind:'ambient'},{id:'c',name:'门铃',kind:'fx'}];
+ const bank=Object.assign(Object.create(Bank.prototype),{cfg:{disabledGroups:['环境声']},db:async()=>rows});
+ for(let n=0;n<2;n++){
+   await bank.init();
+   assert.deepEqual(bank.visible.map(groupOf),['环境音','日常环境音','日常 · 音效列表']);
+   assert.equal(bank.visible[0].name,'窗外环境声');
+   assert.deepEqual(bank.cfg.disabledGroups,['环境音','日常环境音']);
+   assert.deepEqual(bank.assets.map(x=>x.id),['c']);
+ }
+});

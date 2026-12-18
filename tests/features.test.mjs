@@ -20,7 +20,7 @@ test('标签解析绑定本地素材、等待动作和指定字区间，不执�
  assert.equal(normalizeCue({at:5,id:'net',kind:'music',q:'soft piano'},b,catalogue,true).q,'soft piano');
  assert.throws(()=>normalizeCue({at:5,id:'net',kind:'music',q:'soft piano'},b,catalogue,false));
 });
-test('两条环境声独立起止，等待音、延迟和空间参数可保存再播放',()=>{
+test('两条环境音独立起止，停读安排、延迟和空间参数可保存再播放',()=>{
  const cues=parsePlan({cues:[
     {kind:'ambient',id:'rain',line:1,endLine:2},
     {kind:'ambient',id:'fire',line:1,layer:2,spatial:'left',room:'hall'},
@@ -53,6 +53,7 @@ test('过滤前后 UTF-16 字位不变，当前字支持代理对',()=>{
 test('导入偏好不修改连接或联网权限，导出排除敏感凭据',()=>{
  const cfg={...extras,model:'myModel',key:'secret',base:'secret',fs:'secret',ai:false,net:false,scope:'secret',speed:60};
  assert.ok(!JSON.stringify(portable(cfg)).includes('secret'));
+ for(const key of ['wait','waitIn','waitOut'])assert.equal(key in portable(cfg),false);
  const data=readPrefs({format:'guji-audio-1',settings:{model:'x',key:'x',scope:'x',speed:1,master:101,ai:true,net:true}},cfg);
  assert.equal(data.speed,10);assert.equal(data.master,100);
  for(const key of ['scope','key','fs','model','ai','net'])assert.equal(key in data,false);

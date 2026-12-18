@@ -107,18 +107,17 @@ function init(){
 
  const autoNetwork=()=>cfg.ai&&cfg.net&&providers(cfg).length>0;
  const player=new Player(cfg,bank,paint);
- function showSource(elapsed){
-   const model=cfg.ai?cfg.model:'本地素材';
-   $('planSource').textContent=[model,Number.isFinite(elapsed)?elapsed.toFixed(1)+' 秒':''].filter(Boolean).join(' · ');
- }
- showSource();
  // Progress belongs to its request. A late completion must not clear a newer one.
  function finishWork(signal,reason){
    if(!work||signal&&signal!==work.signal)return;
    const last=work;work=null;
    clearInterval(last.timer);
    last.signal.removeEventListener('abort',last.cancel);
-   if(last.timed)paintOrb();
+   if(last.timed){
+     $('planSource').hidden=true;
+     $('planSource').textContent='';
+     paintOrb();
+   }
    if(reason){
      const text=last.id+' 楼 · '+reason;
      say(text);
@@ -131,8 +130,11 @@ function init(){
    signal.addEventListener('abort',task.cancel,{once:true});
    const display=()=>{
      if(task!==work)return;
-     const elapsed=Math.max(0,(Date.now()-task.start)/1000);
-     if(timed)showSource(elapsed);
+     if(timed){
+       const elapsed=Math.max(0,(Date.now()-task.start)/1000);
+       $('planSource').textContent=label+' · '+cfg.model+' · '+elapsed.toFixed(1)+' 秒';
+       $('planSource').hidden=false;
+     }
      const text=timed?'正在提取…':id+' 楼 · '+label+'…';
      if(!task.last||$('notice').textContent===task.last)$('notice').textContent=text;
      task.last=text;
@@ -246,14 +248,14 @@ function init(){
  function clearPlan(){
    view=null;
    $('speechPlan').open=false;
-   showSource();timeline();
+   timeline();
  }
  function present(goal,result,voice,beds){
    if(!goal.valid())return;
    const lines=rolePlan({...goal.book,dialogues:result.dialogues},voice);
    const sounds=soundPlan(goal.book,result.plan,beds);
    view={id:goal.id,valid:goal.valid,result,lines,sounds,total:goal.book.total,reports:new Map(),durations:new Map()};
-   showSource(result.elapsed);timeline();
+   timeline();
  }
  function timeline(){
    const l=$('list'),speech=$('speechList');
@@ -290,7 +292,7 @@ function init(){
      const val=live&&player.clips.get(keyOf(cue));
      const error=val?.error||report?.error;
      const name=report?.name||val?.item?.name||item?.name||cue.q||channels[cue.kind];
-     const kind=cue.wait?'停读音效':channels[cue.kind];
+     const kind=channels[cue.kind];
      const state=error||(report?.fallback?'已替补 · '+report.source:
        cue.id==='net'&&!report?.name?(val?'正在选音':'待选音'):'');
      const note=[range,duration,cue.delay?'延迟 '+secondsLabel(cue.delay):''].filter(Boolean).join(' · ');
@@ -333,7 +335,7 @@ function init(){
    const current=p.book?.rows.find(r=>r.end>at)||p.book?.rows.at(-1);
    const header=active?active.id+' 楼 · '+(current?'第 '+current.line+' 段':'准备中'):'等你翻开故事';
    $('track').textContent=header;
-   const text=current?.text||'随正文播放纯音乐、环境声和动作音';
+   const text=current?.text||'随正文播放纯音乐、环境音和动作音';
    $('sub').textContent=text;
    const status={idle:'尚未开始',loading:'加载中',paused:'已暂停',ended:p.hold?'等下一楼':'已结束'};
    const spoken=p.speech?.currentRole;
@@ -347,7 +349,7 @@ function init(){
    $('time').textContent=status[p.state]||(spoken==='narrator'?'旁白':spoken==='dialogue'?p.speech.currentCharacter||'台词':'')||[music&&clipName(music).split(' · ')[0],amb&&clipName(amb)].filter(Boolean).join(' / ')||'随读中';
    if(why==='play'&&queued.size)drain();
    if(why==='ended'&&p.hold){
-     say(queued.size?'本楼读完，准备接播':'本楼读完，音乐和环境声延续到下一楼');
+     say(queued.size?'本楼读完，准备接播':'本楼读完，音乐和环境音延续到下一楼');
      drain();
    }
  }
@@ -376,7 +378,7 @@ function init(){
    // Ignore a late render notification for a reply the user just stopped.
    const last=context().chat.length-1;
    if(queued.has(last)||active?.id===last)stoppedFloor=last;
-   testCtl?.abort();endPreview();disarm();showSource();say('已停止播放');
+   testCtl?.abort();endPreview();disarm();say('已停止播放');
  }
  function jump(pos){
    if(active?.id>=0)close();
@@ -396,13 +398,12 @@ function init(){
    // Only legacy online plans could contain extra locally inferred cues.
    const key=goal.identity+':'+hash(JSON.stringify([online?'v16':'v15',cast?.signature,online,model?[cfg.model,siteKey(context(),cfg),cfg.rules,cfg.net,bank.includeTagged]:null,
      assets.map(v=>[v.id,v.kind,v.name,v.group,v.manual,v.loop,assetPace(v)]),Object.values(beds).map(keyOf)]));
-   const mode=model?'副 API · '+cfg.model:'本地素材 · 副 API 已关闭';
    if(!force){
      phase(goal.id,signal,'读取本楼记录');
      const previous=await within(signal,10000,'读取本楼记录超时，请重试',()=>bank.getScore(key).catch(()=>null));
      signal.throwIfAborted();
      if(previous){
-       const result={...previous,status:mode+' · 已使用本楼记录（未发请求）'};
+       const result={...previous,status:'已使用本楼记录（未发请求）'};
        present(goal,result,voice,beds);
        return result;
      }
@@ -415,10 +416,11 @@ function init(){
      if(model)phase(goal.id,signal,'准备副 API 请求');
      const onRequest=(label,host)=>{
        if(signal.aborted||!goal.valid())return;
+       const stage=sentAt==null?'正在提取':'读取结果';
        sentAt??=Date.now();
        const route=[label,host,cfg.model].filter(Boolean).join(' · ');
        record(goal.id+' 楼 · '+route);
-       phase(goal.id,signal,'正在提取',true,sentAt);
+       phase(goal.id,signal,stage,true,sentAt);
      };
      const reply=model?await requestPlan({...cfg,onRequest,net:online,includeTagged:bank.includeTagged},goal.book,assets,beds,signal,cast?.prompt):null;
      signal.throwIfAborted();
@@ -435,13 +437,12 @@ function init(){
      throw Error('副 API 提取失败 · '+(sentAt?'':'未发出请求 · ')+reason);
    }
    signal.throwIfAborted();
-   const elapsed=sentAt==null?undefined:Math.max(0,Date.now()-sentAt)/1000;
-   const result={plan,dialogues,elapsed,status:mode};
+   const result={plan,dialogues,status:model?'已提取':'本地素材'};
    if(goal.valid()){
      phase(goal.id,signal,'保存本楼记录');
      present(goal,result,voice,beds);
      // Saving a usable result is best effort. Stalled storage cannot block playback.
-     await within(signal,3000,'保存记录超时',()=>bank.saveScore(key,{plan,dialogues,elapsed})).catch(()=>{});
+     await within(signal,3000,'保存记录超时',()=>bank.saveScore(key,{plan,dialogues})).catch(()=>{});
      signal.throwIfAborted();
    }
    return result;
@@ -570,7 +571,7 @@ function init(){
  $('readMode').value=cfg.readMode;
  $('readMode').onchange=()=>{cfg.readMode=$('readMode').value;redraw();persist()};
  const refreshRanges=[];
- for(const k of ['master','narratorVolume','dialogueVolume','music','ambient','fx','wait','mb','orbSize','hiAlpha','buzzMs']){
+ for(const k of ['master','narratorVolume','dialogueVolume','music','ambient','fx','mb','orbSize','hiAlpha','buzzMs']){
    const el=$(k);
    function setRange(){
      bar(el,cfg[k]);$(k+'Out').textContent=cfg[k]+(k==='mb'?' M':k==='orbSize'?' px':k==='buzzMs'?' ms':'%');
@@ -579,7 +580,7 @@ function init(){
    el.oninput=()=>{
      cfg[k]=Number(el.value);setRange();
      if(['orbSize','hiAlpha'].includes(k))prefs.refresh();
-     if(['music','ambient','master','wait','fx','narratorVolume','dialogueVolume'].includes(k))player.levels();
+     if(['music','ambient','master','fx','narratorVolume','dialogueVolume'].includes(k))player.levels();
    };
    el.onchange=guard(async()=>{persist();if(k==='mb'){await bank.prune();renderLibrary()}});
  }
@@ -610,8 +611,7 @@ function init(){
    Object.assign(cfg,route);
    persist();
    try{sessionStorage.setItem(tokenSlot,JSON.stringify({base:cfg.base,key:cfg.key,fs:cfg.fs}))}catch{}
-   if(!active||canceled)showSource();
-   say(canceled?'已更换副 API，旧任务已取消，点重新提取':cfg.ai?'副 API · '+(cfg.model||'请选择模型'):'副 API 已关闭');
+   say(canceled?'已更换副 API，旧任务已取消，点重新提取':cfg.ai?(cfg.model?'副 API 配置已保存':'请选择模型'):'副 API 已关闭');
  }
  for(const id of ['site','modelList','model','ai','base','key'])$(id).addEventListener('change',saveRoute);
  root.querySelector('[data-tab="settings"]').addEventListener('click',siteControls.refresh);
@@ -643,7 +643,6 @@ function init(){
    if($('keepFs').checked&&val.fs)localStorage.setItem(fsSlot,val.fs);
    else if(remembered)localStorage.removeItem(fsSlot);
    remembered=$('keepFs').checked?val.fs:'';
-   if(!active&&!view&&!work)showSource();
    renderLibrary();say('已保存 · '+sourceLabel(cfg)+(cfg.useFs&&!cfg.fs&&cfg.useOv?' · Freesound 缺少 Key':''));
  });
  function endPreview(){
@@ -717,7 +716,7 @@ function init(){
    src.buffer=clip.buffer;preview=src;
    const gain=graph.vol.gain;
    gain.value=0;
-   gain.linearRampToValueAtTime(clip.scale*cue.gain*(clip.item.volume??100)/100*player.level(cue.wait?'wait':cue.kind),start+.01);
+   gain.linearRampToValueAtTime(clip.scale*cue.gain*(clip.item.volume??100)/100*player.level(cue.kind),start+.01);
    gain.setTargetAtTime(0,start+Math.max(.02,seconds-.12),.04);
    src.onended=()=>{graph.disconnect(preview!==src);if(preview===src){preview=null;say('试听结束')}};
    src.start(start,clip.offset,seconds);say('效果试听 · '+clip.item.name);

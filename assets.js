@@ -2,7 +2,7 @@
 const prefix=/^(?:SFX|FX|Music|Ambiance|Ambient)[ _-]+/i;
 export const privateName=s=>/^SFX_(?:性爱|前戏)_/i.test(s);
 export const combinedGroup='亲密 · 音效列表';
-export const category=name=>/^(?:前戏|性爱|亲密)\s*[·_]\s*音效列表$/.test(name)?combinedGroup:name;
+export const category=name=>name==='环境声'?'环境音':/^(?:前戏|性爱|亲密)\s*[·_]\s*音效列表$/.test(name)?combinedGroup:name;
 // Old lists without a settings file derived their group from the original key.
 export function legacyGroup(item){
  if(item.group)return item.group;
@@ -10,7 +10,7 @@ export function legacyGroup(item){
  return key?key.split('_')[1]+' · 音效列表':groupOf(item);
 }
 export const cleanName=s=>String(s||'').trim().replace(/[（(]成年[）)]/g,'').trim();
-export const channelName=i=>({music:'纯音乐',ambient:'环境声',fx:'动作音'})[i.kind];
+export const channelName=i=>({music:'纯音乐',ambient:'环境音',fx:'动作音'})[i.kind];
 // Original preset tags win. With a resource list alone, infer a scene group
 // without modifying a user's name, file, URL or manual category.
 export function groupOf(i){

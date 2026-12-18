@@ -320,6 +320,7 @@ export class Bank{
    const stored=await this.db('info','getAll');
    this.info=stored.map(i=>i.temporary?i:normalize(i));
    const disabled=new Set(this.cfg.disabledGroups||[]);
+   if(disabled.delete('环境声'))disabled.add('环境音');
    const aliases=[...disabled].filter(g=>category(g)!==g);
    if(previousSwitch===false||aliases.length){
      const merged=stored.filter(i=>!i.temporary&&category(legacyGroup(i))===combinedGroup);
@@ -334,7 +335,7 @@ export class Bank{
    }
    // Carry over switches that used to cover an entire ungrouped channel.
    for(const item of this.info)if(!item.temporary&&!item.group&&disabled.has(channelName(item)))disabled.add(groupOf(item));
-   for(const name of ['纯音乐','环境声','动作音']){
+   for(const name of ['纯音乐','环境音','动作音']){
      if(!this.info.some(i=>i.group===name))disabled.delete(name);
    }
    this.cfg.disabledGroups=[...disabled];
@@ -413,7 +414,7 @@ export class Bank{
    const old=this.info.find(v=>v.id===id&&!v.temporary);
    if(!old||!name.trim())throw Error('请填写素材名称');
    if(!['music','ambient','fx'].includes(kind))throw Error('请选择素材分类');
-   if(old.explicit&&kind!=='fx')throw Error('带成人标记的动作音不能改为配乐或环境声');
+   if(old.explicit&&kind!=='fx')throw Error('带成人标记的动作音不能改为配乐或环境音');
    const item=normalize({...old,name:name.trim().slice(0,90),kind,group:group?.trim().slice(0,48)??old.group,edited:true});
    if(old.url&&url!==undefined&&publicLink(url)!==old.url){
      const link=publicLink(url);

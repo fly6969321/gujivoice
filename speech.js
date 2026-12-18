@@ -2,6 +2,7 @@ import {toneOf,fishCue} from './tone.js';
 import {stock} from './voices.js';
 
 export const providers={mimo:'小米 MiMo',doubao:'豆包',fish:'Fish Audio'};
+export const fishFreeModel='s3-pro-free';
 const endpoints={
  mimo:'https://api.xiaomimimo.com/v1/chat/completions',
  doubao:'https://openspeech.bytedance.com/api/v3/tts/unidirectional',
@@ -99,13 +100,17 @@ export function speechRequest({provider,key,voice,appId,model,tone},text){
    }
  }else{
    headers.Authorization='Bearer '+key;
-   headers.model=model||'s3-pro';
-   const cue=style&&/^s[23](?:\.1)?-pro$/.test(headers.model)?fishCue(style):'';
+   headers.model=model||fishFreeModel;
+   const cue=style&&(headers.model===fishFreeModel||/^s[23](?:\.1)?-pro$/.test(headers.model))?fishCue(style):'';
    data={text:cue?cue+' '+text:text,reference_id:voice,format:'mp3'};
  }
  return {url:endpoints[provider],headers,body:JSON.stringify(data)};
 }
-function httpError(provider,status){
+function httpError(provider,status,model){
+ if(provider==='fish'&&model&&status===402){
+   const hint=model===fishFreeModel?'请检查限免活动及账号权限':'余额不足，可在配音页选 '+fishFreeModel;
+   return Error('Fish Audio · '+model+' · HTTP 402 · '+hint);
+ }
  const hint=({400:'检查音色与请求参数',401:'检查密钥',402:'检查账户余额',403:'检查密钥与音色权限',429:'请求过多或额度不足'})[status];
  return Error(providers[provider]+' HTTP '+status+(hint?' · '+hint:''));
 }
@@ -113,8 +118,8 @@ function decodeBase64(str){
  const bytes=atob(str.replace(/^data:audio\/[^,]+,/,''));
  return Uint8Array.from(bytes,c=>c.charCodeAt(0));
 }
-export async function audioBytes(provider,res){
- if(!res.ok)throw httpError(provider,res.status);
+export async function audioBytes(provider,res,model){
+ if(!res.ok)throw httpError(provider,res.status,model);
  const type=res.headers.get('content-type')||'';
  if(/^audio\//i.test(type)||provider==='fish'&&!/json|^text\//i.test(type)){
    const buf=await res.arrayBuffer();
@@ -163,7 +168,7 @@ export async function synthesize(config,text,signal=new AbortController().signal
      res=await fetch('/api/plugins/jiji-music/speech',{...options,credentials:'same-origin',headers:auth,body:JSON.stringify(payload)});
      if(res.status===404)throw Error('未找到咕叽音乐服务端组件，请切换连接方式');
    }else res=await request(url,options,config);
-   return await audioBytes(config.provider,res);
+   return await audioBytes(config.provider,res,headers.model);
  }catch(e){
    signal.throwIfAborted();
    if(e.name==='TypeError')throw Error(providers[config.provider]+' 连接失败，请检查网络或在配音页切换连接方式');

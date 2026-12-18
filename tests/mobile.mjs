@@ -300,6 +300,22 @@ test('手机双站测试分开显示，保存后同时搜索，关闭单站仍�
  await el('source').filter({hasText:/Openverse 1 条/}).waitFor();assert.equal(calls.at(-1),'ov');
 }));
 
+test('Fish 旧版默认模型升级为限免，手动选择付费后刷新保留',()=>withPanel(async(page,el)=>{
+ const openFish=async()=>{
+   await page.reload();await page.evaluate(()=>GujiGramophone.open());
+   await page.locator('[data-tab=voices]').tap();await page.locator('[data-voice-site=fish]').tap();
+ };
+ await page.evaluate(()=>{
+   const cfg=JSON.parse(localStorage.preferences);
+   localStorage.setItem('gujiAudio.voice.'+cfg.scope+'.settings',JSON.stringify({model:'s3-pro',dialogue:'fish',voices:{dialogue:{fish:'kept-id'}}}));
+ });
+ await openFish();
+ assert.equal(await el('voiceModel').inputValue(),'s3-pro-free');
+ assert.equal(await el('dialogueVoice').inputValue(),'kept-id');
+ await el('voiceModel').selectOption('s3-pro');await openFish();
+ assert.equal(await el('voiceModel').inputValue(),'s3-pro');
+}));
+
 test('配音页跨服务拉取、试听、刷新和正文播放，暂停、恢复和停止与高亮同步',()=>withPanel(async(page,el)=>{
  const calls=[],headers={'access-control-allow-origin':'*','access-control-allow-headers':'*'};
  const audio=wav();
@@ -307,7 +323,7 @@ test('配音页跨服务拉取、试听、刷新和正文播放，暂停、恢�
    const req=r.request(),host=new URL(req.url()).hostname;
    if(req.method()==='OPTIONS')return r.fulfill({status:204,headers:{...headers,'access-control-allow-methods':'GET, POST','access-control-allow-headers':req.headers()['access-control-request-headers']||'*'}});
    if(req.method()==='GET')return r.fulfill({headers,json:{items:[{_id:'fish-1',title:'测试一'},{_id:'fish-2',title:'测试二'}],total:2}});
-   const body=req.postDataJSON();calls.push([host,body]);
+   const body=req.postDataJSON();calls.push([host,body,req.headers().model]);
    if(host==='api.fish.audio')return r.fulfill({headers,body:audio,contentType:'audio/wav'});
    if(host==='api.xiaomimimo.com')return r.fulfill({headers,json:{choices:[{message:{audio:{data:audio.toString('base64')}}}]}});
    return r.fulfill({headers,contentType:'text/event-stream',body:'data: '+JSON.stringify({code:0,data:audio.toString('base64')})+'\n\ndata: {"code":20000000}\n\n'});
@@ -331,6 +347,7 @@ test('配音页跨服务拉取、试听、刷新和正文播放，暂停、恢�
  await el('voiceLine').fill('一次测试');await el('dialogueListen').tap();
  await page.waitForFunction(()=>played.length===2);
  assert.equal(calls[1][1].reference_id,'fish-2');assert.equal(calls[1][1].text,'一次测试');
+ assert.equal(calls[1][2],'s3-pro-free');
  await el('voiceStop').tap();await el('voiceOn').check();
  for(const width of [320,390,430]){
    await page.setViewportSize({width,height:780});
@@ -358,6 +375,7 @@ test('配音页跨服务拉取、试听、刷新和正文播放，暂停、恢�
  assert.equal(await page.evaluate(()=>played.length),2);
  assert.equal(calls[2][1].messages.at(-1).content,'窗外有雨。');
  assert.equal(calls[3][1].text,'我来了。');assert.equal(calls.length,4);
+ assert.equal(calls[3][2],'s3-pro-free');
  await page.evaluate(()=>GujiGramophone.stop());assert.equal((await status()).state,'idle');
 }));
 
@@ -862,17 +880,20 @@ for(const auto of [false,true]){
    const delay=new Promise(r=>release=r);
    const {plans,voices}=await startVoiceSession(page,el,{initial:false,auto,delay});
    const first=page.waitForRequest(r=>r.method()==='POST'&&r.url().includes('relay.test'));
+   assert.equal(await el('planSource').textContent(),'');
    await page.evaluate(()=>reply('“回来了。”'));
    if(!auto)await menuAction(page,el,'menuStart',1);
    await first;
-   assert.match(await el('planSource').textContent(),/^test-model · \d+\.\d 秒$/);
+   assert.match(await el('planSource').textContent(),/^正在提取 · test-model · \d+\.\d 秒$/);
+   assert.equal(await el('planSource').evaluate(el=>el.hidden),false);
    assert.equal(await el('orb').getAttribute('data-state'),'working');
    await visibility(page,true);release();
    await page.waitForFunction(()=>document.querySelector('#guji-gramophone').shadowRoot.querySelector('#orb').dataset.state==='ready');
    await visibility(page,false);await page.waitForTimeout(390);
    assert.equal(voices.length,0);
    assert.match(await el('notice').textContent(),/已提取/);
-   assert.match(await el('planSource').textContent(),/^test-model · \d+\.\d 秒$/);
+   assert.equal(await el('planSource').textContent(),'');
+   assert.equal(await el('planSource').evaluate(el=>el.hidden),true);
    assert.match(await el('castNames').textContent(),/叶申 · 白桦/);
    assert.match(await el('speechList').textContent(),/第 1–6 字.*\s+回来了。/);
    assert.equal(await el('fresh').isEnabled(),true);
@@ -899,7 +920,7 @@ test('提取超过三分钟不提示、不截断，可从面板停止，迟到�
    Date.now=()=>now()+181000;
    document.dispatchEvent(new Event('visibilitychange'));
  });
- await page.waitForFunction(()=>/^test-model · 18[1-9]\.\d 秒$/.test(document.querySelector('#guji-gramophone').shadowRoot.querySelector('#planSource').textContent));
+ await page.waitForFunction(()=>/^正在提取 · test-model · 18[1-9]\.\d 秒$/.test(document.querySelector('#guji-gramophone').shadowRoot.querySelector('#planSource').textContent));
  assert.equal(await page.evaluate(()=>oldSignal.aborted),false);
  assert.equal(await el('orb').getAttribute('data-state'),'working');
  assert.doesNotMatch(await el('notice').textContent(),/超时|提醒|仍在等待|可随时停止/);
@@ -907,6 +928,7 @@ test('提取超过三分钟不提示、不截断，可从面板停止，迟到�
  assert.equal(await el('fresh').textContent(),'停止提取');
  await el('fresh').tap();
  assert.equal(await page.evaluate(()=>oldSignal.aborted),true);
+ assert.equal(await el('planSource').textContent(),'');
  assert.equal(await el('fresh').textContent(),'重新提取本楼');
  assert.match(await el('notice').textContent(),/已取消提取/);
  await el('close').tap();
@@ -1108,11 +1130,12 @@ test('副 API 结束立即列出整楼配音方案，首句未合成也能看到
    await page.waitForFunction(()=>GujiGramophone.getProgress().state==='loading');
    await el('orb').tap();
    assert.deepEqual(voices,[]);assert.deepEqual(await page.evaluate(()=>started),[]);
-   assert.match(await el('planSource').textContent(),/^test-model · \d+\.\d 秒$/);
+   assert.equal(await el('planSource').textContent(),'');
+   assert.equal(await el('planSource').evaluate(el=>el.hidden),true);
    assert.match(await el('floorPlan').textContent(),/1 楼 · 3 处声音/);
    const list=await el('list').textContent();
    assert.match(list,/纯音乐 · soft piano.*第 1–14 字/);
-   assert.match(list,/环境声 · light rain.*第 1–5 字/);
+   assert.match(list,/环境音 · light rain.*第 1–5 字/);
    assert.match(list,/动作音 · door knock.*第 7–10 字.*1.2 秒/);
    assert.match(await el('castNames').textContent(),/旁白 · 茉莉.*林舟 · 白桦/);
    assert.match(await el('speechList').textContent(),/林舟 · 白桦.*第 10–14 字.*低声\s+请进。/);

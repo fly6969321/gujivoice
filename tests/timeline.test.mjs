@@ -4,7 +4,7 @@ import {story} from '../score.js';
 import {soundPlan,timingPlan,rolePlan} from '../timeline.js';
 import {clipReport} from '../player.js';
 
-test('配乐、承接上楼和两层环境声独立截在本楼的换曲、淡出或指定末字',()=>{
+test('配乐、承接上楼和两层环境音独立截在本楼的换曲、淡出或指定末字',()=>{
  const book=story(['🌸细雨落下。','推开门。']);
  const cues=[
   {kind:'music',line:1,at:1,id:'piano',anchorLength:2},
