@@ -1,4 +1,4 @@
-# 咕叽留声机 0.5.7
+# 咕叽留声机 0.5.8
 
 在 SillyTavern 的角色回复中逐字随读，自动播放纯音乐、环境音和动作音。可给旁白、不同人物分别选择语音服务与音色。
 
@@ -28,7 +28,7 @@
 4. 空表时可自动使用默认台词服务的公开音色列表。Fish 使用当前已拉取且包含默认台词音色的公开或授权列表。个人音色请手动加入表中。没有开启副 API 或模型漏标时，插件仍会尝试从明确的说话提示匹配角色，剩余的引号台词使用默认台词音色。关闭默认台词只会跳过未分配音色的对白。
 
 - [小米 MiMo](https://mimo.mi.com/docs/zh-CN/api/audio/tts-post) 使用 mimo-v2.5-tts，内置默认项与八个预置音色。
-- [豆包](https://docs.volcengine.com/docs/doubao-voice/unidirectional-streaming-text-to-speech-http?lang=zh) 支持新版 API Key。旧版需同时填写 App ID 和 Access Token。内置[合成 2.0 官方音色](https://docs.volcengine.com/docs/6561/1257544?lang=zh)。小米和豆包可从公开文档刷新音色，不会把密钥发给文档站。刷新失败仍能使用内置列表，实际权限以账号为准。
+- [豆包 2.0](https://docs.volcengine.com/docs/doubao-voice/unidirectional-streaming-text-to-speech-http?lang=zh) 的试听、旁白和各角色台词统一使用 seed-tts-2.0。支持 API Key 或 App ID 搭配 Access Token。手填过 1.0 音色的用户请重选 [2.0 音色](https://docs.volcengine.com/docs/doubao-voice/tone-list-3?lang=zh)。小米和豆包可从公开文档刷新音色，不会把密钥发给文档站。刷新失败仍能使用内置列表，实际权限以账号为准。
 - [Fish Audio](https://docs.fish.audio/features/text-to-speech) 填写 API Key 后，可按名称拉取授权中文音色、公开中文音色或个人音色。支持加载更多，亦可手填音色 ID。
   试听和正文默认使用 `s3-pro-free`（[官方限免至 2026 年 12 月 31 日](https://fish.audio/zh-CN/blog/fish-audio-s3-pro/)）。升级时会把旧版的 `s3-pro` 切到限免版，保留音色和密钥设置。可手动改回付费模型，限免请求失败时不会自动切换到付费模型。
 - 试听与随读可能产生费用。开启分角后，副模型会收到本楼正文、用户和角色称呼、音色名称和简介、别称、匹配规则与当前聊天已有的分配。不会发送语音服务密钥。首段准备完成后开始播放，并提前合成下一段。停止或切楼会取消未完成的请求，服务商可能仍会对已收到的请求计费。跳读、重播可能需要重新合成。

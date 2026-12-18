@@ -300,6 +300,36 @@ test('手机双站测试分开显示，保存后同时搜索，关闭单站仍�
  await el('source').filter({hasText:/Openverse 1 条/}).waitFor();assert.equal(calls.at(-1),'ov');
 }));
 
+test('豆包 2.0 提示重选旧版手填音色，更新后旁白和台词分别合成',()=>withPanel(async(page,el)=>{
+ const calls=[],headers={'access-control-allow-origin':'*'};
+ await page.route('https://openspeech.bytedance.com/**',r=>{
+   const req=r.request();
+   if(req.method()==='OPTIONS')return r.fulfill({status:204,headers:{...headers,'access-control-allow-methods':'POST','access-control-allow-headers':req.headers()['access-control-request-headers']}});
+   const p=req.postDataJSON().req_params;
+   calls.push([req.headers()['x-api-resource-id'],p.speaker,p.text]);
+   return r.fulfill({headers,body:wav(),contentType:'audio/wav'});
+ });
+ await page.evaluate(()=>{
+   const cfg=JSON.parse(localStorage.preferences);
+   localStorage.setItem('gujiAudio.voice.'+cfg.scope+'.settings',JSON.stringify({enabled:true,narrator:'doubao',dialogue:'doubao',voices:{dialogue:{doubao:'zh_male_old_mars_bigtts'}}}));
+ });
+ await page.reload();await page.evaluate(()=>GujiGramophone.open());await page.locator('[data-tab=voices]').tap();
+ assert.equal(await el('dialogueVoice').locator('option:checked').textContent(),'请重选 2.0 音色');
+ assert.equal(await el('narratorService').locator('option:checked').textContent(),'豆包 2.0');
+ await el('voiceKey').fill('fixture-doubao');await el('dialogueListen').tap();
+ await el('notice').filter({hasText:'重选 2.0'}).waitFor();
+ assert.deepEqual(calls,[]);
+ await el('dialogueVoice').selectOption('zh_male_m191_uranus_bigtts');
+ await page.reload();await page.evaluate(()=>{
+   const text='天亮了。“早安。”';
+   document.querySelector('.mes_text').textContent=text;SillyTavern.getContext().chat[0].mes=text;
+   GujiGramophone.open();
+ });
+ await page.locator('[data-tab=player]').tap();await el('play').tap();
+ await page.waitForFunction(()=>played.length===2);
+ assert.deepEqual(calls,[['seed-tts-2.0','zh_female_vv_uranus_bigtts','天亮了。'],['seed-tts-2.0','zh_male_m191_uranus_bigtts','早安。']]);
+}));
+
 test('Fish 旧版默认模型升级为限免，手动选择付费后刷新保留',()=>withPanel(async(page,el)=>{
  const openFish=async()=>{
    await page.reload();await page.evaluate(()=>GujiGramophone.open());
@@ -323,7 +353,7 @@ test('配音页跨服务拉取、试听、刷新和正文播放，暂停、恢�
    const req=r.request(),host=new URL(req.url()).hostname;
    if(req.method()==='OPTIONS')return r.fulfill({status:204,headers:{...headers,'access-control-allow-methods':'GET, POST','access-control-allow-headers':req.headers()['access-control-request-headers']||'*'}});
    if(req.method()==='GET')return r.fulfill({headers,json:{items:[{_id:'fish-1',title:'测试一'},{_id:'fish-2',title:'测试二'}],total:2}});
-   const body=req.postDataJSON();calls.push([host,body,req.headers().model]);
+   const body=req.postDataJSON();calls.push([host,body,req.headers().model,req.headers()['x-api-resource-id']]);
    if(host==='api.fish.audio')return r.fulfill({headers,body:audio,contentType:'audio/wav'});
    if(host==='api.xiaomimimo.com')return r.fulfill({headers,json:{choices:[{message:{audio:{data:audio.toString('base64')}}}]}});
    return r.fulfill({headers,contentType:'text/event-stream',body:'data: '+JSON.stringify({code:0,data:audio.toString('base64')})+'\n\ndata: {"code":20000000}\n\n'});
@@ -339,6 +369,7 @@ test('配音页跨服务拉取、试听、刷新和正文播放，暂停、恢�
  await el('dialogueListen').tap();
  await page.waitForFunction(()=>played.length===1);
  assert.equal(calls[0][1].req_params.speaker,'zh_male_m191_uranus_bigtts');
+ assert.equal(calls[0][3],'seed-tts-2.0');
  await el('voiceStop').tap();
  await el('dialogueService').selectOption('fish');
  await el('voiceKey').fill('fixture-fish');
@@ -489,6 +520,7 @@ test('正文到五路声音同场播放，一次提取，两句配音，双层�
 
 test('角色音色表跨三家服务，同一句分给两人，刷新和换卡时隔离，重放复用本楼分角',()=>withPanel(async(page,el)=>{
  const calls=[],scripts=[],headers={'access-control-allow-origin':'*'};
+ const resources=[];
  const tab=name=>page.locator('[data-tab="'+name+'"]').tap();
  const site=name=>page.locator('[data-voice-site="'+name+'"]').tap();
  const reset=async()=>page.evaluate(()=>{
@@ -507,6 +539,7 @@ test('角色音色表跨三家服务，同一句分给两人，刷新和换卡�
      const voices=[{line:1,quote:1,character:'林舟',speaker:'v1'},{line:1,quote:2,character:'许宁',speaker:'v2'}];
      return r.fulfill({headers,json:{choices:[{message:{content:JSON.stringify({cues:[],voices})}}]}});
    }
+   if(host==='openspeech.bytedance.com')resources.push(req.headers()['x-api-resource-id']);
    calls.push([body.req_params?.speaker||body.audio?.voice||body.reference_id,body.req_params?.text||body.messages?.[0]?.content||body.text]);
    return r.fulfill({headers,contentType:'audio/wav',body:wav()});
  });
@@ -547,6 +580,7 @@ test('角色音色表跨三家服务，同一句分给两人，刷新和换卡�
  await page.waitForFunction(()=>played.length>3);await ended();
  assert.equal(scripts.length,1);
  assert.deepEqual(calls.slice(3),expected);
+ assert.deepEqual(resources,['seed-tts-2.0','seed-tts-2.0']);
  await page.evaluate(()=>SillyTavern.getContext().characterId=2);
  await page.evaluate(()=>GujiGramophone.open());await tab('voices');
  assert.equal(await fields.count(),0);

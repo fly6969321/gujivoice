@@ -1,7 +1,8 @@
 import {toneOf,fishCue} from './tone.js';
 import {stock} from './voices.js';
 
-export const providers={mimo:'小米 MiMo',doubao:'豆包',fish:'Fish Audio'};
+export const providers={mimo:'小米 MiMo',doubao:'豆包 2.0',fish:'Fish Audio'};
+export const legacyDoubaoVoice=id=>/_mars_bigtts\s*$/i.test(id);
 export const fishFreeModel='s3-pro-free';
 const endpoints={
  mimo:'https://api.xiaomimimo.com/v1/chat/completions',
@@ -16,7 +17,8 @@ export function parseList(provider,text){
  const names=new Map();
  if(provider==='doubao'){
    // The official table is embedded as Markdown in the page.
-   for(const m of text.matchAll(/\|([^|\n]{1,32}?)\s*\|\s*((?:zh|en)_(?:female|male)_\w+_uranus_bigtts)\s*\|/g)){
+   const table=text.replace(/[\u200b-\u200d\ufeff]/g,'');
+   for(const m of table.matchAll(/\|([^|\n]{1,32}?)\s*\|\s*((?:zh|en)_(?:female|male)_\w+_uranus_bigtts)\s*\|/g)){
      names.set(m[2],m[1].trim().replace(/\s*2\.0$/,''));
    }
  }else if(provider==='mimo'){
@@ -85,17 +87,19 @@ export function speechRequest({provider,key,voice,appId,model,tone},text){
    data={model:'mimo-v2.5-tts',messages:[{role:'assistant',content:text}],audio:{voice,format:'wav'},stream:false};
    if(instruction)data.messages.unshift({role:'user',content:instruction});
  }else if(provider==='doubao'){
+   if(legacyDoubaoVoice(voice))throw Error('当前为豆包 1.0 音色，请在配音页重选 2.0 音色');
    if(appId){
      headers['X-Api-App-Key']=appId;
      headers['X-Api-Access-Key']=key;
    }else headers['X-Api-Key']=key;
-   headers['X-Api-Resource-Id']=/_mars_bigtts$/.test(voice)?'seed-tts-1.0':'seed-tts-2.0';
+   // The resource header selects the model for public voices, independently of auth.
+   headers['X-Api-Resource-Id']='seed-tts-2.0';
    headers['X-Api-Request-Id']=crypto.randomUUID?.()||'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{
      const r=crypto.getRandomValues(new Uint8Array(1))[0]&15;
      return (c==='x'?r:r&3|8).toString(16);
    });
    data={user:{uid:'guji'},req_params:{text,speaker:voice,audio_params:{format:'mp3',sample_rate:24000}}};
-   if(instruction&&headers['X-Api-Resource-Id']==='seed-tts-2.0'){
+   if(instruction){
      data.req_params.additions=JSON.stringify({context_texts:[instruction]});
    }
  }else{

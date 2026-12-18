@@ -32,6 +32,7 @@ test('三家请求的鉴权、模型、文本、音色与官方端点分别对�
  assert.equal(db.headers['X-Api-Resource-Id'],'seed-tts-2.0');
  assert.equal(JSON.parse(db.body).req_params.speaker,dialogue.voice);
  const legacy=speechRequest({...dialogue,appId:'app'},'a');
+ assert.equal(legacy.headers['X-Api-Resource-Id'],'seed-tts-2.0');
  assert.equal(legacy.headers['X-Api-App-Key'],'app');assert.equal(legacy.headers['X-Api-Access-Key'],'demo-d');assert.equal(legacy.headers['X-Api-Key'],undefined);
  const f=speechRequest(fish,'再见');
  assert.equal(f.headers.Authorization,'Bearer demo-f');assert.equal(JSON.parse(f.body).reference_id,fish.voice);
@@ -39,6 +40,25 @@ test('三家请求的鉴权、模型、文本、音色与官方端点分别对�
  assert.equal('latency' in JSON.parse(f.body),false);
  assert.equal(JSON.parse(speechRequest({...fish,tone:'温柔'},'再见').body).text,'[gentle] 再见');
  assert.throws(()=>speechRequest({...fish,key:''},'再见'),/密钥/);
+});
+test('豆包直连、酒馆代理和转发组件只请求 2.0，旧音色不触发 1.0 请求',async t=>{
+ const calls=[];
+ t.mock.method(globalThis,'fetch',async(url,opts)=>{calls.push(opts);return audio()});
+ for(const route of [{},{proxy:true},{relay:true}]){
+   await assert.rejects(synthesize({...dialogue,...route,voice:'zh_male_old_mars_bigtts'},'你好'),/重选 2\.0/);
+   await synthesize({...dialogue,...route,tone:'温柔'},'你好');
+ }
+ assert.equal(calls.length,3);
+ for(const opts of calls.slice(0,2)){
+   assert.equal(opts.headers['X-Api-Resource-Id'],'seed-tts-2.0');
+   const p=JSON.parse(opts.body).req_params;
+   assert.equal(p.model,undefined);
+   assert.match(JSON.parse(p.additions).context_texts[0],/温柔/);
+ }
+ assert.equal(JSON.parse(calls[2].body).resource,'seed-tts-2.0');
+ assert.ok(stock.doubao.every(([id])=>id.endsWith('_uranus_bigtts')));
+ const list=parseList('doubao','|旧音色 |zh_male_old_mars_bigtts |中文|\n|云舟 2.0\u200b |zh_male_m191_uranus_bigtts\u200b |中文|');
+ assert.deepEqual(list,[[dialogue.voice,'云舟']]);
 });
 test('Fish 限免与付费请求分别提示 402，失败不会切换模型或重发',async t=>{
  const models=[];
@@ -202,14 +222,13 @@ test('一名演员请求失败不会静音其他角色，下一句仍用指定�
  assert.deepEqual(failures,['林舟']);
 });
 
-test('语气和原句分离，三家请求只用受支持的指令格式，旧版豆包保留原文',()=>{
+test('语气和原句分离，三家请求只用受支持的指令格式',()=>{
  const render=conf=>JSON.parse(speechRequest({...conf,tone:'低声，克制'},'我来了。').body);
  const mi=render(narrator);
  assert.equal(mi.messages[0].role,'user');assert.match(mi.messages[0].content,/低声，克制/);
  assert.deepEqual(mi.messages[1],{role:'assistant',content:'我来了。'});
  const db=render(dialogue).req_params;
  assert.equal(db.text,'我来了。');assert.match(JSON.parse(db.additions).context_texts[0],/低声，克制/);
- assert.equal(render({...dialogue,voice:'zh_male_test_mars_bigtts'}).req_params.additions,undefined);
  assert.equal(render(fish).text,'[softly][restrained] 我来了。');
  assert.equal(JSON.parse(speechRequest({...fish,tone:'<invalid>'},'原句').body).text,'原句');
 });

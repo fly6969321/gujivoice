@@ -1,5 +1,5 @@
 import {hash} from './score.js';
-import {stock,providers,voiceList,synthesize,fishFreeModel} from './speech.js';
+import {stock,providers,voiceList,synthesize,fishFreeModel,legacyDoubaoVoice} from './speech.js';
 
 const roles={narrator:'旁白',dialogue:'台词'};
 const initial={mimo:{narrator:'茉莉',dialogue:'白桦'},doubao:{narrator:'zh_female_vv_uranus_bigtts',dialogue:'zh_male_m191_uranus_bigtts'},fish:{}};
@@ -37,7 +37,7 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
    quiet();stop();save(secret);
  }
  function config(provider,voice){
-   return provider?{provider,key:keys[provider]||'',voice,model:settings.model,
+   return provider?{provider,key:keys[provider]||'',voice,model:provider==='fish'?settings.model:undefined,
      appId:provider==='doubao'?keys.appId:'',proxy:settings.routes[provider]==='proxy',relay:settings.routes[provider]==='relay',headers}:null;
  }
  function addVoices(select,service,list){
@@ -60,7 +60,10 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
    const list=lists[service],id=current(role);
    if(!id)option(select,'',list.length?'请选择音色':'请先拉取音色');
    addVoices(select,service,list);
-   if(id&&!list.some(([v])=>v===id))option(select,id,settings.voices[role][service+'Name']||id);
+   if(id&&!list.some(([v])=>v===id)){
+     const legacy=service==='doubao'&&legacyDoubaoVoice(id);
+     option(select,id,legacy?'请重选 2.0 音色':settings.voices[role][service+'Name']||id);
+   }
    option(select,'!custom','手动输入音色 ID');
    select.value=current(role);
    custom.value=current(role);

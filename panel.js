@@ -84,9 +84,9 @@ export function mount(){
  </div>
  <div class="card">
  <h3>语音接口</h3>
- <div class="voice-tabs"><button data-voice-site="mimo">小米</button><button data-voice-site="doubao">豆包</button><button data-voice-site="fish">Fish Audio</button></div>
+ <div class="voice-tabs"><button data-voice-site="mimo">小米</button><button data-voice-site="doubao">豆包 2.0</button><button data-voice-site="fish">Fish Audio</button></div>
  <input type="password" autocomplete="off" id="voiceKey" aria-label="配音接口密钥">
- <div id="voiceApp" hidden><input id="voiceAppId" aria-label="豆包旧版 App ID" placeholder="旧版 App ID（新版留空）"></div>
+ <div id="voiceApp" hidden><input id="voiceAppId" aria-label="豆包 App ID" placeholder="App ID（用 API Key 时留空）"></div>
  <div id="voiceFish" class="voice-picker" hidden>
  <div class="row duo"><select id="voiceModel" aria-label="Fish 合成模型"><option value="s3-pro-free">限免 · s3-pro-free</option><option value="s3-pro">付费 · s3-pro</option><option value="s2.1-pro">付费 · s2.1-pro</option><option value="s2-pro">付费 · s2-pro</option></select>
  <select id="voiceScope" aria-label="Fish 音色范围"><option value="licensed">授权中文音色</option><option value="public">公开中文音色</option><option value="mine">我的音色</option></select></div>
@@ -183,7 +183,7 @@ export function mount(){
  <input id="prefsFile" type="file" accept=".json" hidden><p>仅备份阅读、声音设置与提示词。导入保留原有站点、模型及密钥。</p>
  <pre id="logs">暂无记录</pre><button id="clearLogs">清空记录</button></div></details>
  <p>酒馆站点沿用酒馆的密钥。手填模型密钥仅当前标签页有效。其他设置和素材独立保存。</p>
- <small>咕叽留声机 0.5.7</small>
+ <small>咕叽留声机 0.5.8</small>
  </article></div>
  <div id="notice" role="status">双击正文选择播放位置</div>
  </section></div>
