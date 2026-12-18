@@ -62,7 +62,7 @@ test('旧版浏览器逐字显示及正文过滤，重复字、占位符和混�
 test('模拟酒馆实际面板，拉取竞态、独立副模型、调速和楼层音效联动',async()=>{
  native();
  const hooks={},profiles=['a','b'].map(id=>({mode:'cc',id,name:'站点'+id,api:'custom',model:id+'1','secret-id':id,'api-url':'https://'+id+'.example/v1'}));
- const ctx={extensionSettings:{connectionManager:{profiles},gujiGramophone:{speed:360}},
+ const ctx={extensionSettings:{connectionManager:{profiles},gujiGramophone:{speed:360,controlsVersion:1,orbEnabled:false}},
    getRequestHeaders:()=>({}),chatCompletionSettings:{chat_completion_source:'custom',custom_model:'主模型',custom_url:'https://main.example/v1'},
    eventSource:{on:(k,cb)=>hooks[k]=cb},eventTypes:new Proxy({},{get:(_,k)=>k}),chatId:'A',characterId:0,
    chat:[{is_user:true,mes:'问他'},{mes:article},{mes:'另一个故事'}],saveSettingsDebounced(){}};

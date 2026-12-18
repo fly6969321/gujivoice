@@ -26,9 +26,9 @@ export function readPrefs(obj,cfg){
  }
  return data;
 }
-export function bindPreferences({$,cfg,persist,entry,guard,say,apply}){
+export function bindPreferences({$,cfg,persist,entry,guard,say,apply,quick}){
  const orb=$('orb');
- let start,drag=false;
+ let start,drag=false,holdTimer,ignoreClickUntil=0;
  const viewport=globalThis.visualViewport;
  function bounds(){
    const size=clamp(cfg.orbSize,28,56,38);
@@ -51,16 +51,28 @@ export function bindPreferences({$,cfg,persist,entry,guard,say,apply}){
    chat?.style.setProperty('--guji-ink',cfg.hiInk);
    for(const key of Object.keys(fadeDefaults))$('fade'+key).value=timing(cfg,key);
  }
+ const tap=guard(quick);
+ orb.oncontextmenu=e=>{
+   e.preventDefault();
+   if(e.pointerType==='mouse'&&!start)entry.click();
+ };
  orb.onpointerdown=e=>{
    if(e.button!==0||e.isPrimary===false)return;
+   clearTimeout(holdTimer);
    const r=orb.getBoundingClientRect();
    start={id:e.pointerId,x:e.clientX,y:e.clientY,left:r.left,top:r.top};drag=false;
    try{orb.setPointerCapture?.(e.pointerId)}catch{}
+   holdTimer=setTimeout(()=>{
+     if(!start||drag)return;
+     start.held=true;
+     entry.click();
+   },500);
  };
  orb.onpointermove=e=>{
-   if(!start||start.id!==e.pointerId)return;
+   if(!start||start.held||start.id!==e.pointerId)return;
    const mx=e.clientX-start.x,my=e.clientY-start.y;
-   if(!drag&&Math.hypot(mx,my)<6)return;
+   if(!drag&&Math.hypot(mx,my)<7)return;
+   clearTimeout(holdTimer);
    drag=true;
    const {x,y,dx,dy}=bounds();
    cfg.orbX=clamp((start.left+mx-x)/dx,0,1);
@@ -68,14 +80,18 @@ export function bindPreferences({$,cfg,persist,entry,guard,say,apply}){
  };
  orb.onpointerup=orb.onpointercancel=orb.onlostpointercapture=e=>{
    if(!start||start.id!==e.pointerId)return;
-   start=null;
+   clearTimeout(holdTimer);
+   const held=start.held;start=null;
+   ignoreClickUntil=performance.now()+650;
    if(drag)persist();
-   else if(e.type==='pointerup')entry.click();
+   else if(!held&&e.type==='pointerup')tap();
  };
- // The pointer-up above opens immediately even if a WebView suppresses click.
+ // Some Android WebViews emit only pointerup, others also synthesize click.
  orb.onclick=()=>{
-   if(!drag&&$('layer').hidden)entry.click();
-   drag=false;
+   if(performance.now()>=ignoreClickUntil&&$('layer').hidden)return tap();
+ };
+ orb.onkeydown=e=>{
+   if(e.key==='ContextMenu'||e.key==='F10'&&e.shiftKey){e.preventDefault();entry.click()}
  };
  globalThis.addEventListener?.('resize',place);
  viewport?.addEventListener('resize',place);

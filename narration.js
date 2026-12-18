@@ -3,6 +3,18 @@ import {splitSpeech} from './casting.js';
 export {splitSpeech};
 
 const slot=s=>s.speaker||s.role;
+const configFor=(options,s)=>s.speaker?options.cast?.configs.get(s.speaker):options[s.role];
+
+// Prepare one sentence even if the browser has not allowed sound output yet.
+// The pending request is transferred to the player, never stored on disk.
+export function primeSpeech(book,options,signal){
+ if(!options)return;
+ const s=splitSpeech(book).find(v=>configFor(options,v));
+ if(!s)return;
+ const ready=synthesize(configFor(options,s),s.text,signal);
+ ready.catch(()=>{}); // No unhandled rejection if the floor is never played.
+ options.first={start:s.start,text:s.text,ready};
+}
 
 // Maintain one playing segment and at most one look-ahead. A failed request
 // falls back to the reading clock without re-sending each remaining sentence.
@@ -13,7 +25,7 @@ export class Narration{
    this.failed=new Set();this.pending=new Map();this.reset(offset);
    signal.addEventListener('abort',()=>this.stop(),{once:true});
  }
- config(s){return s.speaker?this.options.cast?.configs.get(s.speaker):this.options[s.role]}
+ config(s){return configFor(this.options,s)}
  stop(){
    this.cancel?.abort();this.pending.clear();
    if(this.source){this.source.stop();this.source.disconnect();this.source=null}
@@ -44,7 +56,10 @@ export class Narration{
    const config=this.config(s),state={start};
    const signal=this.cancel.signal;
    this.pending.set(i,state);
-   state.ready=synthesize(config,text,signal).then(async bytes=>{
+   const first=this.options.first;
+   this.options.first=null;
+   const audio=first&&first.start===start&&first.text===text?first.ready:synthesize(config,text,signal);
+   state.ready=audio.then(async bytes=>{
      signal.throwIfAborted();
      let buffer;
      try{buffer=await this.ac.decodeAudioData(bytes)}catch{throw Error('浏览器无法解码返回的语音')}

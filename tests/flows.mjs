@@ -41,7 +41,7 @@ test('旧版默认隐藏的小鸡首次升级后可见，保留已生效的规�
  for(const id of ['sleepGo','sleepTime','promptList','promptName','savePrompt','dropPrompt','temperature','top_p','max_tokens']){
    assert.equal($(id),null);assert.ok(!(id in ctx.extensionSettings.gujiGramophone));
  }
- $('orb').click();assert.equal($('layer').hidden,false);$('close').click();
+ open();assert.equal($('layer').hidden,false);$('close').click();
  assert.equal($('layer').hidden,true);
 });
 test('配音页替换手动编排，初始关闭，不影响随读与重新提取',async()=>{
@@ -70,7 +70,7 @@ test('移动端双击准确跳到原文，暂停后双击继续，关闭总开�
    tap();tap();await waitFor(()=>player.state==='playing');assert.equal(current(),'敲');
    player.pause();await wait(210);
    document.caretPositionFromPoint=()=>({offsetNode:node,offset:3});tap();tap();
-   await waitFor(()=>player.state==='playing');assert.equal(current(),'夜');
+   await waitFor(()=>player.state==='playing');assert.equal(current(),'敲');
    open();tab('settings');
    $('hiBg').value='#112233';$('orbEnabled').checked=true;await $('save').onclick();
    assert.equal($('orb').hidden,false);assert.equal(document.getElementById('chat').style.getPropertyValue('--guji-hi'),'#112233ff');
@@ -78,6 +78,8 @@ test('移动端双击准确跳到原文，暂停后双击继续，关闭总开�
    assert.equal(player.state,'idle');assert.equal(current(),'');
    assert.equal($('orb').hidden,true);assert.equal(document.querySelector('.guji-floor'),null);
    $('enabled').checked=true;await $('save').onclick();
+   assert.equal(document.querySelector('.guji-floor'),null);
+   $('orbEnabled').checked=false;await $('save').onclick();
    assert.ok(document.querySelector('.guji-floor'));
  }finally{stop()}
 });

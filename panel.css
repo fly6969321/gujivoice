@@ -161,3 +161,12 @@ nav button{white-space:nowrap}
 #castRules{resize:vertical}
 #voices .voice-assign button:disabled,#voices #catalogListen:disabled{opacity:.5}
 #voices button:disabled{cursor:default}
+
+#orb{-webkit-touch-callout:none}
+#orbBadge{position:absolute;bottom:-4px;right:-4px;width:47%;height:47%;min-width:15px;min-height:15px;background:var(--head);color:var(--card);border:1.5px solid var(--card);border-radius:50%;box-shadow:0 1px 3px #32235840;pointer-events:none;display:grid;place-items:center}
+#orb #orbBadge svg{width:76%;height:76%;grid-area:1/1}
+#orb #orbBadge svg+svg,#orb[data-state=playing] #orbBadge svg:first-child,#orb[data-state=working] #orbBadge svg:first-child{display:none}
+#orb[data-state=playing] #orbBadge svg+svg{display:block}
+#orb[data-state=working] #orbBadge:after{content:'';width:54%;height:54%;border-radius:50%;border:2px solid currentColor;border-top-color:transparent;animation:record .85s linear infinite}
+#orb[data-state=ready] #orbBadge{background:#427e70;color:white}
+@media(prefers-reduced-motion:reduce){#orb[data-state=working] #orbBadge:after{animation:none}}

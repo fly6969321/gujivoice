@@ -31,7 +31,7 @@ export function mount(){
  const host=document.createElement('div');host.id='guji-gramophone';document.body.append(host);
  const root=host.attachShadow({mode:'open'});
  root.innerHTML=`<link rel="stylesheet" href="${new URL('./panel.css',import.meta.url).href}">
- <button type="button" id="orb" title="咕叽留声机" aria-label="打开咕叽留声机" hidden>${art}</button>
+ <button type="button" id="orb" title="点按提取并播放，长按打开面板" aria-label="小鸡，点按提取并播放，长按打开面板" hidden>${art}<span id="orbBadge" aria-hidden="true">${icon("play")}${icon("pause")}</span></button>
  <div id="layer" hidden>
  <section id="main" role="dialog" aria-modal="true" aria-label="${title}">
  <header class="row"><div class="brand">${art}</div><h1>${title}</h1>${button('theme','moon','切换日夜')}${button('close','close','收起')}</header>
@@ -132,9 +132,12 @@ export function mount(){
  </article>
  <article id="settings" hidden>
  <div class="card">${toggle('enabled','启用咕叽留声机')}${toggle('orbEnabled','显示悬浮小鸡')}${range('orbSize','图标大小',56,28)}
+ <small>点小鸡提取并播放，播放中点按暂停或继续。长按打开面板，拖动换位置。双击当前段暂停或继续，双击其他段从该字起读。</small>
+ ${toggle('auto','新回复自动提取并接播')}
+ <small>正文生成完就开始处理。副 API 和配音服务可能计费。若浏览器拦住声音，轻点播放。</small>
  </div>
- <div class="card"><h3>阅读习惯</h3>${toggle('doubleTap','双击正文从该字起读')}${toggle('auto','新回复自动接着播')}${toggle('tap','轻点正文段落定位')}${toggle('follow','滑动停下后校准进度')}
- <p>先点一次播放来启用声音。自动接播时，读到楼尾会保留音乐和环境声，停播可全部关闭。</p></div>
+ <div class="card"><h3>阅读习惯</h3>${toggle('doubleTap','双击正文播放或暂停')}${toggle('tap','轻点正文段落定位')}${toggle('follow','滑动停下后校准进度')}
+</div>
  <details class="card"><summary>高亮与正文过滤</summary><div class="fold">
  <div class="row duo"><label>高亮底色<input id="hiBg" type="color"></label><label>字色<input id="hiInk" type="color"></label></div>
  ${range('hiAlpha','不透明度',100)}
@@ -169,9 +172,9 @@ export function mount(){
  <input id="prefsFile" type="file" accept=".json" hidden><p>仅备份阅读、声音设置与提示词。导入保留原有站点、模型及密钥。</p>
  <pre id="logs">暂无记录</pre><button id="clearLogs">清空记录</button></div></details>
  <p>酒馆站点沿用酒馆的密钥。手填模型密钥仅当前标签页有效。其他设置和素材独立保存。</p>
- <small>咕叽留声机 0.5.0</small>
+ <small>咕叽留声机 0.5.1</small>
  </article></div>
- <div id="notice" role="status">点角色楼层的 ▶ 开始随读</div>
+ <div id="notice" role="status">点小鸡提取播放，长按打开面板</div>
  </section></div>
 `;
  const $=id=>root.getElementById(id);
