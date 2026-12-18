@@ -241,3 +241,33 @@ test('匿名检索用正确页长与中文关键词，不强制试听，可直�
  assert.ok(!queries[0].has('category')&&!queries[0].has('license'));
  assert.match(await el('mine').textContent(),/CC BY 4\.0/);assert.equal(await page.evaluate(()=>played.length),0);
 }));
+
+test('手机双站测试分开显示，保存后同时搜索，关闭单站仍保留密钥',()=>withPanel(async(page,el)=>{
+ const calls=[];
+ const headers={'access-control-allow-origin':'*','access-control-allow-headers':'authorization'};
+ const url='https://cdn.freesound.org/previews/2/23_45-hq.mp3';
+ await page.route('https://freesound.org/**',r=>{
+   if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers});
+   assert.equal(r.request().headers().authorization,'Token mock-key');calls.push('fs');
+   return r.fulfill({headers,json:{results:[{id:23,name:'knock',duration:1,previews:{'preview-hq-mp3':url}}]}});
+ });
+ await page.route('https://api.openverse.org/**',r=>{
+   assert.equal(r.request().headers().authorization,undefined);calls.push('ov');
+   return r.fulfill({headers,json:{results:[{id:'track',title:'knock',duration:1000,url}]}});
+ });
+ await page.route('https://cdn.freesound.org/**',r=>r.fulfill({headers,contentType:'audio/wav',body:wav()}));
+ const settings=async()=>{await el('orb').tap();await page.locator('[data-tab=settings]').tap()};
+ await settings();assert.ok(await el('useFs').isChecked());assert.ok(await el('useOv').isChecked());
+ await el('fs').fill('mock-key');await el('keepFs').check();await el('testSound').tap();
+ await el('soundTest').filter({hasText:/Freesound.*解码正常\s*Openverse.*解码正常/}).waitFor();
+ await el('save').tap();await page.locator('[data-tab=sounds]').tap();
+ assert.match(await el('source').textContent(),/Freesound \+ Openverse/);
+ await el('query').fill('knock');await el('search').tap();
+ await el('source').filter({hasText:/Freesound 1 条.*Openverse 1 条/}).waitFor();
+ assert.equal(await el('found').locator('.sound').count(),1);assert.deepEqual(calls.sort(),['fs','fs','ov','ov']);
+ await page.locator('[data-tab=settings]').tap();await el('useFs').uncheck();await el('save').tap();
+ await page.reload();await settings();assert.equal(await el('fs').inputValue(),'mock-key');
+ assert.ok(!await el('useFs').isChecked());assert.ok(await el('useOv').isChecked());
+ await page.locator('[data-tab=sounds]').tap();await el('query').fill('knock');await el('search').tap();
+ await el('source').filter({hasText:/Openverse 1 条/}).waitFor();assert.equal(calls.at(-1),'ov');
+}));

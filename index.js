@@ -1,7 +1,7 @@
 import {channels,story,hash,rules,completePlan,analyze,request,clamp} from './score.js';
 import {bindMaterials} from './materials.js';
 import {mount,icon} from './panel.js';
-import {Bank,search,measure} from './library.js';
+import {Bank,search,measure,providers,sourceLabel,searchProvider,audioKey} from './library.js';
 import {sites,chosenSite,bindSites,siteKey} from './sites.js';
 import {route} from './acoustics.js';
 import {bindArrangement,normalizeCue} from './arrange.js';
@@ -14,7 +14,7 @@ import {Player,keyOf} from './player.js';
 const context=()=>globalThis.SillyTavern?.getContext?.();
 const moduleName='gujiGramophone';
 const defaults={...extras,controlsVersion:1,speed:60,readMode:'highlight',site:'',siteModels:{},music:34,ambient:29,fx:55,mb:100,auto:false,follow:false,tap:true,night:false,
- ai:false,net:false,disabledGroups:[],intimate:false,base:'',model:'',rules,hidden:[]};
+ ai:false,net:false,useFs:true,useOv:true,disabledGroups:[],intimate:false,base:'',model:'',rules,hidden:[]};
 function messageNode(id){return document.querySelector('#chat .mes[mesid="'+id+'"] .mes_text')}
 function room(){
  const c=context(),char=c.characters?.[c.characterId];
@@ -82,9 +82,10 @@ function init(){
  let chat,observer,resetGestures;
  let lastPaint=-1,userScroll=0,editCtl,editor,testCtl;
 
+ const autoNetwork=()=>cfg.net&&providers(cfg).length>0;
  const player=new Player(cfg,bank,paint);
  function showSource(result=''){
-   $('planSource').textContent=result||(cfg.ai?'副 API · '+(cfg.model||'请选择中转站和模型'):cfg.net?'自动匹配与联网补音':'离线匹配 · 需要副模型时，请在设置中开启副 API');
+   $('planSource').textContent=result||(cfg.ai?'副 API · '+(cfg.model||'请选择中转站和模型'):autoNetwork()?'自动匹配与联网补音':'离线匹配 · 需要副模型时，请在设置中开启副 API');
  }
  showSource();
  function warn(text){
@@ -173,7 +174,7 @@ function init(){
    for(const cue of cues){
      const key=keyOf(cue),val=player.clips.get(key),report=player.reports.get(key);
      const error=val?.error||report?.error;
-     const provider=cfg.fs?'Freesound':'Openverse';
+     const provider=sourceLabel(cfg);
      const ready=report?.source?'已就绪 · '+report.source:report?.name?'本地素材':'';
      const state=error||ready||(val?'正在搜索 · '+provider:'待加载');
      const note=[cue.id==='net'?[cue.q,state].join(' · '):error||ready,report?.startSec!=null?'从 '+report.startSec.toFixed(1)+' 秒截取':'',
@@ -241,14 +242,14 @@ function init(){
  }
  async function preparePlan(goal,beds,signal,force=false){
    const assets=bank.assets,model=cfg.ai;
-   const key=goal.identity+':'+hash(JSON.stringify(['v9',cfg.net,model?[cfg.model,siteKey(context(),cfg),cfg.rules,cfg.net,cfg.intimate]:null,
+   const key=goal.identity+':'+hash(JSON.stringify(['v10',autoNetwork(),model?[cfg.model,siteKey(context(),cfg),cfg.rules,cfg.net,cfg.intimate]:null,
      assets.map(v=>[v.id,v.kind,v.name,v.group,v.manual,v.loop]),Object.values(beds).map(keyOf)]));
    const manualKey='edit:'+goal.identity;
-   const mode=model?'副 API · '+cfg.model:cfg.net?'自动匹配与联网补音':'离线匹配';
+   const mode=model?'副 API · '+cfg.model:autoNetwork()?'自动匹配与联网补音':'离线匹配';
    if(!force){
      const manual=await bank.getScore(manualKey).catch(()=>null);
      if(manual){
-       try{return {plan:manual.map(c=>normalizeCue(c,goal.book,assets,cfg.net)),status:'本楼手动编排'}}
+       try{return {plan:manual.map(c=>normalizeCue(c,goal.book,assets,autoNetwork())),status:'本楼手动编排'}}
        catch{warn('手动方案引用的素材不可用，本次重新匹配')}
      }
      const previous=await bank.getScore(key).catch(()=>null);
@@ -259,11 +260,11 @@ function init(){
    let plan;
    try{
      if(model&&(!cfg.model||(cfg.site==='manual'&&!cfg.base)))throw Error('请先选择中转站和模型');
-     const modelPlan=model?await analyze(cfg,goal.book,assets,beds,signal):null;
-     plan=completePlan(goal.book,beds,assets,cfg.net,modelPlan);
+     const modelPlan=model?await analyze({...cfg,net:autoNetwork()},goal.book,assets,beds,signal):null;
+     plan=completePlan(goal.book,beds,assets,autoNetwork(),modelPlan);
    }catch(e){
      signal.throwIfAborted();
-     return {failed:true,plan:completePlan(goal.book,beds,assets,cfg.net),status:'副 API 提取失败，已改用'+(cfg.net?'自动':'离线')+'匹配 · '+message(e)};
+     return {failed:true,plan:completePlan(goal.book,beds,assets,autoNetwork()),status:'副 API 提取失败，已改用'+(autoNetwork()?'自动':'离线')+'匹配 · '+message(e)};
    }
    signal.throwIfAborted();
    if(goal.valid()){
@@ -291,7 +292,7 @@ function init(){
    if(goal.floor&&!carry)close();
    paint('begin');
    $('play').disabled=$('fresh').disabled=true;
-   say(cfg.ai?'正在整理本轮声音…':cfg.net?'正在匹配声音…':'正在加载本地素材…');
+   say(cfg.ai?'正在整理本轮声音…':autoNetwork()?'正在匹配声音…':'正在加载本地素材…');
    showSource(goal.id+' 楼 · 正在匹配声音…');
    try{
      // Mark the chosen character while the model and clips are loading.
@@ -303,11 +304,11 @@ function init(){
      const status=(goal.id+' 楼 · ')+result.status;
      if(!valid())return;
      const online=plan.filter(c=>c.id==='net').length;
-     const detail=online?' · '+(cfg.fs?'Freesound':'Openverse')+' 检索 '+online+' 处':'';
+     const detail=online?' · '+(sourceLabel(cfg))+' 检索 '+online+' 处':'';
      showSource(status+(plan.length?' · '+plan.length+' 处声音':' · 无新增声音')+detail);
      await player.load(goal.book,plan,beds,armed,signal,offset??0);
      if(!valid())return;
-     if(failed)warn(status);else say(!plan.length&&!bank.assets.length&&!cfg.net?'声音库为空或分类已关闭，可到「声音库」导入或开启分类':status);
+     if(failed)warn(status);else if(cfg.net&&!autoNetwork())say(sourceLabel(cfg));else say(!plan.length&&!bank.assets.length&&!cfg.net?'声音库为空或分类已关闭，可到「声音库」导入或开启分类':status);
    }catch(e){
      if(!signal.aborted&&ver===revision){disarm();showSource();warn(message(e))}
    }finally{
@@ -362,7 +363,7 @@ function init(){
  }
  toggleTheme();
  $('theme').onclick=()=>{cfg.night=!cfg.night;toggleTheme();redraw();persist()};
- const checks=[...flags,'auto','ai','net','intimate','tap','follow'],fields=[...texts,'base','key','fs','rules'];
+ const checks=[...flags,'auto','ai','net','useFs','useOv','intimate','tap','follow'],fields=[...texts,'base','key','fs','rules'];
  for(const k of checks)$(k).checked=cfg[k];
  for(const k of fields)$(k).value=cfg[k];
  const prefs=bindPreferences({$,cfg,persist,entry,guard,say,apply(data){
@@ -390,9 +391,10 @@ function init(){
    if(!val.rules)val.rules=rules;
    $('rules').value=val.rules;
    if(!val.auto){armed=false;player.hold=false;if(player.state==='ended')disarm()}else if(active?.id>=0){armed=true;player.hold=true}
-   if(run&&(cfg.site!==val.site||cfg.model!==val.model||cfg.ai!==val.ai||cfg.net!==val.net||cfg.intimate!==val.intimate||cfg.base!==val.base||cfg.fs!==val.fs||cfg.key!==val.key))disarm();
-   if(cfg.intimate!==val.intimate||cfg.fs!==val.fs){findCtl?.abort();results=[];drawResults();endPreview()}
-   if(cfg.intimate!==val.intimate||!val.enabled||['readFrom','readTo','omitLines'].some(k=>cfg[k]!==val[k]))stop();
+   const changed=cfg.fs!==val.fs||cfg.useFs!==val.useFs||cfg.useOv!==val.useOv;
+   if(run&&(cfg.site!==val.site||cfg.model!==val.model||cfg.ai!==val.ai||cfg.net!==val.net||cfg.intimate!==val.intimate||cfg.base!==val.base||changed||cfg.key!==val.key))disarm();
+   if(cfg.intimate!==val.intimate||changed){findCtl?.abort();results=[];drawResults();endPreview()}
+   if(changed||cfg.intimate!==val.intimate||!val.enabled||['readFrom','readTo','omitLines'].some(k=>cfg[k]!==val[k]))stop();
    if(!val.enabled)findCtl?.abort();
    editCtl?.abort();editor?.close();testCtl?.abort();
    resetGestures();Object.assign(cfg,val);prefs.refresh();scan();
@@ -402,7 +404,7 @@ function init(){
    else if(remembered)localStorage.removeItem(fsSlot);
    remembered=$('keepFs').checked?val.fs:'';
    if(!active)showSource();
-   renderLibrary();say('已保存，提取设置在下次分析时生效');
+   renderLibrary();say('已保存 · '+sourceLabel(cfg)+(cfg.useFs&&!cfg.fs&&cfg.useOv?' · Freesound 缺少 Key':''));
  });
  function endPreview(){
    preCtl?.abort();
@@ -533,36 +535,43 @@ function init(){
    signal.throwIfAborted();say('副 API 测试成功 · '+(cues.map(clipName).join(' / ')||'模型选择留白'));
  });
  let checkCtl;
- $('fs').oninput=()=>{checkCtl?.abort();$('soundTest').hidden=true};
+ function clearSoundTest(){checkCtl?.abort();$('soundTest').hidden=true}
+ $('fs').oninput=clearSoundTest;
+ $('useFs').onchange=$('useOv').onchange=clearSoundTest;
  $('testSound').onclick=guard(async()=>{
    checkCtl?.abort();
    const {signal}=checkCtl=new AbortController();
-   const fs=$('fs').value.trim(),provider=fs?'Freesound':'Openverse';
-   const label=$('soundTest');
-   let used=provider;
-   const report=text=>{label.hidden=false;label.textContent=used+' · '+text};
-   report('正在测试搜索…');
-   try{
-     // Deliberately bypass caches and local fallback: this tests the entered key.
-     const list=await search('fx','knock',{fs,intimate:false,hidden:[]},signal);
-     signal.throwIfAborted();
-     if(list[0]?.source)used=list[0].source;
-     if(!list.length){report('搜索已连通，敲门声没有可用的预览');return}
-     report('搜索成功，正在检查音频…');
-     const ac=previewCtx??=new AudioContext();
-     for(const item of list.slice(0,2)){
-       for(const link of [item.link,item.alternate].filter(Boolean)){
-         try{
-           await bank.read({...item,link},ac,signal);
-           signal.throwIfAborted();
-           const hint=!$('net').checked?'请开启自动搜索':'';
-           report('搜索、下载和解码正常'+(hint?' · '+hint:'')+(fs!==cfg.fs?' · 记得保存设置':''));
-           return;
-         }catch{signal.throwIfAborted()}
+   const options={fs:$('fs').value.trim(),useFs:$('useFs').checked,useOv:$('useOv').checked,intimate:false,hidden:[]};
+   const label=$('soundTest'),names=providers(options),notes=new Map();
+   if(options.useFs&&!options.fs)notes.set('Freesound','缺少 Key');
+   for(const name of names)notes.set(name,'正在测试…');
+   if(!notes.size)notes.set('音效库','请先开启一个站点');
+   const report=(name,detail)=>{
+     if(signal.aborted)return;
+     if(name)notes.set(name,detail);
+     label.hidden=false;
+     label.textContent=[...notes].map(([key,val])=>key+' · '+val).join('\n');
+     if(['useFs','useOv','fs'].some(k=>cfg[k]!==options[k]))label.textContent+='\n修改后请点「保存设置」';
+   };
+   report();
+   await Promise.all(names.map(async name=>{
+     try{
+       const list=await searchProvider(name,'fx','knock',options,signal);
+       signal.throwIfAborted();
+       if(!list.length)return report(name,'搜索已连通，暂无可用预览');
+       report(name,'搜索成功，正在检查音频…');
+       const ac=previewCtx??=new AudioContext();
+       for(const item of list.slice(0,2)){
+         for(const link of [item.link,item.alternate].filter(Boolean)){
+           try{
+             await bank.read({...item,link},ac,signal);
+             return report(name,'搜索、下载和解码正常');
+           }catch{signal.throwIfAborted()}
+         }
        }
-     }
-     report('搜索成功，预览下载或解码失败，请检查音频域名的网络与跨域限制');
-   }catch(e){if(!signal.aborted)report(message(e).replace(provider+' ',''))}
+       report(name,'搜索成功，下载或解码失败');
+     }catch(e){report(name,message(e).replace(name+' ',''))}
+   }));
  });
  let lastHeard=null,results=[];
  function reference(item){
@@ -573,20 +582,20 @@ function init(){
    for(const item of results)row(found,item.name,reference(item)+(item.duration?' · '+Math.round(item.duration)+' 秒':''),[
      ['试听',()=>listen(item)],
      ['收录',async()=>{
-       if(bank.info.some(i=>!i.temporary&&i.ref===item.ref)){say('这条声音已经收录');return}
+       if(bank.info.some(i=>!i.temporary&&i.source&&(i.ref===item.ref||audioKey(i)===audioKey(item)))){say('这条声音已经收录');return}
        const signal=findCtl.signal;
        say('正在收录…');
        const bytes=lastHeard?.ref===item.ref?lastHeard.bytes:(await bank.read(item,decoder(),signal,true)).bytes;
        signal.throwIfAborted();
-       if(bank.info.some(i=>!i.temporary&&i.ref===item.ref))return;
+       if(bank.info.some(i=>!i.temporary&&i.source&&(i.ref===item.ref||audioKey(i)===audioKey(item))))return;
        const chosen=await bank.add(item,bytes);renderLibrary();say('已收录 '+chosen.name);
      }],['屏蔽',()=>hide(item)]
    ],item.homepage);
  }
  async function hide(item){
-   endPreview();cfg.hidden=[...new Set([...cfg.hidden,item.ref])];persist();
-   for(const meta of bank.info.filter(i=>i.ref===item.ref&&i.temporary))await bank.remove(meta.id);
-   results=results.filter(i=>i.ref!==item.ref);drawResults();renderLibrary();say('已屏蔽在线素材，手动收录的副本仍保留');
+   endPreview();cfg.hidden=[...new Set([...cfg.hidden,item.ref,audioKey(item)])];persist();
+   for(const meta of bank.info.filter(i=>i.temporary&&(i.ref===item.ref||audioKey(i)===audioKey(item))))await bank.remove(meta.id);
+   results=results.filter(i=>i.ref!==item.ref&&audioKey(i)!==audioKey(item));drawResults();renderLibrary();say('已屏蔽在线素材，手动收录的副本仍保留');
  }
  function updateUsage(){
    const temp=bank.info.filter(i=>i.temporary);
@@ -594,7 +603,7 @@ function init(){
  }
  function renderLibrary(){
    updateUsage();
-   $('source').textContent=cfg.fs?'Freesound · 可直接收录':'Openverse · 未使用 Freesound Key';
+   $('source').textContent=sourceLabel(cfg)+(cfg.useFs&&!cfg.fs&&cfg.useOv?' · Freesound 缺少 Key':'');
    materials.render();$('cached').replaceChildren();
    for(const item of bank.info.filter(i=>i.temporary&&!i.forUrl&&!i.pack&&(!i.explicit||cfg.intimate)))row($('cached'),item.name,reference(item),[
      ['试听',()=>listen(item)],['收录',async()=>{
@@ -612,10 +621,14 @@ function init(){
    findCtl?.abort();findCtl=new AbortController();
    const {signal}=findCtl;say('正在搜索…');
    results=[];drawResults();
-   const items=await search($('kind').value,$('query').value,cfg,signal,true);
-   if(!signal.aborted)$('source').textContent=items[0]?.source==='Wikimedia'?'Openverse 已限流，已切换 Wikimedia':(cfg.fs?'Freesound':'Openverse')+' · '+items.length+' 条';
+   $('source').textContent=sourceLabel(cfg);
+   const items=await search($('kind').value,$('query').value,cfg,signal,true,(status,partial)=>{
+     if(signal.aborted)return;
+     $('source').textContent=status;
+     results=partial;drawResults();
+   });
    if(signal.aborted)return;
-   results=items;drawResults();say(items.length?'找到 '+items.length+' 条候选':'未找到可用音频，试试更短的关键词');
+   results=items.filter(i=>!cfg.hidden.includes(i.ref)&&!cfg.hidden.includes(audioKey(i)));drawResults();say(results.length?'找到 '+results.length+' 条候选':'未找到可用音频，试试更短的关键词');
  });
  const decoder=()=>typeof OfflineAudioContext==='function'?new OfflineAudioContext(2,1,24000):previewCtx??=new AudioContext();
  const materials=bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,reference,redraw:renderLibrary,measure,

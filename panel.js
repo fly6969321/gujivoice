@@ -161,11 +161,12 @@ export function mount(){
  <label>提取提示词<textarea id="rules" rows="6" aria-label="提取提示词" placeholder="留空保存可恢复默认提示词"></textarea></label></div>
  <div class="card"><h3>剧情声音</h3>
  ${toggle('intimate','允许双方的亲密音效')}<p>仅用于成年双方自愿互动。此开关控制带成人标记的在线音效和自定义素材。</p></div>
- <div class="card"><h3>在线音效库</h3>${toggle('net','自动搜索缺少的音效')}<label>Freesound API Key<input id="fs" type="password" placeholder="留空使用 Openverse" autocomplete="off"></label>
+ <div class="card"><h3>在线音效库</h3>${toggle('net','自动搜索缺少的音效')}${toggle('useOv','Openverse')}${toggle('useFs','Freesound')}
+ <label>Freesound API Key<input id="fs" type="password" placeholder="填写 Freesound 的 API Key" autocomplete="off"></label>
  ${toggle('keepFs','在本机记住 Freesound Key')}
  <button id="testSound">测试音效库</button><small id="soundTest" role="status" hidden></small>
- <p>留空使用 Openverse，限流时尝试 Wikimedia。未勾选记住时，密钥只在当前标签页保留。</p>
- <p>可独立联网补音，空库也能用。配乐会按标签筛选纯音乐。</p>
+ <p>两站可以同时搜索，重复录音只显示一次。Freesound 需要 Key，Openverse 免填。</p>
+ <p>未勾选记住时，Key 只在当前标签页保留。</p>
  <div class="row"><a href="https://freesound.org/apiv2/apply/" target="_blank" rel="noopener noreferrer">申请 Freesound 密钥 ↗</a>
  <a href="https://freesound.org/home/reactivate/" target="_blank" rel="noopener noreferrer">重发激活邮件 ↗</a></div>
  </div>
@@ -175,7 +176,7 @@ export function mount(){
  <input id="prefsFile" type="file" accept=".json" hidden><p>仅备份阅读、声音设置与提示词。导入保留原有站点、模型及密钥。</p>
  <pre id="logs">暂无记录</pre><button id="clearLogs">清空记录</button></div></details>
  <p>酒馆站点沿用酒馆的密钥。手填模型密钥仅当前标签页有效。其他设置和素材独立保存。</p>
- <small>咕叽留声机 0.3.1</small>
+ <small>咕叽留声机 0.3.2</small>
  </article></div>
  <div id="notice" role="status">点角色楼层的 ▶ 开始随读</div>
  </section></div>

@@ -147,17 +147,34 @@ async function commons(q,signal){
      license:f.extmetadata?.LicenseShortName?.value,creator:f.extmetadata?.Artist?.value?.replace(/<[^>]+>/g,'').slice(0,100)}];
  });
 }
-export async function search(kind,query,cfg,signal,manual=false){
+export function providers(cfg){
+ const list=[];
+ if(cfg.useFs!==false&&cfg.fs)list.push('Freesound');
+ if(cfg.useOv!==false)list.push('Openverse');
+ return list;
+}
+export function sourceLabel(cfg){
+ return providers(cfg).join(' + ')||(cfg.useFs!==false?'Freesound 缺少 Key':'在线音效库已关闭');
+}
+export function audioKey(item){
+ // Openverse also indexes Freesound. Match the recording across encodings.
+ const key=item.link?.match(/^https:\/\/cdn\.freesound\.org\/previews\/\d+\/(\d+)_/i)?.[1]
+   ||item.homepage?.match(/^https:\/\/(?:www\.)?freesound\.org\/people\/[^/]+\/sounds\/(\d+)/i)?.[1];
+ return key?'Freesound/'+key:item.link?'clip-'+hash(item.link):item.ref;
+}
+export async function searchProvider(provider,kind,query,cfg,signal,manual=false,fallback=false){
+ signal.throwIfAborted();
+ if(!providers(cfg).includes(provider))throw Error(sourceLabel(cfg));
  const q=manual?manualQuery(query):queryText(query);
  if(!q)throw Error('请输入搜索词');
- const fs=!!cfg.fs;
+ const fs=provider==='Freesound';
  const url=new URL(fs?'https://freesound.org/apiv2/search/':'https://api.openverse.org/v1/audio/');
  const sensitive=!!cfg.intimate&&kind==='fx';
  const term=kind==='music'&&!/instrumental/i.test(q)?q+' instrumental':q;
  url.search=new URLSearchParams(fs?{query:term,
    fields:'id,name,username,duration,license,previews,tags,description,url,avg_rating,num_ratings,is_explicit',page_size:'30'}
   :{q:term,...(sensitive?{mature:'true'}:{}),page_size:'20'});
- let provider=fs?'Freesound':'Openverse';
+
  let list;
  if((backoff.get(provider)||0)<=Date.now()){
    let rsp;
@@ -168,16 +185,18 @@ export async function search(kind,query,cfg,signal,manual=false){
      throw Error(provider+(e.name==='TimeoutError'?' 搜索超时':' 无法连接，请检查网络或跨域限制'));
    }
    if(fs&&[401,403].includes(rsp.status))throw Error('Freesound 密钥无效或无权限，请填写 Client secret/Api key');
-   if(rsp.status===429&&!fs){
-     const retry=Number(rsp.headers?.get('Retry-After'))||600;
+   if(rsp.status===429){
+     const retry=Number(rsp.headers?.get('Retry-After'))||(fs?60:600);
      backoff.set(provider,Date.now()+Math.min(86400,retry)*1000);
    }else{
-     if(rsp.status===429)throw Error(provider+' 请求过于频繁，请稍后再试');
      if(!rsp.ok)throw Error(provider+' 返回 HTTP '+rsp.status);
      list=(await rsp.json()).results||[];
    }
  }
- if(!list){provider='Wikimedia';list=await commons(term,signal)}
+ if(!list){
+   if(fs||!fallback)throw Error(provider+' 已限流');
+   provider='Wikimedia';list=await commons(term,signal);
+ }
  const terms=q.toLowerCase().split(/\s+/).filter(Boolean);
  const candidates=list.flatMap(v=>{
    const name=String(v.name||v.title||q).slice(0,120);
@@ -207,6 +226,60 @@ export async function search(kind,query,cfg,signal,manual=false){
      credit:String(v.username||v.creator||''),license:licenseLabel(v),homepage:safeClip(v.url&&fs?v.url:v.foreign_landing_url),score}];
  });
  return candidates.sort((a,b)=>b.score-a.score);
+}
+function mergeSounds(items,cfg){
+ const unique=new Map();
+ for(const item of items){
+   const key=audioKey(item);
+   if(cfg.hidden?.includes(key))continue;
+   const prior=unique.get(key);
+   if(!prior||item.score>prior.score||(item.score===prior.score&&item.source==='Freesound'))unique.set(key,item);
+ }
+ return [...unique.values()].sort((a,b)=>b.score-a.score);
+}
+// Launch both lookups together. A slow provider cannot hold up an early cue.
+// Keep the other response available if the first set of recordings fails.
+async function* batches(kind,query,cfg,signal,manual=false,onStatus){
+ const names=providers(cfg);
+ if(!names.length)throw Error(sourceLabel(cfg));
+ const ctl=new AbortController(),request=AbortSignal.any([ctl.signal,signal]);
+ const pending=new Map(),statuses=new Map();
+ for(const name of names){
+   const lookup=searchProvider(name,kind,query,cfg,request,manual,names.length===1);
+   pending.set(name,lookup.then(items=>({name,items}),error=>({name,error})));
+ }
+ try{
+   let rows=[],succeeded=false;
+   while(pending.size){
+     const take=({name,items,error})=>{
+       signal.throwIfAborted();pending.delete(name);
+       const issue=error&&(error.message?.startsWith(name)?error.message:name+' 请求失败');
+       statuses.set(name,issue|| (items?.[0]?.source==='Wikimedia'?'Openverse 已限流，Wikimedia '+items.length+' 条':name+' '+items.length+' 条'));
+       if(items){succeeded=true;rows.push(...items)}
+     };
+     take(await Promise.race(pending.values()));
+     if(rows.length&&pending.size&&!manual){
+       let timer;
+       try{
+         const second=await Promise.race([...pending.values(),new Promise(done=>timer=setTimeout(done,250))]);
+         if(second)take(second);
+       }finally{clearTimeout(timer)}
+     }
+     const label=names.map(k=>statuses.get(k)||k+' 搜索中').join(' · ');
+     const group=mergeSounds(rows,cfg);
+     onStatus?.(label,group);
+     if(group.length)yield group;
+     if(!manual)rows=[];
+   }
+   if(!succeeded)throw Error([...statuses.values()].join(' · '));
+ }finally{ctl.abort()}
+}
+export async function search(kind,query,cfg,signal,manual=false,onStatus){
+ let result=[];
+ for await(const items of batches(kind,query,cfg,signal,manual,onStatus)){
+   result=mergeSounds(result.concat(items),cfg);
+ }
+ return result;
 }
 export function measure(buffer,kind) {
  const data=buffer.getChannelData(0);
@@ -368,7 +441,7 @@ export class Bank{
        signal.addEventListener('abort',finish,{once:true});
      });
      signal.throwIfAborted();
-     this.nextSearch=Date.now()+(this.cfg.fs?1060:1750);
+     this.nextSearch=Date.now()+(providers(this.cfg).includes('Freesound')?1060:1750);
    });
    this.queue=slot.catch(()=>{});
    return slot;
@@ -398,9 +471,11 @@ export class Bank{
    }
  }
  async remote(c,ac,signal){
-   const id='temp-'+hash(c.kind+'|'+c.q+'|'+!!this.cfg.fs+'|'+!!this.cfg.intimate);
+   const active=providers(this.cfg);
+   if(!active.length)throw Error(sourceLabel(this.cfg));
+   const id='temp-'+hash(c.kind+'|'+c.q+'|'+active.join('+')+'|'+!!this.cfg.intimate);
    const cached=this.info.find(v=>v.id===id);
-   if(cached&&!this.cfg.hidden.includes(cached.ref)){
+   if(cached&&!this.cfg.hidden.includes(cached.ref)&&!this.cfg.hidden.includes(audioKey(cached))){
      try{
        const clip=await this.read(cached,ac,signal);
        cached.used=Date.now();this.db('info','put',cached,id).catch(()=>{});
@@ -411,20 +486,22 @@ export class Bank{
    let failure='';
    for(const q of searchTerms(c.q)){
      await this.pace(signal);
-     const options=await search(c.kind,q,this.cfg,signal);
-     for(const item of options){
-       if(tried.has(item.ref))continue;
-       tried.add(item.ref);
-       for(const link of new Set([item.link,item.alternate].filter(Boolean))){
-         try{
-           const clip=await this.read({...item,link},ac,signal,true);
-           if(this.cfg.mb>0)await this.add(clip.item,clip.bytes,id,true).catch(()=>{});
-           delete clip.bytes;
-           return clip;
-         }catch(e){
-           signal.throwIfAborted();
-           failure=e.name==='TypeError'?'音源无法访问或跨域受限':e.name==='EncodingError'?'浏览器无法解码':e.name==='TimeoutError'?'音频加载超时':e.message;
+     for await(const options of batches(c.kind,q,this.cfg,signal)){
+       for(const item of options){
+         if(tried.has(audioKey(item)))continue;
+         tried.add(audioKey(item));
+         for(const link of new Set([item.link,item.alternate].filter(Boolean))){
+           try{
+             const clip=await this.read({...item,link},ac,signal,true);
+             if(this.cfg.mb>0)await this.add(clip.item,clip.bytes,id,true).catch(()=>{});
+             delete clip.bytes;
+             return clip;
+           }catch(e){
+             signal.throwIfAborted();
+             failure=e.name==='TypeError'?'音源无法访问或跨域受限':e.name==='EncodingError'?'浏览器无法解码':e.name==='TimeoutError'?'音频加载超时':e.message;
+           }
          }
+         if(tried.size>=10)break;
        }
        if(tried.size>=10)break;
      }

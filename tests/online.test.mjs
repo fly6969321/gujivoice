@@ -8,7 +8,7 @@ const cue=(q,kind='fx')=>({id:'net',kind,q,at:0});
 const src='https://cdn.freesound.org/previews/1/door-hq.mp3';
 function harness(){
  const bank=Object.create(Bank.prototype);
- bank.cfg={net:true,fs:'example',hidden:[],mb:0};
+ bank.cfg={net:true,useOv:false,fs:'example',hidden:[],mb:0};
  bank.info=[];bank.pace=async()=>{};
  bank.read=async item=>({item,buffer:{duration:3},scale:.7,offset:0});
  return bank;

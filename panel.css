@@ -151,3 +151,4 @@ nav button{white-space:nowrap}
 #packLink,#packFetch,#packAbort{padding:8px 3px;font-size:13px}
 #layer #filterKind{width:7em;max-width:42%;padding-inline:7px}
 #layer #localQuery{width:0;flex:1}
+#soundTest{white-space:pre-line;overflow-wrap:anywhere}

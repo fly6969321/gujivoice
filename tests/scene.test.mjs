@@ -13,11 +13,11 @@ test('长录音、交谈人群和不同许可的检索不再被误过滤',async 
    hits.push(url);
    return Response.json({results:[sound,{...sound,id:21,name:'narration with lyrics'}]});
  });
- const out=await search('fx','children talking',{fs:'example'},signal);
+ const out=await search('fx','children talking',{useOv:false,fs:'example'},signal);
  assert.equal(hits[0].searchParams.has('filter'),false);
  assert.deepEqual(out.map(i=>i.license),['CC BY 4.0']);
  assert.equal(out[0].duration,65);
- assert.equal((await search('fx','door knock',{fs:'example'},signal)).length,0);
+ assert.equal((await search('fx','door knock',{useOv:false,fs:'example'},signal)).length,0);
 });
 test('空库可直接联网。保留拟声词和真实推门，只触发一次，不给议论或回忆配声',()=>{
  const text='🌱木门“吱呀”一声推开。孩子们欢呼，随后跑了出去。';
@@ -35,8 +35,8 @@ test('空库可直接联网。保留拟声词和真实推门，只触发一次�
  }
 });
 test('第四条候选能播时，不因前面三条损坏放弃',async t=>{
- const b=Object.assign(Object.create(Bank.prototype),{info:[],cfg:{fs:'test',net:true,mb:0,hidden:[]},pace:async()=>{}});
- t.mock.method(globalThis,'fetch',async()=>Response.json({results:Array.from({length:5},(_,i)=>({...sound,id:i}))}));
+ const b=Object.assign(Object.create(Bank.prototype),{info:[],cfg:{useOv:false,fs:'test',net:true,mb:0,hidden:[]},pace:async()=>{}});
+ t.mock.method(globalThis,'fetch',async()=>Response.json({results:Array.from({length:5},(_,i)=>({...sound,id:i,previews:{'preview-hq-mp3':'https://cdn.freesound.org/sample'+i+'.mp3'}}))}));
  let tries=0;b.read=async item=>{if(++tries<4)throw Error('404');return {item,buffer:{}}};
  const best=await b.resolve({id:'net',kind:'fx',q:'children talking'},null,signal);
  assert.equal(tries,4);assert.equal(best.item.ref,'Freesound/3');
