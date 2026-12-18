@@ -1,5 +1,5 @@
 import {assetPace} from './assets.js';
-import {apiWaitMs,within} from './deadline.js';
+import {within} from './deadline.js';
 import {primeSpeech} from './narration.js';
 import {assignLines} from './casting.js';
 import {channels,story,hash,rules,previousRules,finalBeds,completePlan,analyze,requestPlan,parsePlan,request,clamp} from './score.js';
@@ -108,6 +108,7 @@ function init(){
    const last=work;work=null;
    clearInterval(last.timer);
    last.signal.removeEventListener('abort',last.cancel);
+   if(last.timed)paintOrb();
    if(reason){
      const text=last.id+' 楼 · '+reason;
      showSource(text);say(text);
@@ -116,12 +117,12 @@ function init(){
  function phase(id,signal,label,timed=false,start=Date.now()){
    signal.throwIfAborted();
    finishWork();
-   const task=work={id,signal,start,cancel:()=>finishWork(signal,'提取已取消')};
+   const task=work={id,signal,start,timed,cancel:()=>finishWork(signal,'提取已取消')};
    signal.addEventListener('abort',task.cancel,{once:true});
    const display=()=>{
      if(task!==work)return;
      const elapsed=Math.max(0,Math.floor((Date.now()-task.start)/1000));
-     const detail=timed?' · '+elapsed+' / '+apiWaitMs/1000+' 秒':'…';
+     const detail=timed?' · 已等 '+elapsed+' 秒':'…';
      const text=id+' 楼 · '+label+detail;
      showSource(text);
      if(!task.last||$('notice').textContent===task.last)$('notice').textContent=text;
@@ -129,7 +130,7 @@ function init(){
      if(active?.id===id&&player.state==='idle')$('time').textContent=label;
    };
    display();
-   if(timed)task.timer=setInterval(display,1000);
+   if(timed){task.timer=setInterval(display,1000);paintOrb()}
  }
  async function libraryReady(id,signal){
    phase(id,signal,'读取声音库');
@@ -162,7 +163,10 @@ function init(){
    const busy=state==='loading'||state==='idle'&&active||state==='playing'&&player.buffering;
    const fetching=waiting&&!waiting.data;
    const mode=busy||fetching?'working':state==='playing'||state==='paused'?state:waiting?'ready':'idle';
-   $('fresh').disabled=!!(busy||fetching);
+   const fresh=$('fresh'),extracting=work?.timed;
+   const label=extracting?'停止提取':'重新提取本楼';
+   if(fresh.textContent!==label)fresh.textContent=label;
+   fresh.disabled=!extracting&&!!(busy||fetching);
    const status={working:'正在准备声音',ready:'已提取',idle:'',playing:'播放中',paused:'已暂停'}[mode];
    orb.setAttribute('data-state',mode);
    orb.title='打开咕叽留声机'+(status?' · '+status:'');
@@ -415,7 +419,7 @@ function init(){
    player.interrupt(keep);userScroll=0;
    if(goal.floor&&!carry)close();
    paint('begin');
-   $('play').disabled=$('fresh').disabled=true;
+   $('play').disabled=true;paintOrb();
    const owner=prepared?.controller.signal||signal;
    try{
      // Start resume() inside the tap gesture, without holding up extraction.
@@ -481,7 +485,15 @@ function init(){
  $('play').onclick=togglePlay;
  $('stop').onclick=stop;
  $('redo').onclick=guard(()=>start(active?.id));
+ function cancelExtraction(id){
+   if(active?.id===id)stop();
+   else if(queued.has(id)){
+     stoppedFloor=id;drop(id);drain(0);
+   }else return;
+   const text=id+' 楼 · 已取消提取';showSource(text);say(text);
+ }
  $('fresh').onclick=guard(()=>{
+   if(work?.timed)return cancelExtraction(work.id);
    return start(selectedId(),true);
  });
  function setSpeed(value,save=true){
@@ -859,11 +871,8 @@ function init(){
    if(button.id==='menuCancel'||!cfg.enabled||!goal.valid()||messageNode(goal.id)!==goal.floor.node)return;
    const same=active?.identity===goal.identity;
    if(button.id==='menuStop'){
-     if(same)stop();
-     else if(queued.has(goal.id)){
-       stoppedFloor=goal.id;drop(goal.id);drain(0);
-       const text=goal.id+' 楼 · 已取消提取';showSource(text);say(text);
-     }
+     if(same&&work?.id!==goal.id)stop();
+     else cancelExtraction(goal.id);
      return;
    }
    if(button.id==='menuToggle'){

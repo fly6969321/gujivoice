@@ -267,7 +267,7 @@ export async function request(cfg,signal,payload){
    cfg.onRequest?.('中转响应 HTTP '+resp.status,new URL(url).host);
    if(!resp.ok)throw Error('副 API 返回 HTTP '+resp.status);
    return resp.json();
- });
+ },payload?'generate':'models');
 }
 const voiceTask='同一次输出的 JSON 另含 voices 数组。结合上下文判断每句话的说话人，包含主角、用户和其他人物。'+
  '按 cast.rules、speakers 中指定的角色和别称、previous 已分配音色，匹配最合适的 speaker。仅从 cast.speakers 选择 id，同人同音，尽量区分不同人物。已指定角色的音色优先保留给本人。character 填稳定称呼，不要用他、她代替姓名。'+

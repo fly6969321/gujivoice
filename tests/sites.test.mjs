@@ -2,7 +2,7 @@ import {catalogue} from './fixtures.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {sites,siteBody,tavernRequest,modelNames,siteKey,chosenSite} from '../sites.js';
-import {analyze,story} from '../score.js';
+import {analyze,story,request} from '../score.js';
 
 function host(){
  const profiles=[
@@ -101,24 +101,47 @@ test('普通直连不出现在菜单，保留 127.0.0.1 和有明确地址的代
  assert.equal(sites(ctx).some(item=>item.live),false);
 });
 
-test('酒馆两种适配器忽略中止时都能独立结束等待，主动取消不会被误报为超时',async t=>{
- const timer=setTimeout;
- t.mock.method(globalThis,'setTimeout',(fn,ms,...args)=>timer(fn,ms===90000?35:ms,...args));
+test('酒馆两种适配器长时间等待不超时，忽略信号时也能主动取消',async t=>{
+ t.mock.timers.enable({apis:['setTimeout','Date']});
  for(const service of ['ChatCompletionService','ConnectionManagerRequestService']){
    const ctx=host(),cfg={site:'profile:a',model:'unit'},payload={messages:[]};
    delete ctx.getRequestHeaders;
-   let request;
+   let signal,calls=0;
    ctx[service]={sendRequest:(...args)=>{
-     request=service==='ChatCompletionService'?args[2]:args[3].signal;
+     calls++;
+     signal=service==='ChatCompletionService'?args[2]:args[3].signal;
      return new Promise(()=>{});
    }};
    const ctl=new AbortController();
-   await assert.rejects(tavernRequest(ctx,cfg,ctl.signal,payload),/等待副 API 超时（90 秒）/);
-   assert.equal(request.aborted,true);
    const job=tavernRequest(ctx,cfg,ctl.signal,payload);
    await new Promise(done=>setImmediate(done));
-   assert.equal(request.aborted,false);
+   t.mock.timers.tick(600000);
+   assert.equal(signal.aborted,false);
+   assert.equal(calls,1);
    ctl.abort();await assert.rejects(job,{name:'AbortError'});
-   assert.equal(request.aborted,true);
+   assert.equal(signal.aborted,true);
+ }
+});
+test('酒馆与手填中转都能等到迟来的响应头和正文，不重发',async t=>{
+ t.mock.timers.enable({apis:['setTimeout','Date']});
+ const ctx=host(),result={choices:[]};
+ for(const manual of [false,true]){
+   let sendHeaders,sendBody,signal,calls=0;
+   const ctl=new AbortController();
+   const mock=t.mock.method(globalThis,'fetch',(_,opts)=>{
+     signal=opts.signal;calls++;
+     return new Promise(done=>sendHeaders=()=>done({ok:true,status:200,json:()=>new Promise(resolve=>sendBody=resolve)}));
+   });
+   const job=manual?request({site:'manual',base:'https://relay.example/v1'},ctl.signal,{messages:[]}):
+     tavernRequest(ctx,{site:'profile:a',model:'unit'},ctl.signal,{messages:[]});
+   await new Promise(done=>setImmediate(done));
+   t.mock.timers.tick(600000);
+   assert.equal(signal.aborted,false);
+   sendHeaders();await new Promise(done=>setImmediate(done));
+   t.mock.timers.tick(600000);
+   assert.equal(signal.aborted,false);
+   sendBody(result);
+   assert.equal(await job,result);assert.equal(calls,1);
+   mock.mock.restore();
  }
 });

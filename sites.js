@@ -149,7 +149,7 @@ export async function tavernRequest(ctx,cfg,caller,payload){
    const menu=Array.from(select?.options||[]).filter(o=>!o.disabled&&o.value).map(o=>o.value);
    if(menu.length)return {data:menu,localList:true};
  }
- if(!payload)return apiRequest(caller,signal=>post(ctx,'status',body,signal));
+ if(!payload)return apiRequest(caller,signal=>post(ctx,'status',body,signal),'models');
  const data={...body,messages:payload.messages,stream:false,model:cfg.model,use_sysprompt:true};
  return apiRequest(caller,async signal=>{
    // Use the same authenticated endpoint as ChatCompletionService. This

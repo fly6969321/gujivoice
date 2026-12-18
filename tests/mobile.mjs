@@ -865,7 +865,7 @@ for(const auto of [false,true]){
    await page.evaluate(()=>reply('“回来了。”'));
    if(!auto)await menuAction(page,el,'menuStart',1);
    await first;
-   assert.match(await el('planSource').textContent(),/等待副 API 返回.*90 秒/);
+   assert.match(await el('planSource').textContent(),/等待副 API 返回.*已等 \d+ 秒/);
    assert.equal(await el('orb').getAttribute('data-state'),'working');
    await visibility(page,true);release();
    await page.waitForFunction(()=>document.querySelector('#guji-gramophone').shadowRoot.querySelector('#orb').dataset.state==='ready');
@@ -878,11 +878,10 @@ for(const auto of [false,true]){
    assert.equal(plans.length,1);assert.deepEqual(voices,[['白桦','回来了。']]);
  }));
 }
-test('中转忽略取消信号仍按时退出，迟到结果不覆盖重试',()=>withPanel(async(page,el)=>{
+test('提取超过三分钟不提示、不截断，可从面板停止，迟到结果不覆盖重试',()=>withPanel(async(page,el)=>{
  const {voices,plans}=await startVoiceSession(page,el,{initial:false,auto:false});
  await page.evaluate(()=>{
-   const orig=window.fetch,timer=window.setTimeout;
-   window.setTimeout=(fn,ms,...args)=>timer(fn,ms===90000?280:ms,...args);
+   const orig=window.fetch;
    window.fetch=(url,opts)=>{
      if(!String(url).startsWith('https://relay.test'))return orig(url,opts);
      window.fetch=orig;window.oldSignal=opts.signal;
@@ -891,9 +890,23 @@ test('中转忽略取消信号仍按时退出，迟到结果不覆盖重试',()=
    reply('“可以了。”');
  });
  await menuAction(page,el,'menuStart',1);
- await page.waitForFunction(()=>window.oldSignal?.aborted);
- assert.match(await el('planSource').textContent(),/副 API 超时.*90 秒/);
- assert.match(await el('notice').textContent(),/副 API 超时/);
+ await page.waitForFunction(()=>!!window.oldSignal);
+ await page.evaluate(()=>{
+   const now=Date.now;
+   Date.now=()=>now()+181000;
+   document.dispatchEvent(new Event('visibilitychange'));
+ });
+ await page.waitForFunction(()=>/已等 18[1-9] 秒/.test(document.querySelector('#guji-gramophone').shadowRoot.querySelector('#planSource').textContent));
+ assert.equal(await page.evaluate(()=>oldSignal.aborted),false);
+ assert.equal(await el('orb').getAttribute('data-state'),'working');
+ assert.doesNotMatch(await el('notice').textContent(),/超时|提醒|仍在等待|可随时停止/);
+ await el('orb').tap();
+ assert.equal(await el('fresh').textContent(),'停止提取');
+ await el('fresh').tap();
+ assert.equal(await page.evaluate(()=>oldSignal.aborted),true);
+ assert.equal(await el('fresh').textContent(),'重新提取本楼');
+ assert.match(await el('planSource').textContent(),/已取消提取/);
+ await el('close').tap();
  assert.equal(await el('fresh').isEnabled(),true);
  assert.equal(await el('orb').getAttribute('data-state'),'idle');
  assert.deepEqual(voices,[]);
@@ -902,6 +915,23 @@ test('中转忽略取消信号仍按时退出，迟到结果不覆盖重试',()=
  await page.evaluate(()=>releaseApi());await page.waitForTimeout(190);
  assert.equal(await el('planSource').textContent(),current);
  assert.deepEqual(voices,[['白桦','可以了。']]);assert.equal(plans.length,1);
+}));
+test('手动接管自动提取时保留原请求和停止按钮，取消后不合成',()=>withPanel(async(page,el)=>{
+ let release;
+ const delay=new Promise(r=>release=r);
+ const {plans,voices}=await startVoiceSession(page,el,{initial:false,delay});
+ const first=page.waitForRequest(r=>r.method()==='POST'&&r.url().includes('relay.test'));
+ await page.evaluate(()=>reply('“等一等。”'));await first;
+ await menuAction(page,el,'menuStart',1);
+ await el('orb').tap();
+ assert.equal(await el('fresh').textContent(),'停止提取');
+ assert.equal(await el('fresh').isEnabled(),true);
+ await el('fresh').tap();release();
+ await page.evaluate(()=>hooks.CHARACTER_MESSAGE_RENDERED(1,'normal'));
+ await page.waitForTimeout(420);
+ assert.equal(plans.length,1);assert.deepEqual(voices,[]);
+ assert.equal(await el('orb').getAttribute('data-state'),'idle');
+ assert.match(await el('planSource').textContent(),/已取消提取/);
 }));
 test('提取期间正文变更且没有事件，提示与小鸡同时结束',()=>withPanel(async(page,el)=>{
  let release;
