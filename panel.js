@@ -176,7 +176,7 @@ export function mount(){
  <input id="prefsFile" type="file" accept=".json" hidden><p>仅备份阅读、声音设置与提示词。导入保留原有站点、模型及密钥。</p>
  <pre id="logs">暂无记录</pre><button id="clearLogs">清空记录</button></div></details>
  <p>酒馆站点沿用酒馆的密钥。手填模型密钥仅当前标签页有效。其他设置和素材独立保存。</p>
- <small>咕叽留声机 0.3.2</small>
+ <small>咕叽留声机 0.3.3</small>
  </article></div>
  <div id="notice" role="status">点角色楼层的 ▶ 开始随读</div>
  </section></div>

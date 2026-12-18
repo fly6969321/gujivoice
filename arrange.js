@@ -1,3 +1,4 @@
+import {validTraits} from './fit.js';
 import {matchAsset} from './assets.js';
 import {channels,clamp,lengthOf,queryText} from './score.js';
 import {attributes,directions,rooms,filters} from './acoustics.js';
@@ -66,6 +67,7 @@ export function normalizeCue(raw,book,assets,online){
    id=item.id;
  }
  const cue={kind,id,line,at,q,gain:clamp(raw.gain,0,1,.8),pan:clamp(raw.pan,-1,1,0),...attributes(raw)};
+ if(net&&validTraits(raw.traits))cue.traits=validTraits(raw.traits);
  if(!stop&&kind!=='fx'&&(raw.until!=null||raw.endLine!=null)){
    const until=raw.until!=null?Number(raw.until):book.rows[Number(raw.endLine)-1]?.end;
    if(!Number.isInteger(until)||until<=at||until>book.total)throw Error('结束位置应在触发位置之后，且不能超过本楼');
@@ -162,7 +164,7 @@ export function bindArrangement({$,bank,cfg,say,guard,preview,quiet,commit,aband
      layer:Number($('cueLayer').value),gain:Number($('cueGain').value)/100,pan:Number($('cuePan').value)/100,
      spatial:$('cueSpace').value,room:$('cueRoom').value,filter:$('cueEffect').value,
      delay:Number($('cueDelay').value),wait:$('cueWait').checked,vibrate:$('cueBuzz').value==='auto'?undefined:$('cueBuzz').value==='on',
-     q:old?.q,startSec:$('cueOffset').value||undefined,seconds:$('cueSeconds').value||undefined},book(),bank.assets,cfg.net);
+     q:old?.q,traits:old?.traits,startSec:$('cueOffset').value||undefined,seconds:$('cueSeconds').value||undefined},book(),bank.assets,cfg.net);
  }
  function accept(){
    if($('cueForm').hidden)return;

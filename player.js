@@ -1,8 +1,9 @@
+import {soundKey} from './fit.js';
 import {route,timing,buzz} from './acoustics.js';
 import {finalBeds,clamp} from './score.js';
 const cueBus=c=>c.kind==='fx'&&c.wait?'wait':c.kind;
 export const keyOf=c=>{
- const key=c.id==='net'?c.kind+'|'+c.q:c.id;
+ const key=c.id==='net'?soundKey(c):c.id;
  return c.kind==='fx'&&(c.startSec!=null||c.seconds)?key+'|'+(c.startSec??'auto')+'|'+(c.seconds??'auto'):key;
 };
 function fade(gain,level,now,duration){
