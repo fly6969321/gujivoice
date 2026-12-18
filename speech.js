@@ -18,9 +18,11 @@ export function parseList(provider,text){
      names.set(m[2],m[1].trim().replace(/\s*2\.0$/,''));
    }
  }else if(provider==='mimo'){
-   const section=text.match(/>mimo_default<\/code>([^<]|<(?!\/li>)){0,2048}/)?.[0]||'';
-   for(const m of section.matchAll(/>([a-zA-Z_\u3400-\u9fff]{1,32})<\/code>/g)){
-     names.set(m[1],m[1]==='mimo_default'?'默认':m[1]);
+   // The default value can appear in its own row before the full list.
+   for(const [section] of text.matchAll(/>mimo_default<\/code>(?:[^<]|<(?!\/li>)){0,2048}/g)){
+     for(const m of section.matchAll(/>([a-zA-Z_\u3400-\u9fff]{1,32})<\/code>/g)){
+       names.set(m[1],m[1]==='mimo_default'?'默认':m[1]);
+     }
    }
  }
  if(!names.size)throw Error('未读到官方音色，已保留原列表');

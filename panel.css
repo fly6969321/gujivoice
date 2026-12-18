@@ -150,4 +150,8 @@ nav button{white-space:nowrap}
 .voice-tabs button{flex:1;padding-inline:2px;font-size:13px}
 .voice-tabs button[aria-pressed=true]{background:var(--card);box-shadow:0 2px 5px #7150c113;font-weight:600}
 #voiceStatus{min-width:0;overflow-wrap:anywhere}
+.voice-catalog label{flex:none;color:var(--head);font-weight:600}
+.voice-catalog select{flex:1;text-overflow:ellipsis}
+.voice-assign button{padding-inline:4px}
+#voices .voice-assign button:disabled,#voices #catalogListen:disabled{opacity:.5}
 #voices button:disabled{cursor:default}

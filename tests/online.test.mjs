@@ -84,3 +84,22 @@ test('取消排队中的检索不会拖慢下一楼',async()=>{
  await assert.rejects(slot,{name:'AbortError'});
  assert.ok(b.nextSearch-Date.now()>25000);
 });
+
+test('本地素材可用时不检索，失效才尝试通用替补词，停用素材或关闭联网时不搜索',async()=>{
+ const {parsePlan,story}=await import('../score.js');
+ const b=harness(),calls=[];
+ const item={kind:'fx',name:'轻敲',group:'室内',id:'ref-1',url:'https://audio.example/1.wav'};
+ b.info=[item];const book=story(['有人敲门。']);
+ const raw={cues:[{line:1,word:'敲门',kind:'fx',id:'室内 · 轻敲',query:'door knock'}]};
+ const [cue]=parsePlan(raw,book,b.assets,true);
+ assert.equal(cue.id,item.id);assert.equal(cue.backup,'door knock');
+ b.remote=async c=>{calls.push(c.q);return {item:{name:'door knock'},buffer:{duration:1}}};
+ assert.equal((await b.resolve(cue,{},signal)).item,item);assert.equal(calls.length,0);
+ b.read=async()=>{throw Error('HTTP 404')};
+ assert.equal((await b.resolve(cue,{},signal)).fallback,true);
+ assert.deepEqual(calls,['door knock']);
+ b.cfg.net=false;await assert.rejects(b.resolve(cue,{},signal),/404/);
+ b.cfg.net=true;await assert.rejects(b.resolve({...cue,backup:'https://example.org/file'}, {},signal),/404/);
+ item.muted=true;await assert.rejects(b.resolve(cue,{},signal),/已移除/);
+ assert.equal(calls.length,1);
+});

@@ -332,3 +332,109 @@ test('配音页跨服务拉取、试听、刷新和正文播放，暂停、恢�
  assert.equal(calls[3][1].text,'我来了。');assert.equal(calls.length,4);
  await page.evaluate(()=>GujiGramophone.stop());assert.equal((await status()).state,'idle');
 }));
+
+test('三个接口都能直接拉取、下拉选择和试听，无需先改角色，赋给一个角色不覆盖另一个',()=>withPanel(async(page,el)=>{
+ const calls=[],headers={'access-control-allow-origin':'*'};
+ const sites=['mimo','doubao','fish'];
+ const ids=['新音色','zh_female_test_uranus_bigtts','f2'];
+ await page.route(/^https:\/\/(?:mimo\.mi\.com|docs\.volcengine\.com|api\.fish\.audio|api\.xiaomimimo\.com|openspeech\.bytedance\.com)\//,r=>{
+   const req=r.request(),host=new URL(req.url()).hostname;
+   if(req.method()==='OPTIONS')return r.fulfill({status:204,headers:{...headers,'access-control-allow-methods':'GET, POST','access-control-allow-headers':req.headers()['access-control-request-headers']}});
+   if(req.method()==='GET'){
+     if(host==='api.fish.audio')return r.fulfill({headers,json:{items:[{_id:'f1',title:'甲'},{_id:'f2',title:'乙'}],total:2}});
+     return r.fulfill({headers,body:host==='mimo.mi.com'?'<li><code>mimo_default</code></li><li><code>mimo_default</code>、<code>新音色</code></li>':'|新豆包 |zh_female_test_uranus_bigtts |中文|'});
+   }
+   const body=req.postDataJSON();
+   calls.push(body.req_params?.speaker||body.audio?.voice||body.reference_id);
+   return r.fulfill({headers,body:wav(),contentType:'audio/wav'});
+ });
+ const show=async()=>{await el('orb').tap();await page.locator('[data-tab=voices]').tap()};
+ await show();
+ await el('narratorService').selectOption('');await el('dialogueService').selectOption('');
+ for(const [i,site] of sites.entries()){
+   await page.locator('[data-voice-site="'+site+'"]').tap();
+   await el('voiceKey').fill('test-'+site);
+   await el('voiceFetch').tap();await el('voiceStatus').filter({hasText:'已拉取'}).waitFor();
+   const list=el('voiceCatalog');
+   assert.equal(await list.isVisible(),true);await list.selectOption(ids[i]);
+   await el('catalogListen').tap();await page.waitForFunction(n=>played.length===n,i+1);
+   assert.equal(calls[i],ids[i]);
+   await el('catalogListen').tap();
+   assert.equal(await el('narratorService').inputValue(),i===2?'doubao':'');
+   assert.equal(await el('dialogueService').inputValue(),'');
+   if(i===1)await el('setNarrator').tap();
+   if(i===2)await el('setDialogue').tap();
+   for(const width of [320,390,430]){
+     await page.setViewportSize({width,height:780});
+     assert.ok(await el('pages').evaluate(v=>v.scrollWidth<=v.clientWidth));
+   }
+ }
+ await page.reload();await show();
+ assert.equal(await el('narratorVoice').inputValue(),ids[1]);
+ assert.equal(await el('dialogueVoice').inputValue(),ids[2]);
+ assert.equal(await el('voiceOn').isChecked(),false);
+ assert.deepEqual(calls,ids);
+}));
+
+test('正文到五路声音同场播放，一次提取，两句配音，双层底声和失效链接在线替补',()=>withPanel(async(page,el)=>{
+ const calls=[],scripts=[],searches=[],assets=[],headers={'access-control-allow-origin':'*'};
+ const text='窗外雨声不断，传来敲门声。“请进。”';
+ await page.evaluate(t=>{
+   const ctx=SillyTavern.getContext();ctx.chat[0].mes=t;
+   document.querySelector('.mes_text').innerHTML='<p>'+t+'</p><details>不要发送状态栏</details>';
+   window.starts=[];
+   const orig=AudioBufferSourceNode.prototype.start;
+   AudioBufferSourceNode.prototype.start=function(...args){
+     starts.push([this.loop,GujiGramophone.getProgress().position]);return orig.apply(this,args);
+   };
+ },text);
+ await page.route(/^https:\/\/(?:api\.fish\.audio|api\.xiaomimimo\.com|relay\.test|api\.openverse\.org|cdn\.freesound\.org|guji\.test\/audio)\//,r=>{
+   const req=r.request(),url=new URL(req.url()),host=url.hostname;
+   if(req.method()==='OPTIONS')return r.fulfill({status:204,headers:{...headers,'access-control-allow-methods':'GET, POST','access-control-allow-headers':req.headers()['access-control-request-headers']}});
+   if(host==='relay.test'){
+     const data=JSON.parse(req.postDataJSON().messages[1].content);
+     scripts.push(data);
+     const cues=data.available.map(({kind,id})=>({line:1,id,kind,word:kind==='music'?'窗外':kind==='ambient'?'雨声':'敲门',query:kind==='fx'?'door knock':''}));
+     return r.fulfill({headers,json:{choices:[{message:{content:JSON.stringify({cues})}}]}});
+   }
+   if(host==='api.openverse.org'){
+     searches.push(url.searchParams.get('q'));
+     return r.fulfill({headers,json:{results:[{id:'1',title:'Door knock',url:'https://cdn.freesound.org/knock.wav',duration:1000,license:'cc0'}]}});
+   }
+   if(host==='guji.test'||host==='cdn.freesound.org'){
+     assets.push(url.pathname);
+     if(url.pathname.includes('expired'))return r.fulfill({status:404,headers});
+   }else{
+     const data=req.postDataJSON();
+     calls.push([data.audio?.voice||data.reference_id,data.messages?.[0]?.content||data.text]);
+   }
+   return r.fulfill({headers,contentType:'audio/wav',body:wav()});
+ });
+ const tab=name=>page.locator('[data-tab="'+name+'"]').tap();
+ await el('orb').tap();await tab('sounds');
+ const items=['music','ambient','fx'].map((kind,i)=>({kind,name:['静夜','窗外雨','叩门'][i],url:'https://guji.test/audio/'+['quiet','rain','expired'][i]+'.wav'}));
+ await el('packInput').setInputFiles({name:'测试.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({format:'guji-library-1',items}))});
+ await el('packLink').tap();await el('packStatus').filter({hasText:'新增 3'}).waitFor();
+ await tab('voices');await el('voiceKey').fill('test-mimo');
+ await el('dialogueService').selectOption('fish');await el('voiceKey').fill('test-fish');
+ await el('dialogueVoice').selectOption('!custom');await el('dialogueId').fill('speaker');await el('voiceOn').check();
+ await tab('settings');await el('ai').check();
+ await el('site').selectOption('manual');await el('base').fill('https://relay.test/v1');
+ await el('model').fill('test-model');await el('net').check();await el('useFs').uncheck();await el('save').tap();
+ await tab('player');await el('fresh').tap();
+ await page.waitForFunction(()=>GujiGramophone.getProgress().state==='ended',null,{timeout:9000});
+ assert.equal(scripts.length,1);assert.equal(scripts[0].paragraphs[0].text,text);
+ assert.equal(scripts[0].available.length,3);
+ assert.doesNotMatch(JSON.stringify(scripts[0]),/test-mimo|test-fish|guji\.test|不要发送状态栏/);
+ assert.deepEqual(calls,[['茉莉','窗外雨声不断，传来敲门声。'],['speaker','请进。']]);
+ assert.deepEqual(searches,['door knock']);
+ assert.deepEqual(assets.sort(),['/audio/expired.wav','/audio/quiet.wav','/audio/rain.wav','/knock.wav']);
+ const starts=await page.evaluate(()=>window.starts);
+ assert.equal(starts.filter(([loop])=>loop).length,2);
+ const nonLoops=starts.filter(([loop])=>!loop).map(([,pos])=>pos);
+ assert.equal(nonLoops.length,3);assert.equal(nonLoops[0],0);
+ assert.ok(nonLoops[1]>=text.indexOf('敲门')&&nonLoops[1]<text.indexOf('“'));
+ assert.equal(nonLoops[2],text.indexOf('“'));
+ assert.match(await el('list').textContent(),/已替补 · Openverse/);
+ assert.equal(await el('cast').textContent(),'旁白 1 句 · 台词 1 句');
+}));

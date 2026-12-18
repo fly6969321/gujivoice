@@ -1,4 +1,4 @@
-import {channels,story,hash,rules,completePlan,analyze,request,clamp} from './score.js';
+import {channels,story,hash,rules,previousRules,completePlan,analyze,request,clamp} from './score.js';
 import {bindMaterials} from './materials.js';
 import {mount,icon} from './panel.js';
 import {Bank,search,measure,providers,sourceLabel,searchProvider,audioKey} from './library.js';
@@ -43,7 +43,7 @@ function init(){
  // 0.2.0 saved false even when the user had never touched the floating button.
  const upgrading=!previous.controlsVersion;
  if(upgrading)cfg.orbEnabled=true;
- if(typeof cfg.rules!=='string'||!cfg.rules.trim())cfg.rules=rules;
+ if(typeof cfg.rules!=='string'||!cfg.rules.trim()||cfg.rules===previousRules)cfg.rules=rules;
  if(!Array.isArray(cfg.disabledGroups))cfg.disabledGroups=[];
  if(!cfg.site)cfg.site=previous.base?'manual':sites(c)[0].id;
  if(!previous.readMode&&cfg.speed===360)cfg.speed=defaults.speed;
@@ -177,15 +177,17 @@ function init(){
  }
  function timeline(){
    const l=$('list');l.replaceChildren();
-   const cues=player.cues;
-   if(!cues.length)l.textContent=player.book?'沿用当前环境，暂无新音效':'播放后显示声音和触发段落';
+   const cues=player.cues,segments=player.speech?.segments||[];
+   const count=segments.filter(v=>v.role==='narrator').length;
+   $('cast').textContent=[count?'旁白 '+count+' 句':'',segments.length-count?'台词 '+(segments.length-count)+' 句':''].filter(Boolean).join(' · ');
+   if(!cues.length)l.textContent=player.book?'本楼暂无新增配乐或音效':'播放后显示声音和触发段落';
    for(const cue of cues){
      const key=keyOf(cue),val=player.clips.get(key),report=player.reports.get(key);
      const error=val?.error||report?.error;
      const provider=sourceLabel(cfg);
-     const ready=report?.source?'已就绪 · '+report.source:report?.name?'本地素材':'';
+     const ready=report?.source?(report.fallback?'已替补 · ':'已就绪 · ')+report.source:report?.name?'本地素材':'';
      const state=error||ready||(val?'正在搜索 · '+provider:'待加载');
-     const note=[cue.id==='net'?[cue.q,state].join(' · '):error||ready,report?.startSec!=null?'从 '+report.startSec.toFixed(1)+' 秒截取':'',
+     const note=[cue.id==='stop'?'':cue.id==='net'?[cue.q,state].join(' · '):error||ready||(val?'加载中':'待加载'),report?.startSec!=null?'从 '+report.startSec.toFixed(1)+' 秒截取':'',
        cue.skipped&&!error?'已错过触发字，点段落重播':''].filter(Boolean).join(' · ');
      const ops=[['第 '+cue.line+' 段',()=>jump(cue.at)]];
      if(cue.id!=='stop'&&active?.floor)ops.unshift([error?'重试试听':'试听',()=>previewCue(cue)]);
@@ -226,6 +228,7 @@ function init(){
    $('sub').textContent=text;
    const status={idle:'尚未开始',loading:'加载中',paused:'已暂停',ended:p.hold?'等下一楼':'已结束'};
    const spoken=p.speech?.currentRole;
+   if(p.speech?.awaitingStart(p.position))status.playing='正在合成配音';
    $('time').textContent=status[p.state]||(spoken==='narrator'?'旁白':spoken==='dialogue'?'台词':'')||[music&&clipName(music).split(' · ')[0],amb&&clipName(amb)].filter(Boolean).join(' / ')||'随读中';
    if(why==='ended'&&!p.hold){armed=false}
    if(why==='ended'&&p.hold)say('本楼读完，音乐和环境声延续到下一楼');
@@ -251,7 +254,7 @@ function init(){
  }
  async function preparePlan(goal,beds,signal,force=false){
    const assets=bank.assets,model=cfg.ai;
-   const key=goal.identity+':'+hash(JSON.stringify(['v13',autoNetwork(),model?[cfg.model,siteKey(context(),cfg),cfg.rules,cfg.net,bank.includeTagged]:null,
+   const key=goal.identity+':'+hash(JSON.stringify(['v14',autoNetwork(),model?[cfg.model,siteKey(context(),cfg),cfg.rules,cfg.net,bank.includeTagged]:null,
      assets.map(v=>[v.id,v.kind,v.name,v.group,v.manual,v.loop]),Object.values(beds).map(keyOf)]));
    const mode=model?'副 API · '+cfg.model:autoNetwork()?'自动匹配与联网补音':'离线匹配';
    if(!force){
@@ -424,15 +427,20 @@ function init(){
  }
  const voices=bindVoices({$,root,scope,guard,say,stop:()=>{if(active||run)disarm()},quiet:endPreview,
    headers:()=>context().getRequestHeaders?.(),levels:()=>player.levels(),
-   async preview(fetchAudio,volume){
+   async preview(fetchAudio,volume,button){
      const signal=audition();
-     const bytes=await fetchAudio(signal);signal.throwIfAborted();
-     const buffer=await previewCtx.decodeAudioData(bytes);signal.throwIfAborted();
-     const src=previewCtx.createBufferSource(),level=previewCtx.createGain();
-     src.buffer=buffer;level.gain.value=cfg.master*volume/10000;
-     src.connect(level).connect(previewCtx.destination);
-     src.onended=()=>{if(preview===src){preview=null;say('试听结束')}};
-     preview=src;src.start();say('正在试听音色');
+     button.textContent='停止';
+     const reset=()=>{button.textContent='试听'};
+     signal.addEventListener('abort',reset,{once:true});
+     try{
+       const bytes=await fetchAudio(signal);signal.throwIfAborted();
+       const buffer=await previewCtx.decodeAudioData(bytes);signal.throwIfAborted();
+       const src=previewCtx.createBufferSource(),level=previewCtx.createGain();
+       src.buffer=buffer;level.gain.value=cfg.master*volume/10000;
+       src.connect(level).connect(previewCtx.destination);
+       src.onended=()=>{if(preview===src){preview=null;reset();say('试听结束')}};
+       preview=src;src.start();say('正在试听音色');
+     }catch(e){if(!signal.aborted)reset();throw e}
    }
  });
  player.onVoiceError=msg=>warn(msg);

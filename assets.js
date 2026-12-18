@@ -36,10 +36,17 @@ export function normalize(item){
  return {...item,name,explicit:!!flagged,group:category(item.group||''),
     ...(name!==key?{keys:[...new Set([...(item.keys||[]),key])]}:{})};
 }
+export function modelLabel(item){
+ const group=groupOf(item);
+ return group&&!item.name.startsWith(group+' · ')?group+' · '+item.name:item.name;
+}
 export function matchAsset(assets,kind,id){
  if(!id||typeof id!=='string')return;
  const set=assets.filter(a=>a.kind===kind);
- return set.find(a=>a.id===id)||set.find(a=>a.name===id||a.keys?.includes(id));
+ const exact=set.find(a=>a.id===id);
+ if(exact)return exact;
+ const hits=set.filter(a=>a.name===id||a.keys?.includes(id)||modelLabel(a)===id);
+ if(hits.length===1)return hits[0];
 }
 export function publicLink(text){
  let u;

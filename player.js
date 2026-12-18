@@ -74,7 +74,7 @@ export class Player{
  }
  silenceFx(){
    for(const v of this.fx)this.stopItem(v,.055);
-   this.fx.clear();this.waitUntil=0;this.resumeAt=null;this.seekVersion++;this.seeking=null;buzz(this.cfg);
+   this.fx.clear();this.waitUntil=0;this.deferredAt=null;this.resumeAt=null;this.seekVersion++;this.seeking=null;buzz(this.cfg);
  }
  syncLoops(){
    const wanted=finalBeds(this.cues,this.startState,this.position);
@@ -92,16 +92,17 @@ export class Player{
      if(clip?.buffer)this.loops[kind]=this.source(c,clip,true);
    }
  }
+ get readingSpeed(){return this.speech?.speed||this.cfg.speed}
  async preload(pos,signal){
    const wanted=Object.values(finalBeds(this.cues,this.startState,pos));
    // Keep distant network lookups out of the way of early retries.
-   const horizon=Math.max((this.speech?.speed||this.cfg.speed)*.55,30);
+   const speed=this.readingSpeed,horizon=Math.max(speed*.55,30);
    const list=wanted.concat(this.cues.filter(c=>{
-     const ahead=c.id.startsWith('ref-')?Math.max(18,this.cfg.speed*.32):c.id==='net'?horizon:Math.max(horizon,160);
+     const ahead=c.id.startsWith('ref-')?Math.max(18,speed*.32):c.id==='net'?horizon:Math.max(horizon,160);
      return c.id!=='stop'&&c.at>=pos&&c.at<=pos+ahead;
    }));
    // Prime immediate one-shots before long background downloads.
-   const first=c=>c.kind==='fx'&&c.at<=pos+Math.max(4,this.cfg.speed/15);
+   const first=c=>c.kind==='fx'&&c.at<=pos+Math.max(4,speed/15);
    list.sort((a,b)=>Number(first(b))-Number(first(a)));
    const needed=new Set(list.map(keyOf));
    for(const [k,value] of this.clips)if(!needed.has(k)){
@@ -116,7 +117,7 @@ export class Player{
      const request=AbortSignal.any([signal,pending.controller.signal]);
      this.clips.set(k,pending);
      this.reports.delete(k);
-     const urgent=cue.at<=pos+Math.max(1,this.cfg.speed/30);
+     const urgent=cue.at<=pos+Math.max(1,speed/30);
      pending.ready=this.bank.resolve(cue,this.ac,request,urgent).then(clip=>{
        if(signal.aborted||this.clips.get(k)!==pending)return;
        this.clips.set(k,clip);
@@ -167,10 +168,13 @@ export class Player{
    if(c.wait&&!this.speech?.playing&&Number.isFinite(item.ends))this.waitUntil=Math.max(this.waitUntil,item.ends);
  }
  fire(start,end){
+   if(this.deferredAt===start)start--;
+   this.deferredAt=null;
    for(const c of this.cues){
      if(c.kind!=='fx'||c.at<=start||c.at>end)continue;
+     if(c.at===end&&this.speech?.awaitingStart(end)){this.deferredAt=end;continue}
      const key=keyOf(c),clip=this.clips.get(key);
-     if(end-c.at>(this.speech?.speed||this.cfg.speed)/100){c.skipped=true;continue}
+     if(end-c.at>this.readingSpeed/100){c.skipped=true;continue}
      if(clip?.buffer){this.playEffect(c,clip);continue}
      c.skipped=true;
      if(!clip?.ready||clip.error)continue;
@@ -180,7 +184,7 @@ export class Player{
      clip.ready.then(()=>{
        if(version!==this.seekVersion||this.signal.aborted||this.state!=='playing')return;
        const loaded=this.clips.get(key);
-       if(!loaded?.buffer||this.ac.currentTime-when>.85||this.position-c.at>Math.max(1,(this.speech?.speed||this.cfg.speed)/60))return;
+       if(!loaded?.buffer||this.ac.currentTime-when>.85||this.position-c.at>Math.max(1,this.readingSpeed/60))return;
        this.playEffect(c,loaded);this.paint('clip');
      });
    }
@@ -204,7 +208,7 @@ export class Player{
    // Fire before pruning the previous window. A tick often lands a fraction
    // of a character beyond an effect sitting exactly on the preload boundary.
    this.syncLoops();this.fire(old,this.position);
-   if(this.position-this.lastPreload>Math.max(12,this.cfg.speed/10)){
+   if(this.position-this.lastPreload>Math.max(12,this.readingSpeed/10)){
      this.preload(this.position,this.signal);this.lastPreload=this.position;
    }
    if(this.position>=this.book.total){

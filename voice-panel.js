@@ -16,7 +16,8 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,le
  const settings={enabled:!!saved.enabled,remember:!!saved.remember,routes:saved.routes||{},
    model:saved.model||'s3-pro',narrator:'mimo',dialogue:'mimo',voices:{},volume:saved.volume??85};
  const keys=read(settings.remember?'localStorage':'sessionStorage','.keys');
- const lists={...stock,fish:[]};
+ const lists={...stock,fish:[]},browsing={};
+ const catalog=$('voiceCatalog'),assign={narrator:$('setNarrator'),dialogue:$('setDialogue')};
  let site='mimo',pull,more=false,page=1;
  const current=role=>settings.voices[role][settings[role]]||'';
  function save(secret=false){
@@ -32,10 +33,19 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,le
  function changed(secret=false){
    quiet();stop();save(secret);
  }
- function config(role){
-   const provider=settings[role];
-   return provider?{provider,key:keys[provider]||'',voice:current(role),model:settings.model,
+ function config(provider,voice){
+   return provider?{provider,key:keys[provider]||'',voice,model:settings.model,
      appId:provider==='doubao'?keys.appId:'',proxy:settings.routes[provider]==='proxy',relay:settings.routes[provider]==='relay',headers}:null;
+ }
+ function addVoices(select,service,list){
+   const groups=new Map();
+   for(const [v,name] of list){
+     const group=service==='doubao'?(v.startsWith('zh_')?'中文':'英文')+(v.includes('_female_')?'女声':'男声'):'';
+     if(group&&!groups.has(group)){
+       const node=document.createElement('optgroup');node.label=group;groups.set(group,node);select.append(node);
+     }
+     option(groups.get(group)||select,v,name);
+   }
  }
  function fill(role){
    const select=$(role+'Voice'),service=settings[role],custom=$(role+'Id');
@@ -45,28 +55,48 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,le
    custom.hidden=true;
    if(!service)return;
    const list=lists[service],id=current(role);
-   if(!id&&list.length){
-     const [first,title]=list[0];settings.voices[role][service]=first;
-     settings.voices[role][service+'Name']=title;save();
-   }
-   const groups=new Map();
-   if(!list.length&&!id)option(select,'','请先拉取音色');
-   for(const [v,name] of list){
-     const group=service==='doubao'?(v.startsWith('zh_')?'中文':'英文')+(v.includes('_female_')?'女声':'男声'):'';
-     if(group&&!groups.has(group)){
-       const node=document.createElement('optgroup');node.label=group;groups.set(group,node);select.append(node);
-     }
-     option(groups.get(group)||select,v,name);
-   }
+   if(!id)option(select,'',list.length?'请选择音色':'请先拉取音色');
+   addVoices(select,service,list);
    if(id&&!list.some(([v])=>v===id))option(select,id,settings.voices[role][service+'Name']||id);
    option(select,'!custom','手动输入音色 ID');
    select.value=current(role);
    custom.value=current(role);
  }
+ // Browsing an interface never changes either role until the user assigns it.
+ function renderCatalog(){
+   const list=lists[site],selected=browsing[site]||Object.keys(roles).filter(r=>settings[r]===site).map(current).find(Boolean);
+   catalog.replaceChildren();
+   if(!list.length)option(catalog,'','请先拉取音色');
+   addVoices(catalog,site,list);
+   catalog.disabled=$('catalogListen').disabled=assign.narrator.disabled=assign.dialogue.disabled=!list.length;
+   if(list.some(([id])=>id===selected))catalog.value=selected;
+   browsing[site]=catalog.value;
+ }
+ function choose(role,provider,voice,name){
+   settings[role]=provider;$(role+'Service').value=provider;
+   settings.voices[role][provider]=voice;settings.voices[role][provider+'Name']=name;
+   changed();fill(role);
+ }
+ function listen(provider,voice,label,example,button){
+   if(button.textContent==='停止'){quiet();say('试听已停止');return}
+   const conf=config(provider,voice);
+   if(!conf?.key){$('voiceKey').focus();throw Error('请先填写'+providers[provider]+'密钥')}
+   if(!voice)throw Error('请选择音色');
+   say('正在试听'+label+'…');
+   return preview(signal=>synthesize(conf,$('voiceLine').value.trim()||example,signal),settings.volume,button);
+ }
+ catalog.onchange=()=>{quiet();browsing[site]=catalog.value};
+ $('catalogListen').onclick=guard(()=>listen(site,catalog.value,catalog.selectedOptions[0]?.textContent,lines.narrator,$('catalogListen')));
+ for(const [role,button] of Object.entries(assign))button.onclick=()=>{
+   const name=catalog.selectedOptions[0]?.textContent;
+   if(!catalog.value)return;
+   choose(role,site,catalog.value,name);
+   say(roles[role]+' · '+providers[site]+' · '+name);
+ };
  function updateMore(){ $('voiceNext').hidden=site!=='fish'||!more }
  function show(provider){
    if(!provider)return;
-   pull?.abort();site=provider;
+   pull?.abort();if(site!==provider)quiet();site=provider;
    for(const b of root.querySelectorAll('[data-voice-site]'))b.setAttribute('aria-pressed',String(b.dataset.voiceSite===site));
    $('voiceRoute').value=settings.routes[site]||'direct';
    $('voiceRelay').hidden=$('voiceRelay').disabled=site==='fish';
@@ -74,7 +104,8 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,le
    $('voiceApp').hidden=site!=='doubao';
    $('voiceFish').hidden=site!=='fish';
    $('voiceKey').placeholder=site==='doubao'&&keys.appId?'Access Token':providers[site]+' API Key';
-   $('voiceStatus').textContent=site==='fish'?'可拉取音色或直接填写音色 ID':'内置官方音色 · '+lists[site].length+' 项';
+   $('voiceStatus').textContent=site==='fish'&&!lists.fish.length?'填写密钥后拉取音色':(site==='fish'?'已拉取 ':'官方音色 · ')+lists[site].length+' 项';
+   renderCatalog();
    $('voiceFetch').disabled=$('voiceNext').disabled=false;
    updateMore();
  }
@@ -88,15 +119,13 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,le
      const data=await voiceList(key,keys[key],signal,{page:number,scope:$('voiceScope').value,query:$('voiceQuery').value,...proxy()});
      signal.throwIfAborted();
      if(!data.items.length){$('voiceStatus').textContent='没有匹配音色，已保留原选择';more=false;updateMore();return}
-     lists[key]=[...new Map([...(next?lists[key]:[]),...data.items])];
+     // A partial public documentation response must not wipe the built-in choices.
+     lists[key]=[...new Map([...(next?lists[key]:stock[key]),...data.items])];
      if(key==='fish'){page=number;more=!!data.more;updateMore()}
-     for(const role of Object.keys(roles))if(settings[role]===key){
-       if(!current(role)){
-         const [id,name]=lists[key][0];settings.voices[role][key]=id;settings.voices[role][key+'Name']=name;
-       }
-       fill(role);
-     }
-     save();$('voiceStatus').textContent='已拉取 '+lists[key].length+' 个音色';
+     renderCatalog();
+     for(const role of Object.keys(roles))if(settings[role]===key&&$(role+'Id').hidden)fill(role);
+     $('voiceStatus').textContent='已拉取 '+data.items.length+' 个音色'+(data.items.length!==lists[key].length?' · 共可选 '+lists[key].length+' 个':'');
+     if(site===key&&!$('voices').hidden)assign.dialogue.scrollIntoView?.({block:'nearest'});
    }catch(e){
      if(!signal.aborted){
        const msg=e.name==='TypeError'?'连接或跨域受限，可检查酒馆代理':e.message;
@@ -114,22 +143,18 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,le
    service.onchange=()=>{settings[role]=service.value;changed();show(service.value);fill(role)};
    choice.onchange=()=>{
      const provider=settings[role];
-     if(choice.value==='!custom'){id.hidden=false;id.focus();id.select();return}
-     id.hidden=true;id.value=choice.value;
-     settings.voices[role][provider]=choice.value;
-     settings.voices[role][provider+'Name']=choice.selectedOptions[0]?.textContent;
-     changed();
+     if(choice.value==='!custom'){show(provider);id.hidden=false;id.focus();id.select();return}
+     if(!choice.value)return;
+     choose(role,provider,choice.value,choice.selectedOptions[0]?.textContent);
+     browsing[provider]=choice.value;show(provider);
    };
    id.oninput=()=>{
      const provider=settings[role];
      settings.voices[role][provider]=id.value.trim();delete settings.voices[role][provider+'Name'];changed();
    };
-   $(role+'Listen').onclick=guard(async()=>{
+   $(role+'Listen').onclick=guard(()=>{
      show(settings[role]);
-     const conf=config(role);
-     if(!conf?.key){$('voiceKey').focus();throw Error('请先填写'+providers[settings[role]]+'密钥')}
-     say('正在试听'+label+'…');
-     await preview(signal=>synthesize(conf,$('voiceLine').value.trim()||lines[role],signal),settings.volume);
+     return listen(settings[role],current(role),label,lines[role],$(role+'Listen'));
    });
  }
  $('voiceOn').checked=settings.enabled;
@@ -141,7 +166,7 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,le
  for(const b of root.querySelectorAll('[data-voice-site]'))b.onclick=()=>show(b.dataset.voiceSite);
  $('voiceKey').oninput=()=>{
    pull?.abort();keys[site]=$('voiceKey').value.trim();changed(true);
-   if(site==='fish'){lists.fish=[];more=false;for(const r of Object.keys(roles))if(settings[r]==='fish')fill(r)}
+   if(site==='fish'){lists.fish=[];more=false;delete browsing.fish;show(site);for(const r of Object.keys(roles))if(settings[r]==='fish')fill(r)}
    $('voiceFetch').disabled=$('voiceNext').disabled=false;updateMore();
  };
  $('voiceAppId').value=keys.appId||'';
@@ -161,7 +186,7 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,le
      const opts={volume:()=>settings.volume};
      const missing=[];
      for(const [role,label] of Object.entries(roles)){
-       const conf=config(role);
+       const conf=config(settings[role],current(role));
        if(!conf)continue;
        if(!conf.key||!conf.voice)missing.push(label+'缺少'+(!conf.key?'密钥':'音色'));
        else opts[role]=conf;

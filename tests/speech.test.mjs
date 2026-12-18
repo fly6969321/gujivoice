@@ -147,3 +147,24 @@ test('离开当前楼层会取消还没完成的语音请求，迟到的返回�
  ctl.abort();assert.equal(request.aborted,true);finish(audio());await job;
  track.advance(0,1,1);assert.equal(ac.sources.length,0);
 });
+
+test('小米默认值说明位于音色表之前也能解析完整表格，角色模仿声音仍按台词读',()=>{
+ const page='默认值 <code>mimo_default</code></li><li>其他参数 <code>wav</code></li><li><code>mimo_default</code>、<code>冰糖</code>、<code>茉莉</code></li>';
+ assert.deepEqual(parseList('mimo',page).map(([id])=>id),['mimo_default','冰糖','茉莉']);
+ const parts=splitSpeech(story(['木门“吱呀”一响。她模仿道：“吱呀”']));
+ assert.deepEqual(parts.map(s=>s.role),['narrator','narrator','dialogue']);
+ assert.equal(parts.at(-1).text,'吱呀');
+});
+test('下一句旁白失败时，正在播放的旁白仍按已解码的时长推进',async t=>{
+ let calls=0;
+ t.mock.method(globalThis,'fetch',async()=>++calls===1?audio():new Response(null,{status:403}));
+ const ac=mockAudio(),failures=[];
+ const track=new Narration(story(['天黑了。下雨了。']),{narrator},ac,signal,0,role=>failures.push(role));
+ await track.pending.get(0).ready;
+ track.advance(0,.1,1);
+ await track.pending.get(1).ready;
+ assert.equal(track.advance(0,.1,2),2);
+ assert.equal(track.advance(2,2.1,3),4);
+ assert.equal(track.advance(4,4.1,4),4.1);
+ assert.deepEqual(failures,['narrator']);
+});

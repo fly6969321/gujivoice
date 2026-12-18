@@ -182,3 +182,21 @@ test('长剧情动作按片段淡出，循环素材只在指定时长内循环�
    const once=play(1,false,{seconds:4});assert.equal(once.ends,1);assert.equal(once.src.loop,false);
  }finally{p.interrupt()}
 });
+
+test('句首动作等待同字的语音准备，等待期间不提前响、不重复触发',async t=>{
+ const p=harness();let release;
+ t.mock.method(globalThis,'fetch',()=>new Promise(resolve=>release=()=>resolve(new Response(new Uint8Array([1]),{headers:{'content-type':'audio/wav'}}))));
+ const speech={volume:()=>80,narrator:{provider:'mimo',key:'mock',voice:'冰糖'}};
+ try{
+   await p.unlock();
+   p.ac.decodeAudioData=async()=>({id:'narrator',duration:2});
+   await p.load(story(['敲门声响起。']),[{kind:'fx',id:'knock',gain:1,at:0}],{},false,new AbortController().signal,0,speech);
+   p.ac.currentTime=3;p.tick();
+   assert.equal(p.position,0);assert.equal(p.ac.log.length,0);
+   release();await p.speech.pending.get(0).ready;
+   p.tick();p.tick();
+   assert.deepEqual(p.ac.log.map(n=>n.buffer.id),['narrator','knock']);
+   p.ac.currentTime=4;p.tick();
+   assert.equal(p.position,3);assert.equal(p.ac.log.length,2);
+ }finally{p.interrupt()}
+});

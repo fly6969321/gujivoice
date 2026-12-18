@@ -505,13 +505,26 @@ export class Bank{
  async resolve(c,ac,signal,urgent=false){
    const clip=await this.resolveFull(c,ac,signal,urgent);
    signal.throwIfAborted();
-   return excerpt(c,clip,ac);
+   return excerpt(clip.replacement||c,clip,ac);
  }
  async resolveFull(c,ac,signal,urgent=false){
    if(c.id!=='net'){
     const item=this.assets.find(v=>v.id===c.id&&v.kind===c.kind);
     if(!item)throw Error('素材已移除');
-    return this.read(item,ac,signal);
+    try{return await this.read(item,ac,signal)}
+    catch(error){
+      signal.throwIfAborted();
+      // Only a validated generic query can go to a provider. Never send a
+      // filename, URL or text from the story as the replacement query.
+      const q=queryText(c.backup);
+      if(!this.cfg.net||!q||!providers(this.cfg).length)throw error;
+      const replacement={...c,id:'net',q};
+      try{return {...await this.remote(replacement,ac,signal),replacement,fallback:true}}
+      catch(e){
+        signal.throwIfAborted();
+        throw Error(error.message+' · 联网替补失败 · '+e.message);
+      }
+    }
    }
    if(!this.cfg.net||!c.q)throw Error('在线选音已关闭');
    const local=matchingClip(c,this.assets);

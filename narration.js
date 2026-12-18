@@ -1,9 +1,9 @@
 import {synthesize} from './speech.js';
+import {quotedEffect} from './score.js';
 
 // Use the same filtered text and Unicode offsets as the highlighter. Quotation
 // marks and punctuation occupy their original positions, never a second pass.
 const pairs={'“':'”','「':'」','『':'』','‘':'’','"':'"'};
-const noise=/^(?:吱呀|吱嘎|嘎吱|吱扭|咔哒|咔嚓|咯吱|哐当|叮咚|砰|啪|咚咚|叮|哗啦|嗒嗒|哒哒)$/;
 export function splitSpeech(book){
  const out=[],stack=[];
  for(const row of book.rows){
@@ -23,7 +23,8 @@ export function splitSpeech(book){
      }
      if(Object.hasOwn(pairs,ch)){
        const end=chars.indexOf(pairs[ch],i+1);
-       if(end>i&&end-i<7&&noise.test(chars.slice(i+1,end).join(''))){i=end;continue}
+       if(!stack.length&&end>i&&end-i<7&&quotedEffect(chars.slice(Math.max(0,i-12),i).join(''),
+          chars.slice(i+1,end).join(''),chars.slice(end+1,end+8).join(''))){i=end;continue}
        if(!stack.length){flush(i);role='dialogue'}
        stack.push(pairs[ch]);continue;
      }
@@ -86,6 +87,15 @@ export class Narration{
      this.fail(s.role,e.message);
    });
  }
+ // An effect at a speech boundary follows the start of that sentence, even
+ // when the synthesis request is still pending after the last one ends.
+ awaitingStart(pos){
+   if(this.index<0)return false;
+   const i=this.segments[this.index]?.end===pos?this.index+1:this.index;
+   const segment=this.segments[i];
+   if(!segment||this.failed.has(segment.role)||i===this.index&&this.playing)return false;
+   return (this.pending.get(i)?.start??segment.start)===pos&&this.pending.has(i);
+ }
  get currentRole(){return this.playing?this.segments[this.index]?.role:null}
  get speed(){
    const current=this.segments[this.index];
@@ -102,7 +112,8 @@ export class Narration{
      return this.advance(old,next,now);
    }
    const state=this.pending.get(this.index);
-   if(!state||this.failed.has(current.role))return Math.min(next,current.end);
+   // A failed look-ahead for the same role must not desync the current recording.
+   if(!state||!state.buffer&&this.failed.has(current.role))return Math.min(next,current.end);
    if(!state.buffer)return old;
    if(!this.playing){
      const src=this.source=this.ac.createBufferSource();
