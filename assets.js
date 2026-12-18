@@ -1,18 +1,23 @@
 // Shared by local files, link lists and imported preset entries.
 const prefix=/^(?:SFX|FX|Music|Ambiance|Ambient)[ _-]+/i;
 export const privateName=s=>/^SFX_(?:性爱|前戏)_/i.test(s);
+export const combinedGroup='亲密 · 音效列表';
+export const category=name=>/^(?:前戏|性爱|亲密)\s*[·_]\s*音效列表$/.test(name)?combinedGroup:name;
+// Old lists without a settings file derived their group from the original key.
+export function legacyGroup(item){
+ if(item.group)return item.group;
+ const key=[item.name,...(item.keys||[])].find(privateName);
+ return key?key.split('_')[1]+' · 音效列表':groupOf(item);
+}
 export const cleanName=s=>String(s||'').trim().replace(/[（(]成年[）)]/g,'').trim();
 export const channelName=i=>({music:'纯音乐',ambient:'环境声',fx:'动作音'})[i.kind];
 // Original preset tags win. With a resource list alone, infer a scene group
 // without modifying a user's name, file, URL or manual category.
 export function groupOf(i){
- if(i.group)return i.group;
+ if(i.group)return category(i.group);
  const name=[i.name,...(i.keys||[])].join(' ');
  const dark=/恐怖|惊悚|诡异|鬼怪|怪物|丧尸|厉鬼|尖叫|阴森|毛骨悚然|恐惧|邪恶|幽灵|horror|creepy|haunted/i.test(name);
- if(i.explicit){
-   const label=i.keys?.find(privateName)?.split('_')[1];
-   return (label||'亲密')+' · 音效列表';
- }
+ if(i.explicit)return combinedGroup;
  if(i.kind==='music')return (dark?'恐怖':'日常')+' · 背景音乐列表';
  if(i.kind==='ambient'){
    if(/白噪|white noise/i.test(name))return '白噪音';
@@ -27,9 +32,8 @@ export function labelOf(key){
 export function normalize(item){
  const key=item.name;
  const flagged=item.explicit||privateName(key);
- const grouped=key?.match(/^SFX_(?:性爱|前戏)_([^_]+)_/i);
  const name=privateName(key)?labelOf(key):cleanName(key);
- return {...item,name,explicit:!!flagged,group:item.group||cleanName(grouped?.[1])||'',
+ return {...item,name,explicit:!!flagged,group:category(item.group||''),
     ...(name!==key?{keys:[...new Set([...(item.keys||[]),key])]}:{})};
 }
 export function matchAsset(assets,kind,id){

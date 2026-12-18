@@ -69,13 +69,10 @@ summary{cursor:pointer;color:var(--head)}
 @media(max-width:360px){article{padding-inline:9px}.card{padding:11px}button{padding-inline:8px}h1{font-size:17px}}
 
 .hero>.pace,.hero>.mode{gap:6px}
-.step,.presets{display:flex;align-items:center;gap:5px}
-.step{border:1px solid var(--line);border-radius:11px;background:var(--card);padding:2px;gap:0}
+.step{display:flex;align-items:center;border:1px solid var(--line);border-radius:11px;background:var(--card);padding:2px;gap:0}
 .step button{font-size:17px;padding:3px 7px;border-radius:8px;line-height:1.35}
 .step #speed{appearance:textfield;width:4em;border:none;background:none;padding:5px 2px;text-align:center;color:var(--head);font-weight:600;cursor:text}
 #speed::-webkit-inner-spin-button,#speed::-webkit-outer-spin-button{appearance:none}
-.presets button{flex:1;padding:4px 0;font-variant-numeric:tabular-nums;font-size:13px}
-.presets [aria-pressed=true]{background:var(--accent);color:#fff}
 .mode select{max-width:70%;padding:6px 8px}
 #site{margin-top:5px}
 #manual{display:grid;gap:9px}

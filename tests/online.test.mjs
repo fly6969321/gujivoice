@@ -1,6 +1,7 @@
 import {catalogue} from './fixtures.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {combinedGroup} from '../assets.js';
 import {Bank,searchTerms,matchingClip} from '../library.js';
 
 const signal=new AbortController().signal;
@@ -59,15 +60,16 @@ test('失败时优先同类自定义音效，缺少时报告失败，密钥错�
  await assert.rejects(b.resolve(cue('soft footsteps'),{},signal),/密钥/);assert.equal(sent,1);
  await assert.rejects(b.resolve(cue('zipper'),{},signal),/密钥/);assert.equal(sent,2);
 });
-test('不合适的音源无法通过重试绕开限制，跳楼后不再搜',async t=>{
+test('关闭的分类不参与联网补音，重新打开后可选，跳楼后不再搜',async t=>{
  const b=harness();let sent=0;
+ b.cfg.disabledGroups=[combinedGroup];
  t.mock.method(globalThis,'fetch',async()=>{
    sent++;
    return Response.json({results:[{id:2,name:'example',is_explicit:true,license:'Creative Commons 0',duration:1,previews:{'preview-hq-mp3':src}}]});
  });
  await assert.rejects(b.resolve(cue('soft slow breathing'),{},signal),/没有匹配/);
  assert.equal(sent,3);
- b.cfg.intimate=true;
+ b.cfg.disabledGroups=[];
  assert.equal((await b.resolve(cue('soft slow breathing'),{},signal)).item.explicit,true);
  delete b.pace;b.queue=Promise.resolve();
  const stopped=new AbortController();stopped.abort();

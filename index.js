@@ -14,7 +14,7 @@ import {Player,keyOf} from './player.js';
 const context=()=>globalThis.SillyTavern?.getContext?.();
 const moduleName='gujiGramophone';
 const defaults={...extras,controlsVersion:1,speed:60,readMode:'highlight',site:'',siteModels:{},music:34,ambient:29,fx:55,mb:100,auto:false,follow:false,tap:true,night:false,
- ai:false,net:false,useFs:true,useOv:true,disabledGroups:[],intimate:false,base:'',model:'',rules,hidden:[]};
+ ai:false,net:false,useFs:true,useOv:true,disabledGroups:[],base:'',model:'',rules,hidden:[]};
 function messageNode(id){return document.querySelector('#chat .mes[mesid="'+id+'"] .mes_text')}
 function room(){
  const c=context(),char=c.characters?.[c.characterId];
@@ -75,12 +75,13 @@ function init(){
  };
  $('clearLogs').onclick=()=>{history.length=0;$('logs').textContent='暂无记录'};
  const bank=new Bank(cfg);
- const ready=bank.init().then(async()=>{
+ const ready=bank.init(previous.intimate).then(async()=>{
    const local=c.extensionSettings?.['st-immersive-sound'];
    if(local?.audio_resources_profiles){
      const tags=groupsOf(local);
      if(tags.size)await bank.regroup(tags,true).catch(()=>warn('读取已有分组失败，可手动导入音效设定'));
    }
+   if(Object.hasOwn(previous,'intimate')||JSON.stringify(previous.disabledGroups||[])!==JSON.stringify(cfg.disabledGroups))persist();
    return true;
  },()=>{say('当前浏览器的本地存储不可用，请检查权限');return false});
  let previousFloor=null,active=null,run=null,armed=false,findCtl=null;
@@ -250,7 +251,7 @@ function init(){
  }
  async function preparePlan(goal,beds,signal,force=false){
    const assets=bank.assets,model=cfg.ai;
-   const key=goal.identity+':'+hash(JSON.stringify(['v12',autoNetwork(),model?[cfg.model,siteKey(context(),cfg),cfg.rules,cfg.net,cfg.intimate]:null,
+   const key=goal.identity+':'+hash(JSON.stringify(['v13',autoNetwork(),model?[cfg.model,siteKey(context(),cfg),cfg.rules,cfg.net,bank.includeTagged]:null,
      assets.map(v=>[v.id,v.kind,v.name,v.group,v.manual,v.loop]),Object.values(beds).map(keyOf)]));
    const mode=model?'副 API · '+cfg.model:autoNetwork()?'自动匹配与联网补音':'离线匹配';
    if(!force){
@@ -262,7 +263,7 @@ function init(){
    let plan;
    try{
      if(model&&(!cfg.model||(cfg.site==='manual'&&!cfg.base)))throw Error('请先选择中转站和模型');
-     const modelPlan=model?await analyze({...cfg,net:autoNetwork()},goal.book,assets,beds,signal):null;
+     const modelPlan=model?await analyze({...cfg,net:autoNetwork(),includeTagged:bank.includeTagged},goal.book,assets,beds,signal):null;
      plan=completePlan(goal.book,beds,assets,autoNetwork(),modelPlan);
    }catch(e){
      signal.throwIfAborted();
@@ -342,7 +343,6 @@ function init(){
    if(save)player.tick();
    cfg.speed=clamp(Math.round(value),10,1500,cfg.speed);
    $('speed').value=cfg.speed;
-   for(const b of root.querySelectorAll('[data-speed]'))b.setAttribute('aria-pressed',String(+b.dataset.speed===cfg.speed));
    if(save)persist();
  }
  setSpeed(cfg.speed,false);
@@ -350,7 +350,6 @@ function init(){
  $('speed').onkeydown=e=>{if(e.key==='Enter')$('speed').blur()};
  $('slower').onclick=()=>setSpeed(cfg.speed-10);
  $('faster').onclick=()=>setSpeed(cfg.speed+10);
- for(const b of root.querySelectorAll('[data-speed]'))b.onclick=()=>setSpeed(b.dataset.speed);
  $('readMode').value=cfg.readMode;
  $('readMode').onchange=()=>{cfg.readMode=$('readMode').value;redraw();persist()};
  const refreshRanges=[];
@@ -369,7 +368,7 @@ function init(){
  }
  toggleTheme();
  $('theme').onclick=()=>{cfg.night=!cfg.night;toggleTheme();redraw();persist()};
- const checks=[...flags,'auto','ai','net','useFs','useOv','intimate','tap','follow'],fields=[...texts,'base','key','fs','rules'];
+ const checks=[...flags,'auto','ai','net','useFs','useOv','tap','follow'],fields=[...texts,'base','key','fs','rules'];
  for(const k of checks)$(k).checked=cfg[k];
  for(const k of fields)$(k).value=cfg[k];
  const prefs=bindPreferences({$,cfg,persist,entry,guard,say,apply(data){
@@ -398,9 +397,9 @@ function init(){
    $('rules').value=val.rules;
    if(!val.auto){armed=false;player.hold=false;if(player.state==='ended')disarm()}else if(active?.id>=0){armed=true;player.hold=true}
    const changed=cfg.fs!==val.fs||cfg.useFs!==val.useFs||cfg.useOv!==val.useOv;
-   if(run&&(cfg.site!==val.site||cfg.model!==val.model||cfg.ai!==val.ai||cfg.net!==val.net||cfg.intimate!==val.intimate||cfg.base!==val.base||changed||cfg.key!==val.key))disarm();
-   if(cfg.intimate!==val.intimate||changed){findCtl?.abort();results=[];drawResults();endPreview()}
-   if(changed||cfg.intimate!==val.intimate||!val.enabled||['readFrom','readTo','omitLines'].some(k=>cfg[k]!==val[k]))stop();
+   if(run&&(cfg.site!==val.site||cfg.model!==val.model||cfg.ai!==val.ai||cfg.net!==val.net||cfg.base!==val.base||changed||cfg.key!==val.key))disarm();
+   if(changed){findCtl?.abort();results=[];drawResults();endPreview()}
+   if(changed||!val.enabled||['readFrom','readTo','omitLines'].some(k=>cfg[k]!==val[k]))stop();
    if(!val.enabled)findCtl?.abort();
    testCtl?.abort();
    resetGestures();Object.assign(cfg,val);prefs.refresh();scan();
@@ -493,7 +492,7 @@ function init(){
    testCtl?.abort();const {signal}=testCtl=new AbortController();
    const book=story(['窗外下着雨。','忽然有人敲门。']);
    say('正在发送两句测试文本…');
-   const cues=await analyze({...conf,net:false,intimate:false},book,[],{},signal);
+   const cues=await analyze({...conf,net:false},book,[],{},signal);
    signal.throwIfAborted();say('副 API 测试成功 · '+(cues.map(clipName).join(' / ')||'模型选择留白'));
  });
  let checkCtl;
@@ -503,7 +502,7 @@ function init(){
  $('testSound').onclick=guard(async()=>{
    checkCtl?.abort();
    const {signal}=checkCtl=new AbortController();
-   const options={fs:$('fs').value.trim(),useFs:$('useFs').checked,useOv:$('useOv').checked,intimate:false,hidden:[]};
+   const options={fs:$('fs').value.trim(),useFs:$('useFs').checked,useOv:$('useOv').checked,hidden:[]};
    const label=$('soundTest'),names=providers(options),notes=new Map();
    if(options.useFs&&!options.fs)notes.set('Freesound','缺少 Key');
    for(const name of names)notes.set(name,'正在测试…');
@@ -567,7 +566,7 @@ function init(){
    updateUsage();
    $('source').textContent=sourceLabel(cfg)+(cfg.useFs&&!cfg.fs&&cfg.useOv?' · Freesound 缺少 Key':'');
    materials.render();$('cached').replaceChildren();
-   for(const item of bank.info.filter(i=>i.temporary&&!i.forUrl&&!i.pack&&(!i.explicit||cfg.intimate)))row($('cached'),item.name,reference(item),[
+   for(const item of bank.info.filter(i=>i.temporary&&!i.forUrl&&!i.pack))row($('cached'),item.name,reference(item),[
      ['试听',()=>listen(item)],['收录',async()=>{
       const data=await bank.db('clips','get',item.id);
       await bank.add(item,data);await bank.remove(item.id);renderLibrary();say('已保存到我的声音');
@@ -584,7 +583,7 @@ function init(){
    const {signal}=findCtl;say('正在搜索…');
    results=[];drawResults();
    $('source').textContent=sourceLabel(cfg);
-   const items=await search($('kind').value,$('query').value,cfg,signal,true,(status,partial)=>{
+   const items=await search($('kind').value,$('query').value,{...cfg,includeTagged:bank.includeTagged},signal,true,(status,partial)=>{
      if(signal.aborted)return;
      $('source').textContent=status;
      results=partial;drawResults();
@@ -593,11 +592,18 @@ function init(){
    results=items.filter(i=>!cfg.hidden.includes(i.ref)&&!cfg.hidden.includes(audioKey(i)));drawResults();say(results.length?'找到 '+results.length+' 条候选':'未找到可用音频，试试更短的关键词');
  });
  const decoder=()=>typeof OfflineAudioContext==='function'?new OfflineAudioContext(2,1,24000):previewCtx??=new AudioContext();
+ let taggedSearch=bank.includeTagged;
  const materials=bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,reference,redraw:renderLibrary,measure,
-   change:()=>{if(active||run)stop();else endPreview();persist();renderLibrary()},
+   change:()=>{
+     if(active||run)stop();else endPreview();
+     if(taggedSearch!==bank.includeTagged){
+       taggedSearch=bank.includeTagged;findCtl?.abort();results=[];drawResults();
+     }
+     persist();renderLibrary();
+   },
    decoder});
  bindPacks({$,ctx:context,guard,say,materials});
- ready.then(renderLibrary);
+ ready.then(()=>{taggedSearch=bank.includeTagged;renderLibrary()});
  root.querySelector('[data-tab="sounds"]').addEventListener('click',renderLibrary);
  $('layer').addEventListener('click',e=>{
    if($('layer').hidden||e.target.closest('nav')){

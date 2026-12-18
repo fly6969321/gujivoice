@@ -59,3 +59,58 @@ test('按需入库不预取，不向模型提供网址、作者及停用条目�
  assert.equal(requests,1);
  await b.remove(first.id);assert.equal(b.assets.length,0);
 });
+
+test('合并旧分类，保留单条开关、分组开关和原有索引，刷新后不重复迁移',async()=>{
+ const {groupOf,combinedGroup}=await import('../assets.js');
+ const a='前戏 · 音效列表',b='性爱 · 音效列表';
+ for(const [switchOn,disabled,expected] of [
+   [true,[],['a','b']],[true,[a],['b']],[true,[b],['a']],[true,[a,b],[]],[false,[],[]]
+ ]){
+   const rows=[{id:'a',group:a},{id:'b',group:b},{id:'c',group:b,muted:true}].map(v=>({...v,name:v.id,kind:'fx',explicit:true}));
+   const bank=Object.assign(Object.create(Bank.prototype),{cfg:{disabledGroups:disabled},db:async(store,op,value,key)=>{
+      assert.equal(store,'info');
+      if(op==='getAll')return rows;
+      assert.equal(op,'put');
+      rows[rows.findIndex(v=>v.id===key)]=value;
+   }});
+   await bank.init(switchOn);
+   await bank.init();
+   assert.deepEqual(bank.visible.map(groupOf),Array(3).fill(combinedGroup));
+   assert.deepEqual(bank.assets.map(v=>v.id),expected);
+   assert.deepEqual(bank.cfg.disabledGroups,expected.length?[]:[combinedGroup]);
+   bank.cfg.disabledGroups=[];
+   assert.equal(bank.assets.some(v=>v.id==='c'),false);
+   if(!expected.length)assert.equal(bank.assets.length,2);
+ }
+});
+
+test('旧列表、双文件以及单独应用设定都使用合并分类，保留手动分组',async()=>{
+ const {groupOf,combinedGroup}=await import('../assets.js');
+ const names=['前戏','性爱'];
+ const list=['列表',{content:names.map((n,i)=>'SFX_'+n+'_测试_L=https://example.org/'+i+'.mp3').join('\n')}];
+ const settings=['设定',{entries:names.map(n=>({name:n+'_音效列表',content:'SFX_'+n+'_测试_L'}))}];
+ for(const files of [[list],[settings,list]]){
+   const bank=Object.assign(Object.create(Bank.prototype),{cfg:{disabledGroups:[]},info:[],db:async()=>{}});
+   const items=readPresets(files).profiles[0][1];
+   assert.deepEqual(items.map(groupOf),[combinedGroup,combinedGroup]);
+   for(const it of items)await bank.link(it);
+   const labels=readPresets([settings]).labels;
+   await bank.regroup(labels);
+   assert.deepEqual(bank.assets.map(i=>i.group),[combinedGroup,combinedGroup]);
+   await bank.edit(bank.assets[0].id,'自定义','fx','另存分组');
+   await bank.regroup(labels);
+   bank.cfg.disabledGroups=[combinedGroup];
+   assert.deepEqual(bank.assets.map(groupOf),['另存分组']);
+ }
+});
+
+test('新预设两个开关不同，顺序不影响合并后的单条状态',async()=>{
+ const {combinedGroup}=await import('../assets.js');
+ const entries=['前戏','性爱'].map((name,i)=>({name:name+'_音效列表',enabled:i===1,content:'SFX_测试'+i}));
+ for(const order of [entries,[...entries].reverse()]){
+   const list=['列表',{content:order.map(e=>e.content+'=https://example.org/'+Number(e.enabled)+'.mp3').join('\n')}];
+   const items=readPresets([['分组',{entries:order}],list]).profiles[0][1];
+   assert.ok(items.every(i=>i.group===combinedGroup&&i.enabled));
+   assert.deepEqual(items.filter(i=>!i.muted).map(i=>i.name),['测试1']);
+ }
+});

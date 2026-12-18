@@ -43,11 +43,8 @@ export function mount(){
  <div class="row"><small id="pos"></small><small id="time">尚未开始</small></div>
  <div class="controls">${button('redo','again','从头播放')}${button('play','play','播放当前回复','ico primary')}${button('stop','stop','停止')}</div>
  <div class="row pace"><label for="speed">阅读速度</label><div class="step"><button id="slower" aria-label="每分钟减少十字">−</button><input id="speed" type="number" inputmode="numeric" min="10" max="1500" step="1"><button id="faster" aria-label="每分钟增加十字">＋</button></div><small>字/分钟</small></div>
- <div class="presets"><button data-speed="10">10</button><button data-speed="30">30</button><button data-speed="60">60</button><button data-speed="100">100</button><button data-speed="180">180</button></div>
  <label class="row mode">正文效果<select id="readMode"><option value="highlight">只高亮当前字</option><option value="reveal">逐字显现</option></select></label>
  </div>
- <button id="fresh">重新提取本楼</button>
- <p id="planSource" role="status"></p>
  <div class="card"><div class="row"><h3>混音</h3><small>实时调节</small></div>
  ${range('master','总音量',100)}
  ${range('music','纯音乐',100)}${range('ambient','环境声',100)}${range('fx','动作音',100)}${range('wait','等待音',100)}
@@ -55,6 +52,8 @@ export function mount(){
  <div class="fade-grid"><small>单位 · 秒</small><small>淡入</small><small>淡出</small>
  ${[['music','纯音乐'],['ambient','环境声'],['fx','动作音'],['wait','等待音']].map(([id,label])=>`<span>${label}</span><input type="number" id="fade${id}In" aria-label="${label}淡入" min="0" max="8" step="0.01"><input type="number" id="fade${id}Out" aria-label="${label}淡出" min="0" max="8" step="0.01">`).join('')}
  </div><button id="fadeReset">恢复默认淡入淡出</button></div></details></div>
+ <button id="fresh">重新提取本楼</button>
+ <p id="planSource" role="status"></p>
  <div class="card" id="queue"><div class="row"><h3>本轮声音</h3></div><div id="list"></div></div>
  </article>
  <article id="voices" hidden>
@@ -151,16 +150,10 @@ export function mount(){
  <input id="model" aria-label="手填副模型" placeholder="手动输入模型名">
  <button id="apiTest">用示例测试副 API</button>
  <label>提取提示词<textarea id="rules" rows="6" aria-label="提取提示词" placeholder="留空保存可恢复默认提示词"></textarea></label></div>
- <div class="card"><h3>剧情声音</h3>
- ${toggle('intimate','允许双方的亲密音效')}<p>仅用于成年双方自愿互动。此开关控制带成人标记的在线音效和自定义素材。</p></div>
  <div class="card"><h3>在线音效库</h3>${toggle('net','自动搜索缺少的音效')}${toggle('useOv','Openverse')}${toggle('useFs','Freesound')}
  <label>Freesound API Key<input id="fs" type="password" placeholder="填写 Freesound 的 API Key" autocomplete="off"></label>
  ${toggle('keepFs','在本机记住 Freesound Key')}
  <button id="testSound">测试音效库</button><small id="soundTest" role="status" hidden></small>
- <p>两站可以同时搜索，重复录音只显示一次。Freesound 需要 Key，Openverse 免填。</p>
- <p>未勾选记住时，Key 只在当前标签页保留。</p>
- <div class="row"><a href="https://freesound.org/apiv2/apply/" target="_blank" rel="noopener noreferrer">申请 Freesound 密钥 ↗</a>
- <a href="https://freesound.org/home/reactivate/" target="_blank" rel="noopener noreferrer">重发激活邮件 ↗</a></div>
  </div>
  <button class="save" id="save">保存设置</button>
  <details class="card"><summary>设置备份与运行记录</summary><div class="fold">
@@ -168,7 +161,7 @@ export function mount(){
  <input id="prefsFile" type="file" accept=".json" hidden><p>仅备份阅读、声音设置与提示词。导入保留原有站点、模型及密钥。</p>
  <pre id="logs">暂无记录</pre><button id="clearLogs">清空记录</button></div></details>
  <p>酒馆站点沿用酒馆的密钥。手填模型密钥仅当前标签页有效。其他设置和素材独立保存。</p>
- <small>咕叽留声机 0.4.0</small>
+ <small>咕叽留声机 0.4.1</small>
  </article></div>
  <div id="notice" role="status">点角色楼层的 ▶ 开始随读</div>
  </section></div>

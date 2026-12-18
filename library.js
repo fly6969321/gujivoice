@@ -1,6 +1,6 @@
 import {excerpt,checkTransient} from './excerpt.js';
 import {fitScore,bestLocal,soundKey,oneClap} from './fit.js';
-import {normalize,groupOf,channelName,fetchAudio,publicLink} from './assets.js';
+import {normalize,groupOf,channelName,fetchAudio,publicLink,category,combinedGroup,legacyGroup} from './assets.js';
 import {checkLength} from './importer.js';
 import {hash,queryText} from './score.js';
 function database(name){
@@ -177,7 +177,7 @@ export async function searchProvider(provider,kind,query,cfg,signal,manual=false
  if(!q)throw Error('请输入搜索词');
  const fs=provider==='Freesound';
  const url=new URL(fs?'https://freesound.org/apiv2/search/':'https://api.openverse.org/v1/audio/');
- const sensitive=!!cfg.intimate&&kind==='fx';
+ const sensitive=kind==='fx'&&cfg.includeTagged;
  const term=kind==='music'&&!/instrumental/i.test(q)?q+' instrumental':q;
  url.search=new URLSearchParams(fs?{query:term,
    fields:'id,name,username,duration,license,previews,tags,description,url,avg_rating,num_ratings,is_explicit',page_size:'30'}
@@ -316,10 +316,23 @@ export class Bank{
    this.cfg=cfg;this.db=database('gujiAudio-'+cfg.scope);this.info=[];
    this.queue=Promise.resolve();
  }
- async init(){
-   this.info=(await this.db('info','getAll')).map(i=>i.temporary?i:normalize(i));
-   // Carry over switches that used to cover an entire ungrouped channel.
+ async init(previousSwitch){
+   const stored=await this.db('info','getAll');
+   this.info=stored.map(i=>i.temporary?i:normalize(i));
    const disabled=new Set(this.cfg.disabledGroups||[]);
+   const aliases=[...disabled].filter(g=>category(g)!==g);
+   if(previousSwitch===false||aliases.length){
+     const merged=stored.filter(i=>!i.temporary&&category(legacyGroup(i))===combinedGroup);
+     const off=merged.filter(i=>previousSwitch===false||disabled.has(legacyGroup(i)));
+     // When just one old section was off, preserve that choice per clip.
+     if(merged.length&&off.length===merged.length)disabled.add(combinedGroup);
+     else for(const item of off)if(!item.muted)await this.mute(item.id,true);
+     if(previousSwitch===false)for(const item of this.visible){
+       if(item.explicit&&!item.muted&&groupOf(item)!==combinedGroup)await this.mute(item.id,true);
+     }
+     for(const g of aliases)disabled.delete(g);
+   }
+   // Carry over switches that used to cover an entire ungrouped channel.
    for(const item of this.info)if(!item.temporary&&!item.group&&disabled.has(channelName(item)))disabled.add(groupOf(item));
    for(const name of ['纯音乐','环境声','动作音']){
      if(!this.info.some(i=>i.group===name))disabled.delete(name);
@@ -328,8 +341,9 @@ export class Bank{
    for(const row of this.info.filter(i=>i.temporary&&i.pack))await this.remove(row.id);
    await this.prune();return this;
  }
- get visible(){return this.info.filter(i=>!i.temporary&&(!i.explicit||this.cfg.intimate))}
+ get visible(){return this.info.filter(i=>!i.temporary)}
  get assets(){return this.visible.filter(i=>!i.muted&&!this.cfg.disabledGroups?.includes(groupOf(i)))}
+ get includeTagged(){return !this.cfg.disabledGroups?.includes(combinedGroup)}
  async link(item){
    const url=publicLink(item.url),id='ref-'+hash(url);
    const old=this.info.find(i=>i.url===url)||this.info.find(i=>i.url&&item.sourceDigest&&i.sourceDigest===item.sourceDigest);
@@ -380,7 +394,7 @@ export class Bank{
      matched++;
      if(item.group===tag.group)continue;
      const old=groupOf(item);
-     const next={...item,group:tag.group};
+     const next={...item,group:tag.group,...(tag.muted&&item.muted==null?{muted:true}:{})};
      await this.db('info','put',next,item.id);
      if(!known.has(tag.group)&&(!tag.enabled||disabled.has(old)))disabled.add(tag.group);
      Object.assign(item,next);count++;
@@ -453,7 +467,6 @@ export class Bank{
    return clip;
  }
  async read(item,ac,signal,keep=false){
-   if(item.explicit&&!this.cfg.intimate&&item.id)throw Error('这组声音已关闭');
    if(item.url)return this.readLink(item,ac,signal);
    let bytes;
    if(typeof item.read==='function')bytes=await item.read();
@@ -516,7 +529,8 @@ export class Bank{
  async remote(c,ac,signal){
    const active=providers(this.cfg);
    if(!active.length)throw Error(sourceLabel(this.cfg));
-   const id='temp-'+hash('fit1|'+soundKey(c)+'|'+active.join('+')+'|'+!!this.cfg.intimate);
+   const includeTagged=this.includeTagged;
+   const id='temp-'+hash('fit1|'+soundKey(c)+'|'+active.join('+')+'|'+includeTagged);
    const cached=this.info.find(v=>v.id===id);
    if(cached&&!this.cfg.hidden.includes(cached.ref)&&!this.cfg.hidden.includes(audioKey(cached))){
      try{
@@ -530,7 +544,7 @@ export class Bank{
    let failure='';
    for(const q of searchTerms(c.q)){
      await this.pace(signal);
-     for await(const options of batches(c.kind,q,this.cfg,signal,false,undefined,c)){
+     for await(const options of batches(c.kind,q,{...this.cfg,includeTagged},signal,false,undefined,c)){
        // Preserve original provider order among equally suitable recordings.
        for(const item of options.sort((a,b)=>Number(!!a.weak)-Number(!!b.weak))){
          if(tried.has(audioKey(item)))continue;

@@ -1,4 +1,4 @@
-import {publicLink,privateName,labelOf,cleanName,groupOf} from './assets.js';
+import {publicLink,privateName,labelOf,cleanName,groupOf,category,combinedGroup} from './assets.js';
 import {classify,audioExtension} from './importer.js';
 
 // Read resource lists only. In particular, never merge imported connection settings.
@@ -102,12 +102,17 @@ export function groupsOf(data){
  const labels=new Map();
  if(Array.isArray(entries))for(const e of entries){
    if(typeof e?.content!=='string')continue;
-   const group=cleanName(field(e.name,48)).replace(/_+/g,' · ');
+   const group=category(cleanName(field(e.name,48)).replace(/_+/g,' · '));
    if(!group)continue;
    for(const line of e.content.split(/\r?\n/)){
      const key=keyOf(line);
      if(key&&!key.startsWith('#'))labels.set(key,{group,enabled:e.enabled!==false,loop:e.loop===true});
    }
+ }
+ // If the two source switches disagree, only mute entries from the off section.
+ const merged=[...labels.values()].filter(tag=>tag.group===combinedGroup);
+ if(merged.some(tag=>tag.enabled))for(const tag of merged){
+   if(!tag.enabled){tag.enabled=true;tag.muted=true}
  }
  return labels;
 }
@@ -120,9 +125,9 @@ function entry(raw,groupMap){
  const kind=['fx','music','ambient'].includes(raw.kind)?raw.kind:classify(origin+'.mp3',4).kind;
  const explicit=raw.explicit===true||keys.some(privateName);
  const name=labelOf(origin)||origin;
- const group=cleanName(meta?.group||field(raw.group,48));
+ const group=category(cleanName(meta?.group||field(raw.group,48)));
  return {name,keys,url,kind,group,explicit,preset:true,manual:raw.manual===true,
-   enabled:meta?meta.enabled:raw.enabled!==false,
+   enabled:meta?meta.enabled:raw.enabled!==false,...(meta?.muted?{muted:true}:{}),
    loop:raw.loop===true||/_L$/i.test(origin)||(!/_O$/i.test(origin)&&!!meta?.loop),
    author:field(raw.author),volume:Number.isFinite(raw.volume)?Math.max(0,Math.min(raw.volume,150)):100,
    ...(Number.isFinite(raw.vibration)?{vibration:Math.max(0,Math.min(350,raw.vibration))}:{}),

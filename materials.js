@@ -70,14 +70,13 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
  function render(){
    const mine=$('mine'),q=$('localQuery').value.trim().toLowerCase();
    const groups=new Map(),all=bank.visible,disabled=new Set(bank.cfg.disabledGroups||[]);
-   const total=bank.info.filter(i=>!i.temporary).length,hidden=total-all.length;
    for(const item of all){
      const group=groupOf(item);
      if(q&&![group,channels[item.kind],item.name,...(item.keys||[])].some(x=>x.toLowerCase().includes(q)))continue;
      if(!groups.has(group))groups.set(group,[]);
      groups.get(group).push(item);
    }
-   $('libraryCount').textContent='共 '+total+' 条 · 启用 '+bank.assets.length+' 条'+(hidden?' · 亲密关闭隐藏 '+hidden+' 条':'');
+   $('libraryCount').textContent='共 '+all.length+' 条 · 启用 '+bank.assets.length+' 条';
    mine.replaceChildren();
    if(!groups.size){mine.textContent=q?'没有匹配的素材':'暂无素材，点上方「导入素材」开始';return}
    for(const [group,items] of [...groups].sort(([a],[b])=>Number(a.startsWith('其他'))-Number(b.startsWith('其他'))||a.localeCompare(b,'zh-Hans-CN'))){
@@ -206,7 +205,7 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
          checkLength(entry.kind,duration);
          const link=bank.info.find(i=>i.url===url);
          await bank.add({...entry,...(link?.edited?{name:link.name,group:link.group,kind:link.kind,edited:true}:{}),
-           muted:link?.muted,originUrl:url,digest,duration},bytes,link?.id);
+           muted:link?.muted??entry.muted,originUrl:url,digest,duration},bytes,link?.id);
          count++;
        }catch(e){if(!signal.aborted)errors.push(item.name+' · '+e.message)}
      }
