@@ -168,3 +168,23 @@ test('下一句旁白失败时，正在播放的旁白仍按已解码的时长�
  assert.equal(track.advance(4,4.1,4),4.1);
  assert.deepEqual(failures,['narrator']);
 });
+test('一名演员请求失败不会静音其他角色，下一句仍用指定音色合成',async t=>{
+ const voices=[],failures=[];
+ t.mock.method(globalThis,'fetch',async(url,req)=>{
+   const body=JSON.parse(req.body);
+   voices.push(body.req_params?.speaker||body.reference_id);
+   return body.reference_id?audio():new Response('',{status:401});
+ });
+ const book=story(['“早。”“好。”']);
+ book.dialogues=[{line:1,start:0,end:4,speaker:'v1',character:'林舟'},{line:1,start:4,end:8,speaker:'v2',character:'许宁'}];
+ const cast={configs:new Map([['v1',dialogue],['v2',fish]])};
+ const track=new Narration(book,{cast},mockAudio(),signal,0,(role,msg,name)=>failures.push(name));
+ await track.pending.get(0).ready;
+ assert.equal(track.advance(0,5,0),4);
+ track.advance(4,5,1);
+ await track.pending.get(1).ready;
+ track.advance(4,5,2);
+ assert.equal(track.currentCharacter,'许宁');
+ assert.deepEqual(voices,[dialogue.voice,fish.voice]);
+ assert.deepEqual(failures,['林舟']);
+});

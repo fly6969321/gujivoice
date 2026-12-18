@@ -144,7 +144,7 @@ nav button{white-space:nowrap}
 #packItems>div{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 .voice-row,.voice-picker{display:grid;grid-template-columns:minmax(0,1fr);gap:7px}
 .voice-row{border-top:1px solid var(--line);padding-block:9px 3px}
-.voice-row strong{font-size:14px;color:var(--head);width:3em;flex:none}
+.voice-row strong{font-size:14px;color:var(--head);width:4.1em;flex:none}
 .voice-row .row select{flex:1}
 .voice-tabs{display:flex;padding:3px;gap:3px;background:var(--soft);border-radius:12px}
 .voice-tabs button{flex:1;padding-inline:2px;font-size:13px}
@@ -152,6 +152,12 @@ nav button{white-space:nowrap}
 #voiceStatus{min-width:0;overflow-wrap:anywhere}
 .voice-catalog label{flex:none;color:var(--head);font-weight:600}
 .voice-catalog select{flex:1;text-overflow:ellipsis}
-.voice-assign button{padding-inline:4px}
+.voice-assign button{padding-inline:2px;font-size:13px}
+#castNames,#castScope{overflow-wrap:anywhere;color:var(--head)}
+#castScope{max-width:55%;text-align:right}
+#castList:empty{display:none}
+#castList .voice-row+.voice-row{margin-top:8px}
+#castList strong{width:auto;flex:1;overflow-wrap:anywhere}
+#castRules{resize:vertical}
 #voices .voice-assign button:disabled,#voices #catalogListen:disabled{opacity:.5}
 #voices button:disabled{cursor:default}

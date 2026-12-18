@@ -438,3 +438,116 @@ test('正文到五路声音同场播放，一次提取，两句配音，双层�
  assert.match(await el('list').textContent(),/已替补 · Openverse/);
  assert.equal(await el('cast').textContent(),'旁白 1 句 · 台词 1 句');
 }));
+
+test('角色音色表跨三家服务，同一句分给两人，刷新和换卡时隔离，重放复用本楼分角',()=>withPanel(async(page,el)=>{
+ const calls=[],scripts=[],headers={'access-control-allow-origin':'*'};
+ const tab=name=>page.locator('[data-tab="'+name+'"]').tap();
+ const site=name=>page.locator('[data-voice-site="'+name+'"]').tap();
+ const reset=async()=>page.evaluate(()=>{
+   const ctx=SillyTavern.getContext();
+   ctx.name2='林舟';ctx.name1='许宁';ctx.characters=[null,{avatar:'a.png'},{avatar:'b.png'}];
+   const text='他们同时点头。“好。”“好。”';
+   ctx.chat[0].mes=text;document.querySelector('.mes_text').textContent=text;
+ });
+ await page.route(/^https:\/\/(?:api\.fish\.audio|openspeech\.bytedance\.com|api\.xiaomimimo\.com|relay\.test)\//,r=>{
+   const req=r.request(),host=new URL(req.url()).hostname;
+   if(req.method()==='OPTIONS')return r.fulfill({status:204,headers:{...headers,'access-control-allow-methods':'GET, POST','access-control-allow-headers':req.headers()['access-control-request-headers']}});
+   if(req.method()==='GET')return r.fulfill({headers,json:{items:[{_id:'fish-private-id',title:'风铃'}],total:1}});
+   const body=req.postDataJSON();
+   if(host==='relay.test'){
+     scripts.push(JSON.parse(body.messages[1].content));
+     const voices=[{line:1,quote:1,character:'林舟',speaker:'v1'},{line:1,quote:2,character:'许宁',speaker:'v2'}];
+     return r.fulfill({headers,json:{choices:[{message:{content:JSON.stringify({cues:[],voices})}}]}});
+   }
+   calls.push([body.req_params?.speaker||body.audio?.voice||body.reference_id,body.req_params?.text||body.messages?.[0]?.content||body.text]);
+   return r.fulfill({headers,contentType:'audio/wav',body:wav()});
+ });
+ await reset();await el('orb').tap();await tab('voices');
+ await el('voiceKey').fill('fixture-mimo');await el('voiceOn').check();
+ await site('doubao');await el('voiceKey').fill('fixture-doubao');
+ await el('voiceCatalog').selectOption('zh_male_m191_uranus_bigtts');await el('addCast').tap();
+ const fields=el('castList').locator('input');
+ await fields.nth(0).fill('林舟、林先生');
+ await site('fish');await el('voiceKey').fill('fixture-fish');await el('voiceFetch').tap();
+ await el('voiceStatus').filter({hasText:'已拉取 1'}).waitFor();
+ await el('addCast').tap();await el('addCast').tap();
+ assert.equal(await fields.count(),4);
+ await fields.nth(3).fill('清亮女声');
+ await el('castRules').fill('许宁用风铃');
+ await tab('settings');await el('ai').check();
+ await el('site').selectOption('manual');await el('base').fill('https://relay.test/v1');
+ await el('model').fill('test-model');await el('save').tap();
+ await page.reload();await reset();await el('orb').tap();await tab('voices');
+ assert.equal(await fields.nth(0).inputValue(),'林舟、林先生');
+ assert.equal(await el('castRules').inputValue(),'许宁用风铃');
+ for(const width of [320,390,430]){
+   await page.setViewportSize({width,height:780});
+   assert.ok(await el('pages').evaluate(v=>v.scrollWidth<=v.clientWidth));
+ }
+ await tab('player');await el('fresh').tap();
+ const ended=()=>page.waitForFunction(()=>GujiGramophone.getProgress().state==='ended',null,{timeout:8500});
+ await ended();
+ const expected=[['茉莉','他们同时点头。'],['zh_male_m191_uranus_bigtts','好。'],['fish-private-id','好。']];
+ assert.deepEqual(calls,expected);
+ assert.equal(scripts.length,1);
+ assert.deepEqual(scripts[0].cast.speakers.map(v=>v.name),['云舟','风铃']);
+ assert.equal(scripts[0].cast.speakers[1].description,'清亮女声');
+ assert.equal(scripts[0].cast.rules,'许宁用风铃');
+ assert.doesNotMatch(JSON.stringify(scripts),/fixture-|fish-private-id|bigtts/);
+ assert.match(await el('castNames').textContent(),/林舟 · 云舟.*许宁 · 风铃/);
+ await page.locator('.guji-floor button').first().tap();
+ await page.waitForFunction(()=>played.length>3);await ended();
+ assert.equal(scripts.length,1);
+ assert.deepEqual(calls.slice(3),expected);
+ await page.evaluate(()=>SillyTavern.getContext().characterId=2);
+ await el('orb').tap();await tab('voices');
+ assert.equal(await fields.count(),0);
+ assert.equal(await el('castRules').inputValue(),'');
+ await tab('player');await page.evaluate(()=>SillyTavern.getContext().characterId=1);
+ await tab('voices');
+ assert.equal(await fields.count(),4);
+ await el('castList').locator('button').filter({hasText:'移除'}).first().tap();
+ assert.equal(await fields.count(),2);
+}));
+
+test('空表自动选角，后续楼层沿用早先音色，重摇旧楼后移除过期分配',()=>withPanel(async(page,el)=>{
+ const calls=[],casts=[],headers={'access-control-allow-origin':'*'};
+ const tab=name=>page.locator('[data-tab="'+name+'"]').tap();
+ await page.route(/^https:\/\/(?:api\.xiaomimimo\.com|relay\.test)\//,r=>{
+   const req=r.request();
+   if(req.method()==='OPTIONS')return r.fulfill({status:204,headers:{...headers,'access-control-allow-methods':'GET, POST','access-control-allow-headers':req.headers()['access-control-request-headers']}});
+   const body=req.postDataJSON();
+   if(req.url().includes('relay.test')){
+     const {cast}=JSON.parse(body.messages[1].content);
+     casts.push(cast);
+     const voice=cast.speakers.find(v=>v.name===(casts.length===1?'苏打':'冰糖'));
+     const voices=[{line:1,quote:1,character:'小许',speaker:voice.id}];
+     return r.fulfill({headers,json:{choices:[{message:{content:JSON.stringify({cues:[],voices})}}]}});
+   }
+   calls.push(body.audio.voice);
+   return r.fulfill({headers,contentType:'audio/wav',body:wav()});
+ });
+ const add=async i=>page.evaluate(i=>{
+   const ctx=SillyTavern.getContext(),text='“第'+i+'句。”';
+   if(i===2)ctx.chat[0].swipe_id=1;
+   ctx.chat[i]={mes:text};
+   const node=document.querySelector('.mes');
+   const next=i?node.cloneNode(true):node;
+   next.setAttribute('mesid',String(i));next.querySelector('.mes_text').textContent=text;
+   if(i)document.querySelector('#chat').append(next);
+ },i);
+ await add(0);await el('orb').tap();await tab('voices');
+ await el('voiceKey').fill('fixture-mimo');await el('voiceOn').check();
+ await tab('settings');await el('ai').check();
+ await el('site').selectOption('manual');await el('base').fill('https://relay.test/v1');
+ await el('model').fill('test-model');await el('save').tap();
+ await tab('player');
+ for(let i=0;i<3;i++){
+   if(i){await add(i);await el('orb').tap()}
+   await el('play').tap();
+   await page.waitForFunction(n=>played.length===n&&GujiGramophone.getProgress().state==='ended',i+1);
+ }
+ assert.deepEqual(calls,['苏打','苏打','冰糖']);
+ assert.deepEqual(casts[1].previous,[{character:'小许',speaker:casts[0].speakers.find(v=>v.name==='苏打').id}]);
+ assert.deepEqual(casts[2].previous,[]);
+}));

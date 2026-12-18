@@ -1,4 +1,5 @@
-import {channels,story,hash,rules,previousRules,completePlan,analyze,request,clamp} from './score.js';
+import {assignLines} from './casting.js';
+import {channels,story,hash,rules,previousRules,completePlan,analyze,requestPlan,parsePlan,request,clamp} from './score.js';
 import {bindMaterials} from './materials.js';
 import {mount,icon} from './panel.js';
 import {Bank,search,measure,providers,sourceLabel,searchProvider,audioKey} from './library.js';
@@ -180,6 +181,10 @@ function init(){
    const cues=player.cues,segments=player.speech?.segments||[];
    const count=segments.filter(v=>v.role==='narrator').length;
    $('cast').textContent=[count?'旁白 '+count+' 句':'',segments.length-count?'台词 '+(segments.length-count)+' 句':''].filter(Boolean).join(' · ');
+   const names=new Set(segments.filter(s=>s.role==='dialogue').map(s=>
+     (s.character||'台词')+' · '+(player.speech.config(s).name||'自定义音色')+(s.speaker?'':'（默认）')));
+   $('castNames').hidden=!names.size;
+   $('castNames').textContent=[...names].join(' / ');
    if(!cues.length)l.textContent=player.book?'本楼暂无新增配乐或音效':'播放后显示声音和触发段落';
    for(const cue of cues){
      const key=keyOf(cue),val=player.clips.get(key),report=player.reports.get(key);
@@ -229,7 +234,7 @@ function init(){
    const status={idle:'尚未开始',loading:'加载中',paused:'已暂停',ended:p.hold?'等下一楼':'已结束'};
    const spoken=p.speech?.currentRole;
    if(p.speech?.awaitingStart(p.position))status.playing='正在合成配音';
-   $('time').textContent=status[p.state]||(spoken==='narrator'?'旁白':spoken==='dialogue'?'台词':'')||[music&&clipName(music).split(' · ')[0],amb&&clipName(amb)].filter(Boolean).join(' / ')||'随读中';
+   $('time').textContent=status[p.state]||(spoken==='narrator'?'旁白':spoken==='dialogue'?p.speech.currentCharacter||'台词':'')||[music&&clipName(music).split(' · ')[0],amb&&clipName(amb)].filter(Boolean).join(' / ')||'随读中';
    if(why==='ended'&&!p.hold){armed=false}
    if(why==='ended'&&p.hold)say('本楼读完，音乐和环境声延续到下一楼');
  }
@@ -252,31 +257,35 @@ function init(){
  function requireEnabled(){
    if(!cfg.enabled)throw Error('请先在设置中启用咕叽留声机');
  }
- async function preparePlan(goal,beds,signal,force=false){
+ async function preparePlan(goal,beds,signal,force,cast){
    const assets=bank.assets,model=cfg.ai;
-   const key=goal.identity+':'+hash(JSON.stringify(['v14',autoNetwork(),model?[cfg.model,siteKey(context(),cfg),cfg.rules,cfg.net,bank.includeTagged]:null,
+   const key=goal.identity+':'+hash(JSON.stringify(['v15',cast?.signature,autoNetwork(),model?[cfg.model,siteKey(context(),cfg),cfg.rules,cfg.net,bank.includeTagged]:null,
      assets.map(v=>[v.id,v.kind,v.name,v.group,v.manual,v.loop]),Object.values(beds).map(keyOf)]));
    const mode=model?'副 API · '+cfg.model:autoNetwork()?'自动匹配与联网补音':'离线匹配';
    if(!force){
      const previous=await bank.getScore(key).catch(()=>null);
-     if(previous)return {plan:previous,status:mode+' · 已使用本楼记录'};
+     if(previous)return {...previous,status:mode+' · 已使用本楼记录'};
    }
    signal.throwIfAborted();
    if(!goal.valid())throw Error('楼层已变化');
-   let plan;
+   let plan,dialogues=assignLines(goal.book,cast?.prompt);
    try{
      if(model&&(!cfg.model||(cfg.site==='manual'&&!cfg.base)))throw Error('请先选择中转站和模型');
-     const modelPlan=model?await analyze({...cfg,net:autoNetwork(),includeTagged:bank.includeTagged},goal.book,assets,beds,signal):null;
-     plan=completePlan(goal.book,beds,assets,autoNetwork(),modelPlan);
+     const online=autoNetwork();
+     const reply=model?await requestPlan({...cfg,net:online,includeTagged:bank.includeTagged},goal.book,assets,beds,signal,cast?.prompt):null;
+     if(cast&&reply)dialogues=assignLines(goal.book,cast.prompt,reply.voices);
+     const book={...goal.book,dialogues};
+     const modelPlan=model?parsePlan(reply,book,assets,online):null;
+     plan=completePlan(book,beds,assets,online,modelPlan);
    }catch(e){
      signal.throwIfAborted();
-     return {failed:true,plan:completePlan(goal.book,beds,assets,autoNetwork()),status:'副 API 提取失败，已改用'+(autoNetwork()?'自动':'离线')+'匹配 · '+message(e)};
+     return {failed:true,dialogues,plan:completePlan({...goal.book,dialogues},beds,assets,autoNetwork()),status:'副 API 提取失败，已改用'+(autoNetwork()?'自动':'离线')+'匹配 · '+message(e)};
    }
    signal.throwIfAborted();
    if(goal.valid()){
-     await bank.saveScore(key,plan).catch(()=>{});
+     await bank.saveScore(key,{plan,dialogues}).catch(()=>{});
    }
-   return {plan,status:mode};
+   return {plan,dialogues,status:mode};
  }
  async function start(id,force=false,carry=false,offset=null){
    requireEnabled();
@@ -304,15 +313,16 @@ function init(){
      if(goal.floor&&offset!==null){reader.attach(goal.floor,cfg);reader.draw(offset)}
      await player.unlock();await ready;
      if(!valid())return;
-     const result=await preparePlan(goal,beds,signal,force);
+     const voice=voices.options(goal.id);
+     const result=await preparePlan(goal,beds,signal,force,voice?.cast);
      const {plan,failed}=result;
      const status=(goal.id+' 楼 · ')+result.status;
      if(!valid())return;
      const online=plan.filter(c=>c.id==='net').length;
      const detail=online?' · '+(sourceLabel(cfg))+' 检索 '+online+' 处':'';
      showSource(status+(plan.length?' · '+plan.length+' 处声音':' · 无新增声音')+detail);
-     const voice=voices.options();
-     await player.load(goal.book,plan,beds,armed,signal,offset??0,voice?.narrator||voice?.dialogue?voice:null);
+     voice?.cast?.remember(result.dialogues);
+     await player.load({...goal.book,dialogues:result.dialogues},plan,beds,armed,signal,offset??0,voice?.narrator||voice?.dialogue||voice?.cast?voice:null);
      if(!valid())return;
      if(failed)warn(status);
      else if(voice?.warning)warn(voice.warning);
@@ -425,7 +435,7 @@ function init(){
    if(previewCtx.state==='suspended')previewCtx.resume().catch(()=>{});
    return preCtl.signal;
  }
- const voices=bindVoices({$,root,scope,guard,say,stop:()=>{if(active||run)disarm()},quiet:endPreview,
+ const voices=bindVoices({$,root,scope,guard,say,ctx:context,stop:()=>{if(active||run)disarm()},quiet:endPreview,
    headers:()=>context().getRequestHeaders?.(),levels:()=>player.levels(),
    async preview(fetchAudio,volume,button){
      const signal=audition();
@@ -443,6 +453,7 @@ function init(){
      }catch(e){if(!signal.aborted)reset();throw e}
    }
  });
+ root.querySelector('[data-tab="voices"]').addEventListener('click',voices.refresh);
  player.onVoiceError=msg=>warn(msg);
  async function listen(item){
    const signal=audition();say('正在准备试听…');
@@ -686,7 +697,7 @@ function init(){
  const events=c.eventTypes||c.event_types;
  const on=(key,cb)=>{if(events?.[key])c.eventSource?.on(events[key],cb)};
  on('CONNECTION_PROFILE_LOADED',siteControls.refresh);
- on('CHAT_CHANGED',()=>{previousFloor=null;streaming=false;pending=undefined;$('cleanResult').textContent='';$('cleanResult').hidden=true;stop();scan();say('已切换聊天，点播放开始新故事')});
+ on('CHAT_CHANGED',()=>{voices.refresh();previousFloor=null;streaming=false;pending=undefined;$('cleanResult').textContent='';$('cleanResult').hidden=true;stop();scan();say('已切换聊天，点播放开始新故事')});
  on('CHARACTER_DELETED',()=>stop());
  const invalidated=()=>{
    clearTimeout(autoTimer);resetGestures();

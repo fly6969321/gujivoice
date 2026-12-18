@@ -1,0 +1,166 @@
+// The model can only point at text from this floor and voices offered to it.
+// All stored ranges use the same Unicode character positions as the reader.
+const pairs={'“':'”','「':'」','『':'』','‘':'’','"':'"'};
+const noises=/^(?:吱呀|吱嘎|嘎吱|吱扭|咔哒|咔嚓|咯吱|哐当|叮咚|砰|啪|咚咚|叮|哗啦|嗒嗒|哒哒)$/;
+function effect(before,word,after){
+ return noises.test(word)&&!/(?:喊|说|读|学|模仿|念|叫道|道)[：:]?$/.test(before)&&
+   (/^(?:地|的)?(?:一声|几声|两声|一下|作响|响|声|地响)/.test(after)||/(?:发出|传来|响起|听见|只听|听到|门锁|木门|门轴|窗户|抽屉).{0,5}$/.test(before));
+}
+const actual=s=>s.trim().replace(/^[“「『‘"]|[”」』’"]$/gu,'').trim();
+export function quoteRanges(book){
+ const ranges=[],stack=[];
+ let turn=0;
+ for(const row of book.rows){
+   const chars=Array.from(row.text);
+   let from=0,number=0;
+   const add=end=>{
+     if(end>from)ranges.push({line:row.line,quote:++number,turn,start:row.start+from,end:row.start+end});
+   };
+   for(let i=0;i<chars.length;i++){
+     const ch=chars[i];
+     if(stack.length&&ch===stack.at(-1)){
+       stack.pop();
+       if(!stack.length)add(i+1);
+     }else if(Object.hasOwn(pairs,ch)){
+       if(!stack.length){
+         const end=chars.indexOf(pairs[ch],i+1);
+         if(end>i&&end-i<7&&effect(chars.slice(Math.max(0,i-12),i).join(''),chars.slice(i+1,end).join(''),chars.slice(end+1,end+8).join(''))){
+           i=end;continue;
+         }
+         from=i;turn++;
+       }
+       stack.push(pairs[ch]);
+     }
+   }
+   if(stack.length)add(chars.length);
+ }
+ return ranges;
+}
+const label=value=>typeof value==='string'?value.trim():'';
+const names=s=>label(s).split(/[、,，/；;|\n]/).map(v=>v.trim()).filter(Boolean);
+function unique(list,fn){
+ const hits=list.filter(fn);
+ if(hits.length===1)return hits[0];
+}
+// A literal line match also works without a model. Never interpret user names as regexes.
+function attribution(row,range,bindings){
+ if(!bindings.length)return null;
+ const chars=Array.from(row.text);
+ const before=chars.slice(0,range.start-row.start).join('').split(/[。！？!?“”「」『』"]/).at(-1).trim();
+ const after=chars.slice(range.end-row.start).join('').replace(/^[，,。\s]+/,'');
+ let hits=bindings.filter(([name])=>{
+   const index=before.lastIndexOf(name);
+   // In “甲对乙说”, 乙 is the listener. Do not override the model
+   // with a name that belongs to the recipient of the speech.
+   if(index<0||/(?:对|冲|向|朝|跟|看着|叫住|告诉|注视着)[^，,。！？：:]{0,8}$/.test(before.slice(0,index)))return false;
+   return /^(?:[：:]|[^，,：:]{0,10}(?:说|道|问|喊|答|应|笑|叮嘱|开口|低语|打趣)(?:道|着|了句)?[，,：:]?)$/.test(before.slice(index+name.length).trim());
+ });
+ if(!hits.length)hits=bindings.filter(([name])=>after.startsWith(name)&&
+   /^(?:轻声|低声|缓缓|笑着|淡淡地)?(?:说道|说|问|答|喊|道|开口)(?:了|着)?(?:$|[，,。！？!?])/u.test(after.slice(name.length)));
+ hits.sort((a,b)=>b[0].length-a[0].length);
+ return hits.length===1||hits.length&&hits.every(([n])=>hits[0][0].endsWith(n))?hits[0]:null;
+}
+function locate(row,entry,ranges){
+ const q=Number(entry.quote),text=label(entry.text);
+ const candidate=q>0?ranges.find(r=>r.quote===q):null;
+ if(!text)return candidate;
+ const chars=Array.from(row.text);
+ const same=ranges.filter(r=>actual(chars.slice(r.start-row.start,r.end-row.start).join(''))===actual(text));
+ if(candidate&&same.includes(candidate))return candidate;
+ const occurrence=Number(entry.occurrence);
+ if(same.length)return same.length===1?same[0]:same[occurrence-1];
+ // Unquoted dialogue must be an exact and unambiguous substring. Reusing
+ // endpoints from an overlapping quote would cause duplicate speech.
+ if(!/[\p{L}\p{N}]/u.test(text))return;
+ const hits=[];
+ for(let i=0;(i=row.text.indexOf(text,i))>=0;i+=text.length)hits.push(i);
+ const at=hits.length===1?hits[0]:hits[occurrence-1];
+ if(at==null)return;
+ const start=row.start+Array.from(row.text.slice(0,at)).length,end=start+Array.from(text).length;
+ if(ranges.some(r=>start<r.end&&end>r.start))return;
+ const range={line:row.line,start,end};
+ ranges.push(range);
+ return range;
+}
+export function assignLines(book,cast,entries=[]){
+ const ranges=quoteRanges(book);
+ if(!cast)return ranges;
+ const list=cast.speakers;
+ const bindings=list.flatMap(v=>names(v.characters).map(name=>[name,v]));
+ const byName=name=>unique(bindings,b=>b[0]===name)?.[1];
+ const byVoice=name=>name&&name!=='default'?(list.find(v=>v.id===name)||unique(list,v=>v.name===name)):null;
+ const byLine=new Map(book.rows.map(r=>[r.line,[]]));
+ for(const r of ranges)byLine.get(r.line).push(r);
+ const assigned=new Map();
+ for(const item of Array.isArray(entries)?entries:[]){
+   if(!item||typeof item!=='object')continue;
+   const row=book.rows[Number(item.line)-1];
+   if(!row)continue;
+   const range=locate(row,item,byLine.get(row.line));
+   if(!range||assigned.has(range))continue;
+   assigned.set(range,item);
+   if(!range.quote)ranges.push(range);
+ }
+ const known=new Map((cast.previous||[]).map(v=>[v.character,byVoice(v.speaker)]));
+ const turns=new Map(),result=[];
+ for(const range of ranges.sort((a,b)=>a.start-b.start)){
+   const row=book.rows[range.line-1],entry=assigned.get(range)||{};
+   const direct=attribution(row,range,bindings);
+   if(entry.speaker==='narrator'&&!direct)continue;
+   const prior=range.turn&&turns.get(range.turn);
+   const rawName=label(entry.character);
+   const modelName=/^[\p{L}\p{M}\p{N} .·_-]+$/u.test(rawName)?rawName:'';
+   const name=direct?.[0]||prior?.character||(/^(?:他|她|对方|未知|不明|未确定|某人|路人|其他|角色|unknown|default|npc)$/i.test(modelName)?'':modelName);
+   const pinned=direct?.[1]||byName(name);
+   const voice=pinned||prior?.voice||known.get(name)||byVoice(label(entry.speaker))||byName(label(entry.speaker));
+   const character=(pinned||!name?names(voice?.characters)[0]:'')||name;
+   if(voice){
+     range.speaker=voice.id;
+     if(character)known.set(character,voice);
+   }
+   if(character)range.character=character;
+   if(range.turn)turns.set(range.turn,{voice,character});
+   result.push(range);
+ }
+ return result;
+}
+
+// Never infer actions from a line of speech, including unquoted lines identified by the model.
+export function narration(book){
+ const lines=book.rows.map(r=>Array.from(r.text));
+ for(const r of book.dialogues||quoteRanges(book)){
+   const row=book.rows[r.line-1],chars=lines[r.line-1];
+   for(let i=r.start-row.start;i<r.end-row.start;i++)chars[i]=' '.repeat(chars[i].length);
+ }
+ return lines.map(chars=>chars.join(''));
+}
+export function splitSpeech(book){
+ const spans=book.dialogues||quoteRanges(book),out=[];
+ let cursor=0;
+ for(const row of book.rows){
+   const chars=Array.from(row.text);
+   const emit=(from,to,span)=>{
+     function flush(end){
+       const text=actual(chars.slice(from,end).join(''));
+       if(/[\p{L}\p{N}]/u.test(text))out.push({role:span?'dialogue':'narrator',text,start:row.start+from,end:row.start+end,
+          ...(span?.speaker?{speaker:span.speaker}:{}),...(span?.character?{character:span.character}:{})});
+       from=end;
+     }
+     for(let i=from;i<to;i++){
+       const ch=chars[i];
+       if(i+2===to&&/[”」』’"]/.test(chars[i+1]))continue;
+       if(/[。！？!?；]/.test(ch)||i-from>=90&&/[，、,：]/.test(ch)||i-from>=219)flush(i+1);
+     }
+     flush(to);
+   };
+   let pos=0;
+   while(cursor<spans.length&&spans[cursor].line===row.line){
+     const span=spans[cursor++];
+     emit(pos,span.start-row.start);
+     emit(span.start-row.start,span.end-row.start,span);
+     pos=span.end-row.start;
+   }
+   emit(pos,chars.length);
+ }
+ return out;
+}

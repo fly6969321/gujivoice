@@ -54,7 +54,7 @@ export function mount(){
  </div><button id="fadeReset">恢复默认淡入淡出</button></div></details></div>
  <button id="fresh">重新提取本楼</button>
  <p id="planSource" role="status"></p>
- <div class="card" id="queue"><div class="row"><h3>本轮声音</h3><small id="cast"></small></div><div id="list"></div></div>
+ <div class="card" id="queue"><div class="row"><h3>本轮声音</h3><small id="cast"></small></div><small id="castNames" hidden></small><div id="list"></div></div>
  </article>
  <article id="voices" hidden>
  <div class="card">
@@ -64,7 +64,7 @@ export function mount(){
  <div id="narratorControls" class="voice-picker"><select id="narratorVoice" aria-label="旁白音色"></select>
  <input id="narratorId" aria-label="旁白音色 ID" placeholder="音色 ID" hidden></div></div>
  <div class="voice-row">
- <div class="row"><strong>台词</strong><select id="dialogueService" aria-label="台词服务"></select><button id="dialogueListen">试听</button></div>
+ <div class="row"><strong>默认台词</strong><select id="dialogueService" aria-label="台词服务"></select><button id="dialogueListen">试听</button></div>
  <div id="dialogueControls" class="voice-picker"><select id="dialogueVoice" aria-label="台词音色"></select>
  <input id="dialogueId" aria-label="台词音色 ID" placeholder="音色 ID" hidden></div></div>
  ${range('voiceVolume','配音音量',100)}
@@ -82,11 +82,17 @@ export function mount(){
  <input id="voiceQuery" aria-label="搜索 Fish 音色" placeholder="输入音色名后拉取，可留空"></div>
  <div class="row"><small id="voiceStatus" role="status"></small><button id="voiceFetch" class="save">拉取音色</button><button id="voiceNext" hidden>更多</button></div>
  <div class="row voice-catalog"><label for="voiceCatalog">音色</label><select id="voiceCatalog"></select><button id="catalogListen">试听</button></div>
- <div class="row duo voice-assign"><button id="setNarrator">设为旁白</button><button id="setDialogue">设为台词</button></div>
+ <div class="row duo voice-assign"><button id="setNarrator">设为旁白</button><button id="setDialogue">默认台词</button><button id="addCast" class="save">加入音色表</button></div>
  ${toggle('voiceKeep','在本机记住配音密钥')}
  <small>自动保存。未勾选时密钥仅在当前标签页保留。</small>
  <details><summary>连接方式</summary><div class="fold"><select id="voiceRoute" aria-label="配音连接方式"><option value="direct">直连官方接口</option><option value="proxy">酒馆内置代理</option><option id="voiceRelay" value="relay">咕叽音乐服务端组件</option></select>
  <small>按接口分别保存。使用代理或组件时，密钥和文本会经你的酒馆服务器转发，需服务端已启用。</small></div></details>
+ </div>
+ <div class="card" id="castCard">
+ <div class="row"><h3>角色音色表</h3><small id="castScope"></small></div>
+ <small id="castHint"></small>
+ <div id="castList"></div>
+ <label>角色匹配规则<textarea id="castRules" rows="3" placeholder="例：阿宁用茉莉，其他人按性格和语气分配。"></textarea></label>
  </div>
  </article>
  <article id="sounds" hidden>
@@ -163,7 +169,7 @@ export function mount(){
  <input id="prefsFile" type="file" accept=".json" hidden><p>仅备份阅读、声音设置与提示词。导入保留原有站点、模型及密钥。</p>
  <pre id="logs">暂无记录</pre><button id="clearLogs">清空记录</button></div></details>
  <p>酒馆站点沿用酒馆的密钥。手填模型密钥仅当前标签页有效。其他设置和素材独立保存。</p>
- <small>咕叽留声机 0.4.2</small>
+ <small>咕叽留声机 0.5.0</small>
  </article></div>
  <div id="notice" role="status">点角色楼层的 ▶ 开始随读</div>
  </section></div>

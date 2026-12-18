@@ -139,8 +139,8 @@ export class Player{
    const current=this.signal;
    this.voiceError='';
    if(voice){
-     this.speech=new Narration(book,{...voice,bus:this.buses.voice},this.ac,current,this.position,(role,msg)=>{
-       this.voiceError=(role==='dialogue'?'台词':'旁白')+' · '+msg+'，本楼这部分继续随读';
+     this.speech=new Narration(book,{...voice,bus:this.buses.voice},this.ac,current,this.position,(role,msg,name)=>{
+       this.voiceError=(name||(role==='dialogue'?'台词':'旁白'))+' · '+msg+'，本楼这部分继续随读';
        this.onVoiceError?.(this.voiceError);
      });
      this.buses.voice.gain.value=this.level('voice');
