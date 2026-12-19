@@ -290,7 +290,9 @@ input[type=color]{height:34px;cursor:pointer!important;padding:3px!important}
 #layer #voiceCatalog{padding-right:78px}
 #voiceCount{position:absolute;right:28px;top:50%;transform:translateY(-50%);pointer-events:none;white-space:nowrap;font-size:12px;font-variant-numeric:tabular-nums}
 #voiceNext{flex:none;background:transparent;padding:7px 2px;font-size:13px;font-weight:600}
-#voiceFilters select{flex:0 0 max(44%,calc(6em + 40px))}
+#voiceFilters select{flex:0 0 max(38%,calc(4em + 40px))}
+#customVoice #catalogId{flex:1.25}
+#layer #customVoice input{font-size:13px;padding-inline:8px}
 #voices .voice-library{padding-top:7px;gap:8px}
 .voice-assign button{padding-inline:2px;min-height:34px;font-size:13px;white-space:nowrap}
 #castNames{overflow-wrap:anywhere;color:var(--head)}

@@ -136,10 +136,10 @@ test('拉取音色只访问所选服务，公开文档不带密钥。Fish 支持
  t.mock.method(globalThis,'fetch',async(url,opt)=>{
    requests.push([new URL(url),opt]);
    if(requests.length===1)return new Response('>mimo_default</code></li>');
-   return Response.json({total:102,items:[{title:'新声音',_id:'ABC',state:'trained'}]});
+   return Response.json({total:202,items:[{title:'新声音',_id:'ABC',state:'trained'}]});
  });
  await voiceList('mimo','not-sent',signal);assert.equal(requests[0][1].headers,undefined);
- const data=await voiceList('fish','test',signal,{page:2,query:'歌'});
+ const data=await voiceList('fish','test',signal,{page:2,scope:'licensed',query:'歌'});
  assert.deepEqual(data.items,[['ABC','新声音']]);assert.equal(data.more,true);
  const [url,opt]=requests[1];assert.equal(opt.headers.Authorization,'Bearer test');
  assert.equal(url.searchParams.get('page_number'),'2');assert.equal(url.searchParams.get('licensed'),'true');
@@ -307,4 +307,64 @@ test('演播提示不能插入额外脚本、破坏标签边界或携带整段�
    assert.equal(JSON.parse(speechRequest({...fish,tone},'原文').body).text,'原文');
    assert.equal(JSON.parse(speechRequest({...v3,tone},'原文').body).voice_settings,undefined);
  }
+});
+
+test('Fish 热门列表按使用量取中文音色，可缩小到男声、女声或旁白，也能跨语种查找',async t=>{
+ const requests=[];
+ t.mock.method(globalThis,'fetch',async url=>{
+   requests.push(new URL(url).searchParams);
+   return Response.json({items:[
+     {_id:'a',type:'svc',title:'变声'},
+     {_id:'b',type:'tts',title:'雨声',state:'training'},
+     {_id:'c',type:'tts',title:'不可用',dmca_taken_down:true},
+     {_id:'d',type:'tts',title:'清澈',state:'trained',tags:['female','conversational']},
+     {_id:'e',type:'tts',title:'云朵',tags:['narration']},
+     {_id:'f',title:'其他'},{_id:'f',title:'其他'}
+   ]});
+ });
+ const load=scope=>voiceList('fish','test',signal,{scope});
+ const page=await load();
+ assert.deepEqual(page.items,[['d','清澈'],['e','云朵'],['f','其他']]);
+ const q=requests[0];
+ assert.equal(q.get('page_size'),'100');assert.equal(q.get('language'),'zh');
+ assert.equal(q.get('sort_by'),'task_count');assert.equal(q.has('licensed'),false);
+ for(const tag of ['male','female','narration','character-voice']){
+   await load(tag);assert.equal(requests.at(-1).get('tag'),tag);
+ }
+ await load('all');assert.equal(requests.at(-1).has('language'),false);
+ await load('mine');assert.equal(requests.at(-1).get('self'),'true');
+ assert.equal(requests.at(-1).has('language'),false);
+});
+test('Fish 遵守实际分页标记与窗口上限，避免总数不精确造成的漏页和空翻',async t=>{
+ let reply;
+ t.mock.method(globalThis,'fetch',async()=>Response.json({items:[{_id:'p',title:'甲'}],...reply}));
+ const more=async fields=>{reply=fields;return (await voiceList('fish','test',signal,{page:2})).more};
+ assert.equal(await more({has_more:true,total:1,total_is_exact:false}),true);
+ assert.equal(await more({has_more:false,total:5000}),false);
+ assert.equal(await more({max_offset:200,total:5000}),false);
+ assert.equal(await more({accessible_upper_bound:200,total:5000}),false);
+ assert.equal(await more({max_offset:null,accessible_upper_bound:null,total:250}),true);
+});
+test('中文配音分组展示官方与授权声线，去重且不影响按名称搜索、授权完整列表',async t=>{
+ const calls=[];
+ t.mock.method(globalThis,'fetch',async url=>{
+   const q=new URL(url).searchParams;calls.push(q);
+   const items=q.has('author_id')?[
+     {_id:'a',tags:['female'],title:'雨薇'},{_id:'b',tags:['male'],title:'梓轩'}
+   ]:[
+     {_id:'b',title:'同名男声'},{_id:'c',title:'12345'},{_id:'d',title:'平静的讲述者'}
+   ];
+   return Response.json({items,has_more:false});
+ });
+ const load=options=>voiceList('fish','test',signal,{scope:'featured',...options});
+ const page=await load();
+ assert.equal(calls.length,2);assert.ok(calls[0].get('author_id'));
+ assert.ok(calls.every(q=>q.get('language')==='zh'));
+ assert.equal(calls[1].get('licensed'),'true');
+ assert.deepEqual(page.items,[['a','雨薇'],['b','梓轩'],['d','平静的讲述者']]);
+ assert.deepEqual([...page.groups.values()],['Fish 官方女声','Fish 官方男声','旁白朗读']);
+ assert.equal((await load({query:'12345'})).items[1][1],'12345');
+ assert.equal(calls.length,3);assert.equal(calls[2].has('author_id'),false);
+ assert.equal(calls[2].has('licensed'),false);assert.equal(calls[2].get('title'),'12345');
+ assert.equal((await load({scope:'licensed'})).items.length,3);
 });

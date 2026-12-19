@@ -52,8 +52,42 @@ function cleanKey(raw){
  if(key&&!/^[!-~]+$/.test(key))throw Error('密钥含异常字符，请重新粘贴');
  return key;
 }
+const fishPageSize=100;
+const fishOfficial='d8b0991f96b44e489422ca2ddf0bd31d';
+const fishTags=['male','female','character-voice','narration'];
+function fishPage(data,page,query,selection){
+ if(!Array.isArray(data?.items))throw Error('Fish 未返回音色列表');
+ const names=new Map(),groups=new Map();
+ for(const v of data.items){
+   const id=String(v?._id||v?.id||'').trim();
+   if(!id||id==='!custom'||names.has(id)||v.dmca_taken_down||
+      (v.type&&v.type!=='tts')||(v.state&&v.state!=='trained'))continue;
+   const title=String(v.title||v.name||'').trim();
+   // Only narrow the suggested list. Direct searches and the full catalog
+   // still include unconventional titles, personal names and numeric names.
+   if(selection==='official'&&v.author?._id&&v.author._id!==fishOfficial)continue;
+   if(selection==='licensed'&&(v.licensed===false||!/[男女]声|[男女妈御姐]音|旁白|叙述|讲述|有声书|朗读|广播剧|配音/.test(title)))continue;
+   const name=title&&title!==id?title:'未命名音色 '+((page-1)*fishPageSize+names.size+1);
+   names.set(id,name);
+   const tags=Array.isArray(v.tags)?v.tags.join(' '):'';
+   const hint=name+' '+tags;
+   const group=selection==='official'?(/\bfemale\b/i.test(tags)?'Fish 官方女声':/\bmale\b/i.test(tags)?'Fish 官方男声':'Fish 官方'):
+     query&&name.toLowerCase().includes(query.toLowerCase())?'名称匹配':
+     /角色|对话|对白|广播剧|日常|character[-_ ]?voice|conversational|dialogue/i.test(hint)?'角色对白':
+     /旁白|有声书|有声小说|讲述|叙述|叙事|朗读|narration|audiobook|storytelling/i.test(hint)?'旁白朗读':
+     selection==='licensed'?'授权声线':'其他音色';
+   groups.set(id,group);
+ }
+ // The search total can be an estimate. The next page must be reachable.
+ const offset=page*fishPageSize;
+ const inWindow=[data.max_offset,data.accessible_upper_bound].every(n=>n==null||offset<n);
+ const fallback=data.total!=null&&data.total_is_exact!==false?
+   data.items.length>0&&offset<data.total:data.items.length===fishPageSize;
+ const more=inWindow&&(data.has_more??fallback);
+ return {items:[...names],groups,more,limited:!more&&!!data.window_limited};
+}
 export async function voiceList(provider,key,signal,config={}){
- const {page=1,scope='licensed',query=''}=config;
+ const {page=1,scope='public',query=''}=config;
  const options={signal:AbortSignal.any([signal,AbortSignal.timeout(18000)]),credentials:'omit',referrerPolicy:'no-referrer'};
  if(provider!=='fish'){
    if(!Object.hasOwn(docs,provider))throw Error('未知配音服务');
@@ -64,19 +98,28 @@ export async function voiceList(provider,key,signal,config={}){
  }
  key=cleanKey(key);
  if(!key)throw Error('请先填写 Fish Audio API Key');
- const url=new URL('https://api.fish.audio/model');
- const params={page_size:'50',page_number:String(page),...(scope==='mine'?{self:'true'}:{language:'zh',sort_by:'score'}),
+ const params={page_size:String(fishPageSize),page_number:String(page),
+   ...(scope==='mine'?{self:'true'}:{sort_by:query.trim()?'score':'task_count',...(scope==='all'?{}:{language:'zh'})}),
+   ...(fishTags.includes(scope)?{tag:scope}:{}),
    ...(scope==='licensed'?{licensed:'true'}:{}),...(query.trim()?{title:query.trim()}:{})};
- url.search=new URLSearchParams(params);
- const res=await request(url,{...options,redirect:'error',headers:{Authorization:'Bearer '+key}},config);
- if(!res.ok)throw httpError(provider,res.status);
- const data=await res.json();
- if(!Array.isArray(data.items))throw Error('Fish 未返回音色列表');
- const items=data.items.flatMap(v=>{
-   const id=v._id||v.id;
-   return id&&(!v.state||v.state==='trained')?[[String(id),String(v.title||v.name||id)]]:[];
- });
- return {items,more:data.total!=null?data.total>page*50:data.items.length===50};
+ async function load(filters,selection){
+   const url=new URL('https://api.fish.audio/model');
+   url.search=new URLSearchParams({...params,...filters});
+   const res=await request(url,{...options,redirect:'error',headers:{Authorization:'Bearer '+key}},config);
+   if(!res.ok)throw httpError(provider,res.status);
+   return fishPage(await res.json(),page,query.trim(),selection);
+ }
+ if(scope!=='featured'||query.trim())return load();
+ const results=await Promise.allSettled([load({author_id:fishOfficial},'official'),load({licensed:'true'},'licensed')]);
+ options.signal.throwIfAborted();
+ const pages=results.filter(r=>r.status==='fulfilled').map(r=>r.value);
+ if(!pages.length)throw results[0].reason;
+ const names=new Map(),groups=new Map();
+ for(const part of pages)for(const [id,name] of part.items){
+   if(names.has(id))continue;
+   names.set(id,name);groups.set(id,part.groups.get(id));
+ }
+ return {items:[...names],groups,more:pages.some(p=>p.more),limited:pages.some(p=>p.limited),partial:pages.length<2};
 }
 export function speechRequest({provider,key,voice,appId,model,tone},text){
  if(!Object.hasOwn(endpoints,provider))throw Error('请选择配音服务');

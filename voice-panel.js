@@ -9,6 +9,13 @@ function option(parent,value,label){
  const opt=document.createElement('option');
  opt.value=value;opt.textContent=label;parent.append(opt);return opt;
 }
+// Accept the ID copied from Fish or a voice share link. Never fetch a pasted URL.
+function fishId(value){
+ const s=value.trim().replace(/[\u200b-\u200f\ufeff]/g,'');
+ const id=s.match(/^https?:\/\/(?:www\.)?fish\.audio\/(?:[\w-]+\/)?m\/([a-f0-9]{32})(?:[/?#]|$)/i)?.[1]||s;
+ if(/^[a-f0-9]{32}$/i.test(id))return id.toLowerCase();
+ return /^[\w-]+$/.test(id)?id:'';
+}
 export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ctx}){
  const slot='gujiAudio.voice.'+scope;
  function read(storage,name){
@@ -28,6 +35,7 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
  const lists={...stock,fish:[]},browsing={};
  const catalog=$('voiceCatalog');
  let site='mimo',fishScope,pull,more=false,page=1,cardNarrator;
+ const fishGroups=new Map();
  // Keep the original 2.0 keys intact. Both models share the Doubao tab.
  const channel=provider=>provider==='doubao'&&settings.doubaoModel===doubao3?'doubao3':provider;
  const modelFor=provider=>provider==='doubao'?settings.doubaoModel:provider==='fish'?settings.model:undefined;
@@ -65,7 +73,8 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
  function addVoices(select,service,list){
    const groups=new Map();
    for(const [v,name] of list){
-     const group=service==='doubao'?(v.startsWith('multi_')?'多语种':v.startsWith('zh_')?'中文':'英文')+(v.includes('_female_')?'女声':'男声'):'';
+     const group=service==='doubao'?(v.startsWith('multi_')?'多语种':v.startsWith('zh_')?'中文':'英文')+(v.includes('_female_')?'女声':'男声'):
+       service==='fish'?fishGroups.get(v):'';
      if(group&&!groups.has(group)){
        const node=document.createElement('optgroup');node.label=group;groups.set(group,node);select.append(node);
      }
@@ -101,24 +110,25 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
    select.value=custom.value=id;
  }
  // Previewing a catalog voice never changes the cast or narrator.
- const customId=$('catalogId'),drafts={};
- const catalogVoice=()=>catalog.value==='!custom'?customId.value.trim():catalog.value;
+ const customId=$('catalogId'),customName=$('catalogName'),drafts={};
+ const catalogVoice=()=>catalog.value!=='!custom'?catalog.value:
+   site==='fish'?fishId(customId.value):customId.value.trim();
  function updateCatalog(){
    const manual=catalog.value==='!custom';
-   customId.hidden=!manual;
-   $('catalogListen').disabled=!catalogVoice();
-   // Never expose a manually entered private ID as a public speaker name.
-   $('addCast').disabled=manual||!catalog.value;
+   $('customVoice').hidden=!manual;
+   customId.placeholder=site==='fish'?'音色 ID 或链接':'音色 ID';
+   $('catalogListen').disabled=$('addCast').disabled=!catalogVoice();
  }
  function renderCatalog(){
    const key=channel(site),list=lists[key],selected=browsing[key]||(serviceFor('narrator')===site?narratorVoice():'');
    $('voiceCount').textContent=list.length+' 项';
    catalog.replaceChildren();
    if(!list.length)option(catalog,'','请先拉取音色');
-   addVoices(catalog,site,list);
    option(catalog,'!custom','手动输入音色 ID');
-   if(selected==='!custom'||list.some(([id])=>id===selected))catalog.value=selected;
-   customId.value=drafts[key]||'';
+   addVoices(catalog,site,list);
+   catalog.value=selected==='!custom'||list.some(([id])=>id===selected)?selected:list[0]?.[0]||'';
+   customId.value=drafts[key]?.id||'';
+   customName.value=drafts[key]?.name||'';
    browsing[key]=catalog.value;
    updateCatalog();
  }
@@ -132,9 +142,18 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
  }
  catalog.onchange=()=>{
    quiet();browsing[channel(site)]=catalog.value;updateCatalog();
-   if(!customId.hidden){customId.focus();customId.select()}
+   if(catalog.value==='!custom'){customId.focus();customId.select()}
  };
- customId.oninput=()=>{quiet();drafts[channel(site)]=customId.value;updateCatalog()};
+ function saveDraft(){
+   drafts[channel(site)]={id:customId.value,name:customName.value};
+ }
+ customName.oninput=saveDraft;
+ customId.oninput=()=>{
+   quiet();
+   const id=catalogVoice();
+   if(site==='fish'&&id&&customId.value.includes('/'))customId.value=id;
+   saveDraft();updateCatalog();
+ };
  $('catalogListen').onclick=guard(()=>listen(site,catalogVoice(),catalog.selectedOptions[0]?.textContent,lines.narrator,$('catalogListen')));
  function setPulling(active){
    $('voiceFetch').disabled=$('voiceNext').disabled=active;
@@ -166,13 +185,30 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
      const data=await voiceList(site,keyFor(site),signal,{page:number,scope:$('voiceScope').value,query:$('voiceQuery').value,
        model:modelFor(site),proxy:routeFor(site)==='proxy',headers});
      signal.throwIfAborted();
-     if(!data.items.length){say('没有匹配音色，已保留原选择');more=false;updateMore();return}
+     if(key==='fish'){
+       page=number;more=data.more;updateMore();
+       if(!data.items.length&&!more){
+         say(data.limited?'已到可浏览上限，请缩小搜索范围':'没有匹配音色，已保留原选择');
+         return;
+       }
+       fishScope=$('voiceScope').value;
+       if(!next)fishGroups.clear();
+       for(const [id,group] of data.groups)fishGroups.set(id,group);
+     }
      // A partial public documentation response must not wipe the built-in choices.
-     lists[key]=[...new Map([...(next?lists[key]:stock[key]),...data.items])];
-     if(key==='fish'){fishScope=$('voiceScope').value;page=number;more=!!data.more;updateMore()}
+     const base=next?lists[key]:stock[key];
+     lists[key]=[...new Map([...base,...data.items])];
+     if(key==='fish'){
+       const order=['Fish 官方女声','Fish 官方男声','Fish 官方','名称匹配','角色对白','旁白朗读','授权声线','其他音色'];
+       const rank=([id])=>order.indexOf(fishGroups.get(id));
+       lists.fish.sort((a,b)=>rank(a)-rank(b));
+       if(!next&&data.items.length&&$('voiceQuery').value.trim())browsing.fish=lists.fish[0][0];
+     }
      renderCatalog();
      for(const role of Object.keys(roles))if(channel(serviceFor(role))===key&&(role!=='narrator'||$('narratorId').hidden))fill(role);
-     say(labelOf(site)+' · 已拉取 '+data.items.length+' 个音色');
+     const count=next?lists[key].length-base.length:data.items.length;
+     say(!count&&more?'本页没有新增音色，可点「更多」继续':
+       labelOf(site)+' · 已拉取 '+count+' 个音色'+(data.partial?'，部分来源暂不可用':data.limited?'，更多请按名称搜索':''));
      if(channel(site)===key&&!$('voices').hidden)$('voiceFetch').scrollIntoView?.({block:'nearest'});
    }catch(e){
      if(!signal.aborted){
@@ -218,9 +254,15 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
  $('voiceOn').checked=settings.enabled;
  $('voiceOn').onchange=()=>{settings.enabled=$('voiceOn').checked;changed();say(settings.enabled?'已开启配音，下次播放生效':'已关闭配音')};
  for(const b of root.querySelectorAll('[data-voice-site]'))b.onclick=()=>show(b.dataset.voiceSite);
+ function resetFish(){
+   lists.fish=[];fishGroups.clear();more=false;fishScope=undefined;
+   if(browsing.fish!=='!custom')delete browsing.fish;
+   show(site);
+   for(const r of Object.keys(roles))if(serviceFor(r)==='fish'&&(r!=='narrator'||narratorId.hidden))fill(r);
+ }
  $('voiceKey').oninput=()=>{
    pull?.abort();keys[channel(site)]=$('voiceKey').value.trim();changed(true);
-   if(site==='fish'){lists.fish=[];more=false;delete browsing.fish;show(site);for(const r of Object.keys(roles))if(serviceFor(r)==='fish')fill(r)}
+   if(site==='fish')resetFish();
    setPulling(false);updateMore();
  };
  $('voiceAppId').value=keys.appId||'';
@@ -245,7 +287,19 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
    say('已切换到'+labelOf('doubao')+'，音色按版本保留');
  };
  $('voiceFetch').onclick=()=>fetchVoices();$('voiceNext').onclick=()=>fetchVoices(true);
- $('voiceQuery').oninput=$('voiceScope').onchange=()=>{more=false;show(site)};
+ $('voiceScope').onchange=resetFish;
+ $('voiceQuery').oninput=()=>{
+   const field=$('voiceQuery'),id=fishId(field.value);
+   more=false;show(site);
+   if(/^[a-f0-9]{32}$/.test(id)){
+     field.value='';catalog.value=browsing.fish='!custom';
+     customId.value=id;customName.value='';saveDraft();updateCatalog();
+     field.blur();say('已识别 Fish 音色 ID，可试听或加入音色表');
+   }
+ };
+ $('voiceQuery').onkeydown=e=>{
+   if(e.key==='Enter'&&!e.isComposing){e.preventDefault();$('voiceFetch').click()}
+ };
  $('voiceStop').onclick=()=>{quiet();say('试听已停止')};
  // Only public speaker labels go into the model request. Provider voice IDs
  // and authentication stay in the local configuration used for synthesis.
@@ -363,20 +417,30 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
  }
  $('addCast').onclick=()=>{
    refresh();
-   const voice=catalog.value;
+   const voice=catalogVoice();
    if(!voice||voice==='!custom')return;
    const items=activeCast();
    let i=items.findIndex(v=>v.provider===site&&v.voice===voice);
-   if(i===-1){
+   const added=i===-1;
+   if(added){
      i=items.length;
-     const item={provider:site,voice,name:catalog.selectedOptions[0].textContent,characters:'',description:''};
+     const manual=catalog.value==='!custom';
+     const known=lists[channel(site)].find(([id])=>id===voice)?.[1];
+     let name=(manual&&customName.value.trim())||known;
+     // The model sees the label; a private voice ID is only for the TTS service.
+     if(!name||(site==='fish'&&name.toLowerCase().includes(voice.toLowerCase()))){
+       let n=1;
+       do{name='自定义音色 '+n++}while(roster.some(v=>v.name===name));
+     }
+     const item={provider:site,voice,name,characters:'',description:''};
      if(site==='doubao')item.model=settings.doubaoModel;
      roster.push(item);items.push(item);
      const saved=saveCast();renderCast();
      if(!saved)return;
+     if(manual){customName.value='';saveDraft()}
    }
    $('castList').children[i].scrollIntoView({block:'center'});
-   say('已在角色音色表中 · '+items[i].name);
+   say((added?'已加入角色音色表':'已在角色音色表中')+' · '+items[i].name);
  };
  function castOptions(missing,floor){
    // A saved cast is never permission to speak when dialogue is off.

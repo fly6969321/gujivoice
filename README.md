@@ -1,4 +1,4 @@
-# 咕叽电台 0.5.26
+# 咕叽电台 0.5.27
 
 在 SillyTavern 的角色回复中逐字随读，自动播放纯音乐、环境音和动作音。可给旁白、不同人物分别选择语音服务与音色。
 
@@ -48,7 +48,10 @@
   - [豆包 2.0](https://docs.volcengine.com/docs/doubao-voice/unidirectional-streaming-text-to-speech-http?lang=zh) 为默认版本，支持 API Key 或 App ID 搭配 Access Token。手填过 1.0 音色的用户请重选 [2.0 音色](https://docs.volcengine.com/docs/doubao-voice/tone-list-3?lang=zh)。
   - [豆包 3.0](https://docs.volcengine.com/docs/doubao-voice/seed-tts-3-0-http-streaming?lang=zh) 内置 69 个[官方音色](https://docs.volcengine.com/docs/doubao-voice/voice-list-3-0-1?lang=zh)，使用有相应权限的 API Key。连接方式相同时可沿用 2.0 的 API Key，也可另填。旧版 App ID 和 Access Token 只用于 2.0。
 - 小米和豆包可从公开文档刷新音色，密钥不会发给文档站。刷新失败仍能使用内置列表，实际权限以账号为准。
-- [Fish Audio](https://docs.fish.audio/features/text-to-speech) 填写 API Key 后，可按名称拉取授权中文音色、公开中文音色或个人音色。支持加载更多，亦可手填音色 ID。
+- [Fish Audio](https://docs.fish.audio/features/text-to-speech) 填写 API Key 后，默认「中文配音」会同时拉取 Fish 官方中文音色和授权中文音色，官方音色按男女声分组，授权列表优先展示名称明确标注声线或用途的音色。输入关键词后点「拉取音色」或按回车，可搜索整个公开中文库。
+  - 「中文热门」按使用量浏览，另可选中文男声、女声、角色、旁白、授权中文、全部语种或我的音色。每个来源每页最多 100 项，点「更多」继续。数量只统计已加载的不重复音色，达到[接口翻页上限](https://docs.fish.audio/api-reference/endpoint/model/list-models)后可缩小搜索范围。
+  - 已有音色 ID 时，在「语音接口 → 音色库」选择「手动输入音色 ID」，填写 ID 和可选音色名，点「加入音色表」。也可以把 Fish 的 32 位 ID 或音色页链接直接粘贴到搜索框。添加无需先拉取或试听，合成时仍需可用的密钥和音色权限。
+  - 手填音色随当前角色卡保存，同一音色再次添加会定位到已有条目。自定义音色名可以用于角色匹配规则，未命名且不在已加载列表里的音色会自动编号。副 API 通过音色名称和分角编号识别，合成用的原始 ID 保留在本机并用于对应的 TTS 请求。
   试听和正文默认使用 `s3-pro-free`（[官方限免至 2026 年 12 月 31 日](https://fish.audio/zh-CN/blog/fish-audio-s3-pro/)）。升级时会把旧版的 `s3-pro` 切到限免版，保留音色和密钥设置。可手动改回付费模型，限免请求失败时不会自动切换到付费模型。
 - 试听与随读可能产生费用。开启分角后，副模型会收到本楼正文、用户和角色称呼、音色名称和简介、别称、匹配规则与当前聊天已有的分配。不会发送语音服务密钥。首段准备完成后开始播放，并提前合成下一段。停止或切楼会取消未完成的请求，服务商可能仍会对已收到的请求计费。跳读、重播可能需要重新合成。
 - 配音期间用每句音频的实际时长估算字位，关闭的部分按阅读速度推进。某项服务合成失败时，本楼对应的部分继续正常随读。开启 TTS 后，播放中的语音优先保持连续。

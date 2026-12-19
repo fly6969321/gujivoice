@@ -592,7 +592,7 @@ test('Fish 音色数量只统计已载入的不重复音色，错误和空结果
    if(req.method()==='OPTIONS')return r.fulfill({status:204,headers});
    const items=params.has('title')?[]:params.get('page_number')==='2'?
      [{_id:'b',title:'乙'},{_id:'c',title:'丙'}]:[{_id:'a',title:'很长的音色名'.repeat(6)},{_id:'b',title:'乙'}];
-   return r.fulfill({headers,json:{items,total:51}});
+   return r.fulfill({headers,json:{items,total:101}});
  });
  await el('orb').tap();await page.locator('[data-tab=voices]').tap();await page.locator('[data-voice-site=fish]').tap();
  const count=el('voiceCount'),notice=el('notice'),list=el('voiceCatalog');
@@ -2233,7 +2233,7 @@ test('Fish 按规则分角，漏标不强制使用首项，个人列表和手填
  await el('voiceScope').selectOption('mine');await el('voiceFetch').tap();
  await el('notice').filter({hasText:'已拉取 1'}).waitFor();
  await el('voiceCatalog').selectOption('!custom');await el('catalogId').fill('private-backup');
- assert.ok(await el('addCast').isDisabled());
+ assert.ok(await el('addCast').isEnabled());
  await tab('player');await el('fresh').tap();
  await page.waitForFunction(()=>GujiGramophone.getProgress().state==='playing');
  assert.equal(plans.length,2);assert.equal(plans[1].cast,undefined);
@@ -2386,4 +2386,95 @@ test('副 API 根据正文逐句给出自由语气，配音、显示、缓存重
  await el('redo').tap();await page.waitForFunction(()=>started.length>=6);
  assert.equal(prompts.length,1);
  assert.deepEqual(speech.slice(3),speech.slice(0,3));
+}));
+
+test('Fish 手填音色无需拉取即可添加，别名与角色随卡保存，试听与正文只向 Fish 传真实 ID',()=>withPanel(async(page,el)=>{
+ const plans=[],ids=[],id='1234567890abcdeffedcba0987654321',alias='松间';
+ const tab=name=>page.locator('[data-tab='+name+']').tap();
+ const swap=i=>page.evaluate(i=>{SillyTavern.getContext().characterId=i;hooks.CHAT_CHANGED()},i);
+ const row=el('castList').locator('.voice-row').first();
+ await page.route(/^https:\/\/(api\.fish\.audio|relay\.test)\//,r=>{
+   const req=r.request(),headers={'access-control-allow-origin':'*','access-control-allow-methods':'GET, POST','access-control-allow-headers':req.headers()['access-control-request-headers']||'authorization'};
+   if(req.method()==='OPTIONS')return r.fulfill({status:204,headers});
+   assert.equal(req.method(),'POST');
+   const body=req.postDataJSON();
+   if(req.url().includes('relay.test')){
+     plans.push(JSON.parse(body.messages[1].content));
+     const data={cues:[],voices:[{line:1,quote:1,character:'林舟',speaker:'v1'}]};
+     return r.fulfill({headers,json:{choices:[{message:{content:JSON.stringify(data)}}]}});
+   }
+   ids.push(body.reference_id);
+   return r.fulfill({headers,contentType:'audio/wav',body:wav()});
+ });
+ await page.setViewportSize({width:320,height:730});
+ await el('orb').tap();await tab('voices');await el('narratorService').selectOption('');
+ await el('dialogueService').selectOption('fish');await el('voiceOn').check();
+ await el('voiceCatalog').selectOption('!custom');
+ await el('catalogId').fill('   ');assert.ok(await el('addCast').isDisabled());
+ await el('catalogId').fill('  '+id+'  ');
+ assert.ok(await el('addCast').isEnabled());
+ await el('catalogName').fill(alias);
+ assert.ok(await el('voiceInterface').evaluate(e=>e.scrollWidth<=e.clientWidth));
+ await el('addCast').tap();await row.locator('input').first().fill('林舟');
+ await el('addCast').tap();assert.equal(await el('castCount').textContent(),'1 个音色');
+ assert.equal(await row.locator('select').inputValue(),id);
+ assert.equal(await row.locator('option:checked').textContent(),alias);
+ await el('voiceKey').fill('fake-fish');
+ await el('catalogListen').tap();await page.waitForFunction(()=>played.length===1);
+ await el('voiceStop').tap();
+ await swap(2);assert.equal(await el('castCount').textContent(),'0 个音色');
+ await swap(1);assert.equal(await row.locator('input').first().inputValue(),'林舟');
+ await page.reload();await el('orb').tap();await tab('voices');
+ assert.equal(await row.locator('option:checked').textContent(),alias);
+ await row.locator('.listen').tap();await page.waitForFunction(()=>played.length===1);await el('voiceStop').tap();
+ await tab('settings');await el('ai').check();await el('site').selectOption('manual');
+ await el('base').fill('https://relay.test/v1');await el('model').fill('test-model');await el('save').tap();
+ await page.evaluate(()=>{
+   const text='林舟说：“回来啦。”';document.querySelector('.mes_text').textContent=text;
+   SillyTavern.getContext().chat[0].mes=text;
+ });
+ await tab('player');await el('speed').fill('1200');await el('speed').blur();
+ await el('fresh').tap();await page.waitForFunction(()=>played.length===2);
+ assert.deepEqual(ids,[id,id,id]);assert.equal(plans.length,1);
+ assert.equal(plans[0].cast.speakers[0].name,alias);
+ assert.ok(!JSON.stringify(plans).includes(id));assert.ok(!JSON.stringify(plans).includes('fake-fish'));
+}));
+
+test('Fish 中文筛选与名称匹配分组，未训练页仍能加载下一页，输入链接只提取 ID',()=>withPanel(async(page,el)=>{
+ const requests=[];
+ await page.route('https://api.fish.audio/**',r=>{
+   const req=r.request(),headers={'access-control-allow-origin':'*','access-control-allow-headers':'authorization'};
+   if(req.method()==='OPTIONS')return r.fulfill({status:204,headers});
+   const params=new URL(req.url()).searchParams;
+   requests.push(params);
+   const first=params.get('page_number')==='1';
+   const items=first?[{_id:'skip',state:'training'}]:[
+     {_id:'misc',title:'其他'}, {_id:'book',title:'沉稳',tags:['narration']},
+     {_id:'teal',title:'小满',tags:['character-voice']},{_id:'match',title:'温柔男声'}
+   ];
+   return r.fulfill({headers,json:{items,total:1,total_is_exact:false,has_more:first,window_limited:!first}});
+ });
+ await el('orb').tap();await page.locator('[data-tab=voices]').tap();await page.locator('[data-voice-site=fish]').tap();
+ await el('voiceKey').fill('fake-key');await el('voiceScope').selectOption('male');
+ const query=el('voiceQuery'),list=el('voiceCatalog'),count=el('voiceCount');
+ await query.fill('温柔');await query.press('Enter');await el('voiceNext').waitFor();
+ assert.equal(await count.textContent(),'0 项');
+ await el('voiceNext').tap();await count.filter({hasText:'4 项'}).waitFor();
+ assert.equal(await list.inputValue(),'match');
+ assert.deepEqual(await list.locator('optgroup').evaluateAll(groups=>groups.map(g=>g.label)),['名称匹配','角色对白','旁白朗读','其他音色']);
+ assert.ok(await el('voiceNext').isHidden());
+ assert.deepEqual(requests.map(p=>[p.get('page_number'),p.get('tag'),p.get('title')]),[['1','male','温柔'],['2','male','温柔']]);
+ const id='abcde12345abcde12345abcde12345aa';
+ await query.fill('https://fish.audio/zh-CN/m/'+id+'/?a=2');
+ assert.equal(await list.inputValue(),'!custom');assert.equal(await el('catalogId').inputValue(),id);
+ await el('addCast').tap();
+ const cast=el('castList').locator('select');
+ assert.equal(await cast.inputValue(),id);assert.equal(await cast.locator('option:checked').textContent(),'自定义音色 1');
+ await el('catalogId').fill('https://example.org/m/'+id);
+ assert.ok(await el('addCast').isDisabled());
+ await el('catalogId').fill(id.toUpperCase());await el('addCast').tap();
+ assert.equal(await el('castCount').textContent(),'1 个音色');
+ await el('catalogId').fill('another-voice');await el('addCast').tap();
+ assert.equal(await cast.last().locator('option:checked').textContent(),'自定义音色 2');
+ assert.equal(requests.length,2);
 }));

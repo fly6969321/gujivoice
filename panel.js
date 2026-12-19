@@ -2,7 +2,7 @@
 import {art,icon,arm,tape,titleNotes,deckNotes} from './art.js';
 export {art,icon};
 export const title='咕叽电台';
-const version='0.5.26';
+const version='0.5.27';
 const button=(id,pic,text,cls='ico')=>`<button type="button" id="${id}" class="${cls}" title="${text}" aria-label="${text}">${icon(pic)}</button>`;
 const expand=(id,name)=>button(id,'expand','放大编辑'+name,'expand');
 const toggle=(id,label)=>`<label class="row setting">${label}<input type="checkbox" id="${id}"></label>`;
@@ -89,11 +89,16 @@ export function mount(){
  <div id="voiceApp" class="row voice-field" hidden><label for="voiceAppId">App ID</label><input id="voiceAppId" aria-label="豆包 App ID" placeholder="使用 API Key 时留空"></div>
  </div>
  <div class="cluster voice-library">
- <div id="voiceFilters" class="row duo" hidden><select id="voiceScope" aria-label="Fish 音色范围"><option value="licensed">授权中文音色</option><option value="public">公开中文音色</option><option value="mine">我的音色</option></select>
- <input id="voiceQuery" aria-label="搜索 Fish 音色" placeholder="按名称搜索"><button id="voiceNext" aria-label="加载更多音色" hidden>更多</button></div>
+ <div id="voiceFilters" class="row duo" hidden><select id="voiceScope" aria-label="Fish 音色范围">
+ <option value="featured">中文配音</option><option value="public">中文热门</option><option value="male">中文男声</option><option value="female">中文女声</option>
+ <option value="character-voice">中文角色</option><option value="narration">中文旁白</option>
+ <option value="licensed">授权中文</option><option value="all">全部语种</option><option value="mine">我的音色</option></select>
+ <input id="voiceQuery" aria-label="搜索 Fish 音色" placeholder="名称或标签" enterkeyhint="search" autocomplete="off"><button id="voiceNext" aria-label="加载更多音色" hidden>更多</button></div>
  <div class="row voice-field"><label for="voiceCatalog">音色库</label>
  <div class="catalog-picker"><select id="voiceCatalog" aria-describedby="voiceCount"></select><small id="voiceCount"></small></div></div>
- <input id="catalogId" aria-label="手动输入音色 ID" placeholder="音色 ID" autocomplete="off" hidden>
+ <div class="row duo" id="customVoice" hidden>
+ <input id="catalogId" aria-label="手动输入音色 ID" placeholder="音色 ID" autocomplete="off" autocapitalize="off" spellcheck="false">
+ <input id="catalogName" aria-label="自定义音色名" placeholder="音色名（选填）" maxlength="48" autocomplete="off"></div>
  <div class="row duo voice-assign"><button id="voiceFetch">拉取音色</button><button id="catalogListen">试听</button><button id="addCast" class="save">加入音色表</button></div>
  </div>
  </div>
