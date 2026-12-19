@@ -1758,22 +1758,29 @@ test('扩展入口与咕叽系列统一，展示版本、图标圆底，键盘�
  }
 }));
 
-test('浅杏色仅点缀配音、素材库、设置，窄屏角色名与音色分行，规则另设一栏',()=>withPanel(async(page,el)=>{
+test('配音、素材库、设置统一标题配色，窄屏角色名与音色分行，规则另设一栏',()=>withPanel(async(page,el)=>{
  await page.setViewportSize({width:320,height:720});
  await page.evaluate(()=>{SillyTavern.getContext().name2='超长的角色名字'.repeat(4)});
  await el('orb').tap();
  for(const night of [false,true]){
    if(night)await el('theme').tap();
-   assert.equal(await el('player').locator('.apricot').count(),0);
+   let heading;
    for(const tab of ['settings','sounds','voices']){
      await page.locator('[data-tab='+tab+']').tap();
-     const heads=await el(tab).evaluate(v=>[...v.querySelectorAll('.card > .section-head,.card > summary')].map(h=>{
-       const css=getComputedStyle(h);
-       return [css.backgroundImage,parseFloat(css.fontSize)];
+     const heads=await el(tab).evaluate(v=>[...v.querySelectorAll(':scope > .card > :is(.section-head,summary)')].map(h=>{
+       const css=getComputedStyle(h),icon=getComputedStyle(h.querySelector('svg'));
+       return {background:css.backgroundImage,ink:css.color,icon:icon.color,edge:getComputedStyle(h.parentElement).borderColor,size:parseFloat(css.fontSize)};
      }));
-     assert.ok(new Set(heads.map(([color])=>color)).size>=2,tab);
-     assert.ok(heads.every(([,size])=>size<=14),tab);
+     assert.ok(heads.length>0&&heads.every(h=>h.size<=14),tab);
+     heading??=heads[0];
+     for(const head of heads)assert.deepEqual(head,heading,tab);
    }
+   assert.notEqual(heading.background,'none');
+   assert.notEqual(heading.icon,heading.ink);
+   assert.notEqual(await el('mixer').locator(':scope > summary').evaluate(v=>getComputedStyle(v).backgroundImage),heading.background);
+   const colors=id=>el(id).evaluate(v=>[getComputedStyle(v).backgroundColor,getComputedStyle(v).color]);
+   assert.deepEqual(await colors('voiceStop'),await colors('quiet'));
+   assert.deepEqual(await colors('narratorListen'),await colors('apiTest'));
  }
  await el('voiceCatalog').selectOption('白桦');await el('addCast').tap();
  assert.equal(await el('castCount').textContent(),'1 个音色');

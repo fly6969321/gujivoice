@@ -2,7 +2,7 @@
 import {art,icon,arm,tape,titleNotes,deckNotes} from './art.js';
 export {art,icon};
 export const title='咕叽电台';
-const version='0.5.15';
+const version='0.5.16';
 const button=(id,pic,text,cls='ico')=>`<button type="button" id="${id}" class="${cls}" title="${text}" aria-label="${text}">${icon(pic)}</button>`;
 const expand=(id,name)=>button(id,'expand','放大编辑'+name,'expand');
 const toggle=(id,label)=>`<label class="row setting">${label}<input type="checkbox" id="${id}"></label>`;
@@ -79,7 +79,7 @@ export function mount(){
  <div class="row"><input id="voiceLine" placeholder="自定义试听句（可选）" aria-label="自定义试听句"><button id="voiceStop">停止试听</button></div>
  <small>关闭配音后仍可提取配乐和音效。台词选「关闭」也会停用角色音色表。分句配音和试听可能计费。</small>
  </div>
- <div class="card apricot">
+ <div class="card">
  <h3 class="section-head">${icon('waves')}语音接口</h3>
  <div class="cluster">
  <div class="voice-tabs"><button data-voice-site="mimo">小米</button><button data-voice-site="doubao">豆包</button><button data-voice-site="fish">Fish Audio</button></div>
@@ -109,7 +109,7 @@ export function mount(){
  <div id="castList"></div>
  <small id="castHint"></small>
  </div>
- <div class="card apricot" id="castRuleCard">
+ <div class="card" id="castRuleCard">
  <h3 class="section-head">${icon('marker')}<label for="castRules">角色匹配规则</label></h3>
  <div class="text-box"><textarea id="castRules" rows="3" placeholder="例：阿宁用茉莉，其他人按性格和语气分配。"></textarea>${expand('expandCastRules','角色匹配规则')}</div>
  </div>
@@ -141,7 +141,7 @@ export function mount(){
  <button id="commitImport" class="save">确认入库</button><div id="pending"></div>
  </div>
  <div id="mine"></div></div>
- <div class="card apricot"><div class="row section-head"><h3>${icon('search')}在线搜索</h3><select id="kind" aria-label="素材类型"><option value="fx">动作音</option><option value="ambient">环境音</option><option value="music">纯音乐</option></select></div>
+ <div class="card"><div class="row section-head"><h3>${icon('search')}在线搜索</h3><select id="kind" aria-label="素材类型"><option value="fx">动作音</option><option value="ambient">环境音</option><option value="music">纯音乐</option></select></div>
  <div class="row"><input id="query" placeholder="如 开门、轻柔钢琴" aria-label="搜索词"><button id="search">在线搜索</button></div>
  <p id="source"></p><div id="found"></div></div>
 
@@ -156,7 +156,7 @@ export function mount(){
  <div class="field-group">${toggle('auto','新回复自动提取并接播')}
  <small>正文生成后开始处理，副 API 和配音服务可能计费。若浏览器拦住声音，轻点播放。</small></div>
  </div>
- <div class="card apricot"><h3 class="section-head">${icon('book')}阅读习惯</h3><div class="field-group">${toggle('doubleTap','双击正文打开随读菜单')}
+ <div class="card"><h3 class="section-head">${icon('book')}阅读习惯</h3><div class="field-group">${toggle('doubleTap','双击正文打开随读菜单')}
  <small>播放时自动跟随高亮。手动滑动可自由翻看，点继续或重新选位置恢复跟随。</small></div>
  </div>
  <details class="card"><summary>${icon('marker')}高亮与正文过滤</summary><div class="fold">
@@ -167,7 +167,7 @@ export function mount(){
  <p>也可写简单正则，如 /^状态栏.*$/gm。预览仅在本地处理。</p>
  <button id="testRead">预览过滤结果</button><pre id="cleanResult" hidden></pre>
  </div></details>
- <details class="card apricot"><summary>${icon('headphones')}空间音效与震动</summary><div class="fold">
+ <details class="card"><summary>${icon('headphones')}空间音效与震动</summary><div class="fold">
  <div class="cluster switches">${toggle('spatial','空间定位')}${toggle('musicSpace','配乐方位')}${toggle('ambientSpace','环境方位')}${toggle('fxSpace','动作方位')}${toggle('reverb','房间混响')}</div>
  <div class="cluster">${toggle('vibration','动作震动')}${range('buzzMs','震动时长',250,10,5)}<button id="buzzTest">测试震动</button></div>
  <p>建议戴耳机。震动需要浏览器和设备支持。</p></div></details>
@@ -182,7 +182,7 @@ export function mount(){
  <input id="model" aria-label="手填副模型" placeholder="手动输入模型名">
  <button id="apiTest">用示例测试副 API</button></div>
  <div class="field-group"><label for="rules">提取提示词</label><div class="text-box"><textarea id="rules" rows="6" aria-label="提取提示词" placeholder="留空保存可恢复默认提示词"></textarea>${expand('expandRules','提取提示词')}</div></div></div>
- <div class="card apricot"><h3 class="section-head">${icon('headphones')}在线音效库</h3><div class="cluster switches">${toggle('net','按副 API 结果联网找音效')}${toggle('useOv','Openverse')}${toggle('useFs','Freesound')}</div>
+ <div class="card"><h3 class="section-head">${icon('headphones')}在线音效库</h3><div class="cluster switches">${toggle('net','按副 API 结果联网找音效')}${toggle('useOv','Openverse')}${toggle('useFs','Freesound')}</div>
  <label>Freesound API Key<input id="fs" type="password" placeholder="填写 Freesound 的 API Key" autocomplete="off"></label>
  ${toggle('keepFs','在本机记住 Freesound Key')}
  <button id="testSound">测试音效库</button><small id="soundTest" role="status" hidden></small>
