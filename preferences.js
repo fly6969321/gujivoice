@@ -8,7 +8,7 @@ export const flags=['enabled','doubleTap','spatial','musicSpace','ambientSpace',
 export const texts=['hiBg','hiInk','readFrom','readTo','omitLines'];
 const ranges={speed:[10,1500],master:[0,100],narratorVolume:[0,100],dialogueVolume:[0,100],music:[0,100],ambient:[0,100],fx:[0,100],
  hiAlpha:[0,100],orbSize:[28,56],buzzMs:[10,250]};
-const keys=[...flags,...texts,...Object.keys(ranges),...Object.keys(fadeDefaults),'tap','follow','auto','readMode','night','rules'];
+const keys=[...flags,...texts,...Object.keys(ranges),...Object.keys(fadeDefaults),'auto','readMode','night','rules'];
 export function portable(cfg){
  return Object.fromEntries(keys.map(k=>[k,cfg[k]]));
 }

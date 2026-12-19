@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {story} from '../score.js';
-import {parseList,stock,voiceList,speechRequest,audioBytes,synthesize} from '../speech.js';
+import {parseList,stock,voiceList,speechRequest,audioBytes,synthesize,doubao3} from '../speech.js';
 import {splitSpeech,Narration} from '../narration.js';
 import {Bank} from '../library.js';
 import {groupOf} from '../assets.js';
@@ -41,7 +41,7 @@ test('三家请求的鉴权、模型、文本、音色与官方端点分别对�
  assert.equal(JSON.parse(speechRequest({...fish,tone:'温柔'},'再见').body).text,'[gentle] 再见');
  assert.throws(()=>speechRequest({...fish,key:''},'再见'),/密钥/);
 });
-test('豆包直连、酒馆代理和转发组件只请求 2.0，旧音色不触发 1.0 请求',async t=>{
+test('豆包默认直连、酒馆代理和转发组件只请求 2.0，旧音色不触发 1.0 请求',async t=>{
  const calls=[];
  t.mock.method(globalThis,'fetch',async(url,opts)=>{calls.push(opts);return audio()});
  for(const route of [{},{proxy:true},{relay:true}]){
@@ -59,6 +59,53 @@ test('豆包直连、酒馆代理和转发组件只请求 2.0，旧音色不触�
  assert.ok(stock.doubao.every(([id])=>id.endsWith('_uranus_bigtts')));
  const list=parseList('doubao','|旧音色 |zh_male_old_mars_bigtts |中文|\n|云舟 2.0\u200b |zh_male_m191_uranus_bigtts\u200b |中文|');
  assert.deepEqual(list,[[dialogue.voice,'云舟']]);
+});
+const v3={provider:'doubao',voice:'multi_male_m191_v3_uranus_bigtts',key:'demo-3',model:doubao3};
+const final3='{"event":"final","is_final":true,"reason":"TTS_STREAM_FINAL_REASON_CLOSED"}';
+const bytes3='{"event":"ready"}\r\n{"event":"audio","audio":"AQ=="}\n{"event":"alignment","text":"测试"}\n{"event":"audio","audio":"AgM="}\n';
+test('豆包 3.0 只发新版协议，语气与正文分开，独立解码各片段',async t=>{
+ const calls=[];
+ t.mock.method(globalThis,'fetch',async(url,opts)=>{calls.push({url,opts});return new Response(bytes3+final3)});
+ for(const proxy of [false,true]){
+   const data=await synthesize({...v3,tone:'低声，温柔',proxy,headers:()=>({'X-CSRF-Token':'test'})},'原句');
+   assert.deepEqual([...new Uint8Array(data)],[1,2,3]);
+   const {url,opts}=calls.at(-1),endpoint='https://voice.cn-beijing.volces.com/api/v3/text-to-speech/'+v3.voice+'/streaming';
+   assert.equal(url,proxy?'/proxy/'+encodeURIComponent(endpoint):endpoint);
+   assert.equal(opts.headers['X-Api-Key'],v3.key);
+   assert.equal(opts.headers['X-CSRF-Token'],proxy?'test':undefined);
+   assert.equal(opts.headers['X-Api-Resource-Id'],undefined);
+   assert.deepEqual(JSON.parse(opts.body),{model_id:'doubao-seed-tts-3.0',text:'原句',output_format:{format:'mp3',sample_rate:24000},voice_settings:{instructions:['低声，温柔']}});
+ }
+ assert.equal(calls.length,2);
+ assert.ok(speechRequest({...v3,voice:'custom/abc#1'},'试听').url.endsWith('/custom%2Fabc%231/streaming'));
+});
+test('豆包跨版本音色、旧鉴权与不支持的组件在发请求前拦截，错误不回退',async t=>{
+ let calls=0;
+ t.mock.method(globalThis,'fetch',async()=>{calls++;return new Response('',{status:403})});
+ for(const conf of [{...v3,voice:dialogue.voice},{...dialogue,voice:v3.voice},{...v3,voice:'..'},{...v3,appId:'old'},{...v3,relay:true}]){
+   await assert.rejects(synthesize(conf,'原句'),/3\.0/);
+ }
+ assert.equal(calls,0);
+ await assert.rejects(synthesize(v3,'原句'),/豆包 3.0 HTTP 403/);assert.equal(calls,1);
+});
+test('豆包 3.0 拒绝截断和异常结束，不在报错中回显服务端正文',async()=>{
+ const read=s=>audioBytes('doubao',new Response(s),doubao3);
+ await assert.rejects(read(bytes3),/未完整/);
+ await assert.rejects(read(bytes3+'{"event":"final","reason":"error"}'),/未完整/);
+ await assert.rejects(read(bytes3+'{"event":"error","error":{"message":"private"}}'),e=>/合成失败/.test(e.message)&&!e.message.includes('private'));
+ await assert.rejects(read(final3),/未返回音频/);
+});
+test('拉取豆包音色按版本隔离，去重且兼容文档转义的连字符，公开列表不带鉴权',async t=>{
+ assert.ok(stock.doubao3.length>=69);assert.equal(new Set(stock.doubao3.map(x=>x[0])).size,stock.doubao3.length);
+ assert.ok(stock.doubao3.every(([id])=>/^multi_(male|female)_[\w-]+_v3_uranus_bigtts$/.test(id)));
+ const items='|云舟 2.0 |'+dialogue.voice+' |中文|\n|云舟 3.0 |'+v3.voice+' |中文|\n|Rory 3.0 |multi_male_motivational\\\\-coach_v3_uranus_bigtts |英文|';
+ const urls=[];
+ t.mock.method(globalThis,'fetch',async(url,opts)=>{
+   urls.push(url);assert.equal(opts.headers,undefined);return new Response(items+'\n'+items);
+ });
+ assert.deepEqual((await voiceList('doubao','no-key',signal,{model:doubao3})).items,[[v3.voice,'云舟'],['multi_male_motivational-coach_v3_uranus_bigtts','Rory']]);
+ assert.deepEqual((await voiceList('doubao','no-key',signal)).items,[[dialogue.voice,'云舟']]);
+ assert.match(urls[0],/voice-list-3-0-1/);assert.match(urls[1],/tone-list-3/);
 });
 test('Fish 限免与付费请求分别提示 402，失败不会切换模型或重发',async t=>{
  const models=[];

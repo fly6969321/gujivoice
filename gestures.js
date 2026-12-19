@@ -4,13 +4,13 @@
 const interval=420;
 const near=(a,b,radius)=>a.id===b.id&&a.floor===b.floor&&Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)<=radius;
 
-export function bindReadingGestures({cfg,eligible,double,single,dismiss}){
- let down,previous,mobile,matched,timer;
+export function bindReadingGestures({cfg,eligible,double,dismiss}){
+ let down,previous,mobile,matched;
  function reset(){
-   clearTimeout(timer);down=previous=mobile=matched=null;
+   down=previous=mobile=matched=null;
  }
  function hit(e,point=e){
-   if(!cfg.enabled||(!cfg.doubleTap&&!cfg.tap)||!point)return;
+   if(!cfg.enabled||!cfg.doubleTap||!point)return;
    const target=e.target?.nodeType===3?e.target.parentElement:e.target;
    const floor=target?.closest?.('#chat .mes[mesid] .mes_text');
    if(!floor||target.closest('a,summary,[contenteditable=true],[role=button],audio,video,label'))return;
@@ -24,19 +24,14 @@ export function bindReadingGestures({cfg,eligible,double,single,dismiss}){
  }
  function tap(e,point,native=false){
    const pair=previous&&point.time-previous.time<=interval&&near(previous,point,38);
-   clearTimeout(timer);
-   // A tap outside the menu only dismisses it, even with paragraph seeking enabled.
+   // A tap outside the menu only dismisses it.
    if(dismiss?.()){consume(e);previous=null;matched=point;return}
-   if(cfg.doubleTap&&(native||pair)){
+   if(native||pair){
      consume(e);previous=null;matched=point;
      double(point,point.id);
      return;
    }
    previous=point;
-   if(!cfg.tap||!document.getSelection()?.isCollapsed)return;
-   const seek=()=>{if(cfg.enabled&&cfg.tap&&point.floor.isConnected&&eligible(point.id,point.target)&&document.getSelection()?.isCollapsed)single(point,point.id)};
-   if(cfg.doubleTap&&(e.type!=='click'||e.detail))timer=setTimeout(seek,interval+10);
-   else seek();
  }
  function begin(e){
    const touch=e.type==='touchstart';
@@ -69,7 +64,6 @@ export function bindReadingGestures({cfg,eligible,double,single,dismiss}){
      return;
    }
    if(e.type==='dblclick'){
-     if(!cfg.doubleTap)return;
      if(matched&&point.time-matched.time<200&&near(matched,point,40)){consume(e);return}
      tap(e,point,true);
    }else tap(e,point);

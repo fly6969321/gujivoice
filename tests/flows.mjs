@@ -84,7 +84,7 @@ test('移动端双击只开菜单，选择指定字播放和继续，关闭总�
    assert.ok(document.querySelector('.guji-floor'));
  }finally{stop()}
 });
-test('仅有触摸事件的浏览器可跳到所点段落，划动、双指和换楼不触发，换聊天容器仍可用',async()=>{
+test('仅有触摸事件的浏览器能双击打开菜单并从选中位置播放，划动、双指和换楼不触发，换聊天容器仍可用',async()=>{
  const original=document.getElementById('chat');
  const replacement=original.cloneNode(true);
  const old=document.caretPositionFromPoint;

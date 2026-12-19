@@ -19,7 +19,7 @@ import {Player,keyOf,clipReport} from './player.js';
 
 const context=()=>globalThis.SillyTavern?.getContext?.();
 const moduleName='gujiGramophone';
-const defaults={...extras,controlsVersion:1,speed:60,readMode:'highlight',site:'',siteModels:{},music:34,ambient:29,fx:55,mb:100,auto:false,follow:false,tap:true,night:false,
+const defaults={...extras,controlsVersion:1,speed:60,readMode:'highlight',site:'',siteModels:{},music:34,ambient:29,fx:55,mb:100,auto:false,night:false,
  ai:false,net:false,useFs:true,useOv:true,disabledGroups:[],base:'',model:'',rules,hidden:[]};
 function messageNode(id){return document.querySelector('#chat .mes[mesid="'+id+'"] .mes_text')}
 function room(){
@@ -100,11 +100,11 @@ function init(){
  },()=>{say('当前浏览器的本地存储不可用，请检查权限');return false});
  let previousFloor=null,active=null,run=null,findCtl=null;
  const queued=new Map();
- let revision=0,autoTimer,followTimer,preview=null,preCtl,previewCtx;
+ let revision=0,autoTimer,preview=null,preCtl,previewCtx;
  const reader=new Reader();
  let chat,observer,resetGestures,selection;
  const menu=$('readMenu');
- let lastPaint=-1,userScroll=0,testCtl,work;
+ let lastPaint=-1,browsingChat=false,testCtl,work;
 
  const autoNetwork=()=>cfg.ai&&cfg.net&&providers(cfg).length>0;
  const player=new Player(cfg,bank,paint);
@@ -329,7 +329,7 @@ function init(){
        active=updated;
      }
      if(!reader.view)reader.attach(active.floor,cfg);
-     reader.draw(at,playing&&menu.hidden&&$('layer').hidden&&performance.now()>=userScroll);
+     reader.draw(at,playing&&menu.hidden&&$('layer').hidden&&!browsingChat);
    }
    const current=p.book?.rows.find(r=>r.end>at)||p.book?.rows.at(-1);
    const header=active?active.id+' 楼'+(current?' · 第 '+current.line+' 段':''):'';
@@ -369,7 +369,7 @@ function init(){
    }
    finishWork(null,reason);
    clearPlan();
-   clearQueue();clearTimeout(followTimer);resetGestures?.();reader.clear();
+   clearQueue();browsingChat=false;resetGestures?.();reader.clear();
    run?.abort();run=null;revision++;active=null;player.interrupt();
    $('play').disabled=$('fresh').disabled=false;paint('stop');
  }
@@ -380,6 +380,7 @@ function init(){
    testCtl?.abort();endPreview();disarm();say('已停止播放');
  }
  function jump(pos){
+   browsingChat=false;
    if(active?.id>=0)close();
    if(player.state==='ended')return start(active?.id,false,false,pos);
    player.seek(pos,true);
@@ -477,8 +478,9 @@ function init(){
    const ver=++revision;
    const valid=()=>!signal.aborted&&ver===revision&&goal.valid();
    if(goal.floor)previousFloor={key:goal.key,id:goal.id};
+   if(!carry||!active)browsingChat=false;
    active=goal;
-   player.interrupt(keep);userScroll=0;
+   player.interrupt(keep);
    if(goal.floor&&!carry)close();
    paint('begin');
    $('play').disabled=true;paintOrb();
@@ -537,7 +539,7 @@ function init(){
    if($('play').disabled)return;
    if(player.state==='playing'){player.pause();say('已暂停，轻点播放继续');return}
    if(player.state==='paused'){
-     endPreview();if(active?.floor)close();await player.resume();say('继续随读');return;
+     endPreview();browsingChat=false;if(active?.floor)close();await player.resume();say('继续随读');return;
    }
    const next=[...queued.keys()].sort((a,b)=>a-b)[0];
    await start(next,false,false,queued.get(next)?.offset??null);
@@ -585,11 +587,11 @@ function init(){
  }
  toggleTheme();
  $('theme').onclick=()=>{cfg.night=!cfg.night;toggleTheme();redraw();persist()};
- const checks=[...flags,'auto','ai','net','useFs','useOv','tap','follow'],fields=[...texts,'base','key','fs','rules'];
+ const checks=[...flags,'auto','ai','net','useFs','useOv'],fields=[...texts,'base','key','fs','rules'];
  for(const k of checks)$(k).checked=cfg[k];
  for(const k of fields)$(k).value=cfg[k];
- for(const k of ['doubleTap','tap','follow'])$(k).onchange=()=>{
-   cfg[k]=$(k).checked;
+ $('doubleTap').onchange=()=>{
+   cfg.doubleTap=$('doubleTap').checked;
    resetGestures();prefs.refresh();persist();
  };
  const prefs=bindPreferences({$,cfg,persist,entry,guard,say,apply(data){
@@ -919,10 +921,6 @@ function init(){
    }
  });
  root.addEventListener('keydown',e=>{if(e.key==='Escape'){closeTrim();endPreview()}});
- function canSeek(){
-   return cfg.enabled&&$('layer').hidden&&menu.hidden&&active?.id>=0&&active.valid()&&
-     ['playing','paused'].includes(player.state)&&reader.view&&reader.connected();
- }
  if(globalThis.MutationObserver){
    observer=new MutationObserver(changes=>{
      for(const change of changes){
@@ -969,7 +967,6 @@ function init(){
    const at=pointInFloor(floor,e);
    if(at==null){warn('请双击可读的剧情正文');return}
    document.getSelection()?.removeAllRanges();
-   clearTimeout(followTimer);
    selection={goal,at,point:{clientX:e.clientX,clientY:e.clientY}};
    refreshReadMenu();
  }
@@ -991,7 +988,7 @@ function init(){
      return;
    }
    if(same&&$('play').disabled)return;
-   userScroll=0;
+   browsingChat=false;
    if(button.id==='menuFresh')return start(goal.id,true);
    const offset=button.id==='menuHere'?at:0;
    if(same&&['playing','paused'].includes(player.state)){
@@ -1002,7 +999,7 @@ function init(){
  entry.addEventListener('click',dismissMenu);
  for(const type of ['pointerdown','touchstart'])document.addEventListener(type,e=>{
    if(!selection||e.composedPath().includes(menu))return;
-   // Taps on readable text are consumed by the gesture handler, before seeking.
+   // The gesture handler dismisses the menu on taps inside readable text.
    const text=e.target.closest?.('#chat .mes[mesid] .mes_text');
    if(!text||e.target.closest('a,summary,[contenteditable=true],[role=button],audio,video,label')||
      !readable(Number(text.closest('.mes').getAttribute('mesid')),e.target))dismissMenu();
@@ -1018,32 +1015,15 @@ function init(){
    const m=context().chat[id];
    return m&&!m.is_user&&!m.is_system;
  }
- const resetInput=bindReadingGestures({
-   cfg,eligible:readable,dismiss:dismissMenu,double:guard(showReadMenu),
-   single(e,id){
-     if(active?.id!==id||!canSeek()||reader.floor.node!==e.floor)return;
-     const at=pointInFloor({...reader.floor,runs:reader.runs},e);
-     if(at==null)return;
-     const row=reader.floor.book.rows.find(r=>r.end>at);
-     if(row){clearTimeout(followTimer);player.seek(row.start,true)}
-   }
- });
- resetGestures=()=>{clearTimeout(followTimer);dismissMenu();resetInput()};
+ const resetInput=bindReadingGestures({cfg,eligible:readable,dismiss:dismissMenu,double:guard(showReadMenu)});
+ resetGestures=()=>{dismissMenu();resetInput()};
+ // Browsing never seeks or starts another synthesis. Only explicit playback
+ // controls reattach the viewport, even when another floor queues up.
  for(const name of ['touchmove','wheel'])document.addEventListener(name,e=>{
-   if(chat?.contains(e.target))userScroll=performance.now()+1200;
+   if(active&&$('layer').hidden&&chat?.contains(e.target))browsingChat=true;
  },{passive:true,capture:true});
  document.addEventListener('scroll',e=>{
    if(e.target===document||e.target===chat)dismissMenu();
-   if(e.target!==chat)return;
-   if(!cfg.follow||performance.now()>userScroll||!canSeek())return;
-   clearTimeout(followTimer);
-   const floor=active;
-   followTimer=setTimeout(()=>{
-     if(!cfg.follow||active!==floor||!canSeek())return;
-     const box=chat.getBoundingClientRect(),y=box.top+box.height*.38;
-     const row=reader.lineAtHeight(y,box.bottom);
-     if(row&&Math.abs(player.position-row.start)>Math.max(35,cfg.speed/10))player.seek(row.start);
-   },320);
  },{passive:true,capture:true});
  const events=c.eventTypes||c.event_types;
  const on=(key,cb)=>{if(events?.[key])c.eventSource?.on(events[key],cb)};

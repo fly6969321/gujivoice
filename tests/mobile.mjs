@@ -136,47 +136,63 @@ test('小鸡只打开面板，双击正文选择指定字，暂停、继续和�
    assert.equal(await page.locator('.guji-floor').count(),1);
 }));
 
-test('轻点只在本楼随读时跳段，兼容换行和主题容器，暂停时不续播',()=>withPanel(async(page,el)=>{
- const state=()=>page.evaluate(()=>GujiGramophone.getProgress());
- await page.evaluate(()=>{
-   document.querySelector('.mes_text').innerHTML='<p>开头。<br><b>同段换行。</b></p><div>末段文字。</div>';
- });
- const second=page.locator('.mes_text b'),third=page.locator('.mes_text div');
- await third.tap();await page.waitForTimeout(500);assert.equal((await state()).state,'idle');
- await el('orb').tap();await el('play').tap();
- await page.waitForFunction(()=>GujiGramophone.getProgress().state==='playing');
- await second.tap();await page.waitForTimeout(500);
- assert.equal(Math.floor((await state()).position),3);
- await el('orb').tap();await el('play').tap();await el('close').tap();
- await third.tap();await page.waitForTimeout(500);
- assert.equal((await state()).position,8);assert.equal((await state()).state,'paused');
- await el('orb').tap();await page.locator('[data-tab=settings]').tap();
- await el('tap').uncheck();await el('close').tap();
- await second.tap();await page.waitForTimeout(500);assert.equal((await state()).position,8);
+test('旧版定位偏好失效，轻点不跳段，滚动后不拉回，继续和双击选位置恢复跟随',()=>withPanel(async(page,el)=>{
+ await page.evaluate(()=>localStorage.setItem('preferences',JSON.stringify({tap:true,follow:true,speed:120})));
  await page.reload();await el('orb').tap();await page.locator('[data-tab=settings]').tap();
- assert.equal(await el('tap').isChecked(),false);
-}));
-test('滑动校准仅在启用并手动滚动后对准当前楼层可读段落',()=>withPanel(async(page,el)=>{
+ for(const id of ['tap','follow'])assert.equal(await el(id).count(),0);
+ assert.ok(await el('doubleTap').isChecked());
+ await el('save').tap();
+ const saved=await page.evaluate(()=>JSON.parse(localStorage.preferences));
+ assert.ok(!('tap' in saved||'follow' in saved));
  await page.evaluate(()=>{
-   document.querySelector('.mes_text').innerHTML=Array.from({length:40},(_,i)=>'<div>段落'+String(i).padStart(2,'0')+'。</div>').join('');
+   const msg=document.querySelector('.mes_text'),chat=document.getElementById('chat');
+   chat.style.height='320px';
+   msg.innerHTML=Array.from({length:80},(_,i)=>'<p>这是第'+i+'段正文。</p>').join('');
+   SillyTavern.getContext().chat[0].mes=msg.innerText;
  });
- const at=()=>page.evaluate(()=>Math.floor(GujiGramophone.getProgress().position));
- const scroll=async n=>{
-   await page.evaluate(n=>{
-     const chat=document.getElementById('chat'),row=document.querySelectorAll('.mes_text div')[n];
-     const box=chat.getBoundingClientRect();
-     chat.dispatchEvent(new Event('touchmove',{bubbles:true}));
-     chat.scrollTop+=row.getBoundingClientRect().top+20-box.top-box.height*.38;
-   },n);
-   await page.waitForTimeout(470);
+ const progress=()=>page.evaluate(()=>GujiGramophone.getProgress());
+ const y=()=>page.locator('#chat').evaluate(v=>v.scrollTop);
+ const swipe=async()=>{
+   const session=await page.context().newCDPSession(page);
+   const touch=(type,y)=>session.send('Input.dispatchTouchEvent',{type,touchPoints:y?[{x:130,y}]:[]});
+   await touch('touchStart',350);
+   for(let i=1;i<=12;i++){
+     await touch('touchMove',350-i*22);await page.waitForTimeout(18);
+   }
+   await page.waitForTimeout(180);await touch('touchEnd');await session.detach();
  };
- await el('orb').tap();await el('play').tap();
+ await page.locator('[data-tab=player]').tap();await el('play').tap();
  await page.waitForFunction(()=>GujiGramophone.getProgress().state==='playing');
- await scroll(14);assert.equal(await at(),0);
- await el('orb').tap();await page.locator('[data-tab=settings]').tap();
- await el('follow').check();await el('close').tap();
- await scroll(20);assert.equal(await at(),100);
- await scroll(21);assert.equal(await at(),100);
+ await page.locator('.mes_text p').nth(3).tap();await page.waitForTimeout(520);
+ assert.ok((await progress()).position<5);
+ await swipe();const manual=await y(),before=await progress();
+ assert.ok(manual>150);
+ await page.waitForTimeout(1950);
+ const after=await progress();
+ assert.equal(await y(),manual);assert.ok(after.position>before.position&&after.position<before.position+8);
+ await el('orb').tap();await el('play').tap();
+ assert.equal((await progress()).state,'paused');await el('play').tap();
+ await page.waitForFunction(()=>document.querySelector('#chat').scrollTop<100);
+ await swipe();assert.ok(await y()>150);
+ const para=page.locator('.mes_text p').nth(5);
+ await para.tap();await para.tap();await el('menuStart').tap();
+ await page.waitForFunction(()=>document.querySelector('#chat').scrollTop<100);
+ assert.ok((await progress()).position<4);
+}));
+test('正常播放跨过可见区底部时继续自动跟随高亮',()=>withPanel(async(page,el)=>{
+ await page.evaluate(()=>{
+   const msg=document.querySelector('.mes_text');
+   document.querySelector('#chat').style.height='190px';
+   msg.innerHTML='<p>看。</p>'.repeat(100);SillyTavern.getContext().chat[0].mes=msg.innerText;
+ });
+ await el('orb').tap();await el('speed').fill('480');await el('speed').blur();await el('play').tap();
+ await page.waitForFunction(()=>document.querySelector('#chat').scrollTop>100);
+ const visible=await page.evaluate(()=>{
+   const chat=document.querySelector('#chat').getBoundingClientRect();
+   const r=[...CSS.highlights.get('guji-current')][0].getBoundingClientRect();
+   return r.top>=chat.top&&r.bottom<=chat.bottom;
+ });
+ assert.ok(visible);
 }));
 
 test('手机原生选文件支持声临其境预设、列表和重新选同一份文件，下载确认后刷新仍可试听',()=>withPanel(async(page,el)=>{
@@ -437,6 +453,86 @@ test('豆包 2.0 提示重选旧版手填音色，更新后旁白和台词分别
  await page.locator('[data-tab=player]').tap();await el('play').tap();
  await page.waitForFunction(()=>played.length===2);
  assert.deepEqual(calls,[['seed-tts-2.0','zh_female_vv_uranus_bigtts','天亮了。'],['seed-tts-2.0','zh_male_m191_uranus_bigtts','早安。']]);
+}));
+
+test('豆包 3.0 切换音色库，保留两版角色和密钥，刷新后试听与正文走新版接口',()=>withPanel(async(page,el)=>{
+ const model2='seed-tts-2.0',model3='doubao-seed-tts-3.0',calls=[];
+ const old='zh_male_m191_uranus_bigtts',n='multi_female_zhixingnv_v3_uranus_bigtts',d='multi_male_taocheng_v3_uranus_bigtts';
+ const headers={'access-control-allow-origin':'*'},audio=wav();
+ await page.route('https://voice.cn-beijing.volces.com/**',r=>{
+   const req=r.request();
+   if(req.method()==='OPTIONS')return r.fulfill({status:204,headers:{...headers,'access-control-allow-methods':'POST','access-control-allow-headers':req.headers()['access-control-request-headers']}});
+   const body=req.postDataJSON();
+   calls.push([new URL(req.url()).pathname,req.headers()['x-api-key'],body.model_id,body.text]);
+   const events=[{event:'ready'},...[audio.subarray(0,1234),audio.subarray(1234)].map(v=>({event:'audio',audio:v.toString('base64')})),
+     {event:'final',is_final:true,reason:'TTS_STREAM_FINAL_REASON_CLOSED'}];
+   return r.fulfill({headers,contentType:'application/x-ndjson',body:events.map(v=>JSON.stringify(v)).join('\n')});
+ });
+ const tab=async()=>{await el('orb').tap();await page.locator('[data-tab=voices]').tap()};
+ const select=model=>el('doubaoModel').selectOption(model),list=el('voiceCatalog'),name=el('castList').locator('input').first();
+ await tab();await el('voiceOn').check();
+ for(const role of ['narrator','dialogue'])await el(role+'Service').selectOption('doubao');
+ assert.equal(await el('doubaoModel').inputValue(),model2);
+ await el('voiceAppId').fill('app2');await el('voiceKey').fill('token2');
+ await list.selectOption(old);await el('setNarrator').tap();await el('addCast').tap();await name.fill('旧角色');
+ await select(model3);
+ assert.equal(await el('voiceKey').inputValue(),'');
+ assert.ok(await el('voiceApp').isHidden());assert.ok(await el('voiceRelay').isDisabled());
+ assert.equal(await el('castList').locator('strong').count(),0);
+ assert.equal(await list.locator('option').count(),69);
+ for(const id of ['voiceCatalog','narratorVoice','dialogueVoice']){
+   assert.equal(await el(id).locator('option[value="'+old+'"]').count(),0);
+ }
+ assert.equal(await el('dialogueService').locator('option:checked').textContent(),'豆包 3.0');
+ await el('voiceKey').fill('key3');await list.selectOption(n);await el('setNarrator').tap();
+ await list.selectOption(d);await el('setDialogue').tap();await el('addCast').tap();await name.fill('新角色');
+ for(const width of [320,390,430]){
+   await page.setViewportSize({width,height:780});
+   assert.ok(await el('pages').evaluate(v=>v.scrollWidth<=v.clientWidth));
+ }
+ await select(model2);
+ assert.equal(await el('voiceAppId').inputValue(),'app2');assert.equal(await el('voiceKey').inputValue(),'token2');
+ assert.equal(await name.inputValue(),'旧角色');assert.equal(await el('narratorVoice').inputValue(),old);
+ assert.equal(await list.locator('option[value="'+n+'"]').count(),0);
+ await select(model3);await page.reload();await tab();
+ assert.equal(await el('doubaoModel').inputValue(),model3);
+ assert.equal(await el('narratorVoice').inputValue(),n);assert.equal(await el('dialogueVoice').inputValue(),d);
+ assert.equal(await name.inputValue(),'新角色');assert.equal(await el('voiceKey').inputValue(),'key3');
+ await el('voiceLine').fill('试听。');await el('narratorListen').tap();await page.waitForFunction(()=>played.length===1);
+ await page.reload();await page.evaluate(()=>{
+   const text='天亮了。“早安。”';
+   document.querySelector('.mes_text').textContent=text;SillyTavern.getContext().chat[0].mes=text;GujiGramophone.open();
+ });
+ await page.locator('[data-tab=player]').tap();await el('play').tap();await page.waitForFunction(()=>played.length===2);
+ const expected=(id,text)=>['/api/v3/text-to-speech/'+id+'/streaming','key3',model3,text];
+ assert.deepEqual(calls,[expected(n,'试听。'),expected(n,'天亮了。'),expected(d,'早安。')]);
+}));
+
+test('豆包 3.0 可沿用 API Key，刷新音色只更新当前模型，不改变其他服务',()=>withPanel(async(page,el)=>{
+ const urls=[],id='multi_female_example_v3_uranus_bigtts',old='zh_female_example_uranus_bigtts';
+ await page.route('https://docs.volcengine.com/**',r=>{
+   urls.push(r.request().url());
+   return r.fulfill({headers:{'access-control-allow-origin':'*'},body:'|新声音 |'+id+' |中文|\n|旧声音 |'+old+' |中文|'});
+ });
+ await el('orb').tap();await page.locator('[data-tab=voices]').tap();
+ await el('addCast').tap();await el('dialogueService').selectOption('doubao');
+ await el('voiceKey').fill('shared-key');await el('doubaoModel').selectOption('doubao-seed-tts-3.0');
+ assert.equal(await el('voiceKey').inputValue(),'shared-key');
+ await el('voiceFetch').tap();await el('voiceStatus').filter({hasText:'已拉取'}).waitFor();
+ assert.match(urls[0],/voice-list-3-0-1/);
+ const count=(list,v)=>el(list).locator('option[value="'+v+'"]').count();
+ for(const list of ['voiceCatalog','dialogueVoice']){
+   assert.equal(await count(list,id),1);assert.equal(await count(list,old),0);
+ }
+ assert.equal(await el('narratorVoice').inputValue(),'茉莉');
+ assert.match(await el('castList').textContent(),/小米/);
+ await el('doubaoModel').selectOption('seed-tts-2.0');
+ assert.equal(await count('voiceCatalog',id),0);
+ await el('voiceFetch').tap();await el('voiceStatus').filter({hasText:'已拉取'}).waitFor();
+ assert.match(urls[1],/tone-list-3/);
+ assert.equal(await count('voiceCatalog',old),1);assert.equal(await count('voiceCatalog',id),0);
+ await el('doubaoModel').selectOption('doubao-seed-tts-3.0');
+ assert.equal(await count('voiceCatalog',id),1);assert.equal(await count('voiceCatalog',old),0);
 }));
 
 test('Fish 旧版默认模型升级为限免，手动选择付费后刷新保留',()=>withPanel(async(page,el)=>{

@@ -84,8 +84,11 @@ export function mount(){
  </div>
  <div class="card">
  <h3>语音接口</h3>
- <div class="voice-tabs"><button data-voice-site="mimo">小米</button><button data-voice-site="doubao">豆包 2.0</button><button data-voice-site="fish">Fish Audio</button></div>
+ <div class="voice-tabs"><button data-voice-site="mimo">小米</button><button data-voice-site="doubao">豆包</button><button data-voice-site="fish">Fish Audio</button></div>
+ <div id="voiceDoubao" class="row voice-catalog" hidden><label for="doubaoModel">合成模型</label>
+ <select id="doubaoModel"><option value="seed-tts-2.0">豆包 2.0</option><option value="doubao-seed-tts-3.0">豆包 3.0</option></select></div>
  <input type="password" autocomplete="off" id="voiceKey" aria-label="配音接口密钥">
+ <small id="doubaoHint" hidden>3.0 只用 API Key，支持直连和酒馆内置代理。</small>
  <div id="voiceApp" hidden><input id="voiceAppId" aria-label="豆包 App ID" placeholder="App ID（用 API Key 时留空）"></div>
  <div id="voiceFish" class="voice-picker" hidden>
  <div class="row duo"><select id="voiceModel" aria-label="Fish 合成模型"><option value="s3-pro-free">限免 · s3-pro-free</option><option value="s3-pro">付费 · s3-pro</option><option value="s2.1-pro">付费 · s2.1-pro</option><option value="s2-pro">付费 · s2-pro</option></select>
@@ -147,9 +150,9 @@ export function mount(){
  ${toggle('auto','新回复自动提取并接播')}
  <small>正文生成完就开始处理。副 API 和配音服务可能计费。若浏览器拦住声音，轻点播放。</small>
  </div>
- <div class="card"><h3>阅读习惯</h3>${toggle('doubleTap','双击正文打开随读菜单')}${toggle('tap','轻点正文跳到段首')}${toggle('follow','滑动停下后校准进度')}
- <small>播放或暂停时，收起面板，轻点本楼正文可跳段。开启校准后，大幅滑动会让进度跟到屏幕中上方的段落。</small>
-</div>
+ <div class="card"><h3>阅读习惯</h3>${toggle('doubleTap','双击正文打开随读菜单')}
+ <small>播放时自动跟随高亮。手动滑动可自由翻看，点继续或重新选位置恢复跟随。</small>
+ </div>
  <details class="card"><summary>高亮与正文过滤</summary><div class="fold">
  <div class="row duo"><label>高亮底色<input id="hiBg" type="color"></label><label>字色<input id="hiInk" type="color"></label></div>
  ${range('hiAlpha','不透明度',100)}
@@ -184,7 +187,7 @@ export function mount(){
  <input id="prefsFile" type="file" accept=".json" hidden><p>仅备份阅读、声音设置与提示词。导入保留原有站点、模型及密钥。</p>
  <pre id="logs">暂无记录</pre><button id="clearLogs">清空记录</button></div></details>
  <p>酒馆站点沿用酒馆的密钥。手填模型密钥仅当前标签页有效。其他设置和素材独立保存。</p>
- <small>咕叽留声机 0.5.11</small>
+ <small>咕叽留声机 0.5.12</small>
  </article></div>
  <div id="notice" role="status">双击正文选择播放位置</div>
  </section></div>

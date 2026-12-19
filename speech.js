@@ -2,6 +2,8 @@ import {toneOf,fishCue} from './tone.js';
 import {stock} from './voices.js';
 
 export const providers={mimo:'小米 MiMo',doubao:'豆包 2.0',fish:'Fish Audio'};
+export const doubao2='seed-tts-2.0',doubao3='doubao-seed-tts-3.0';
+export const providerName=(provider,model)=>provider==='doubao'&&model===doubao3?'豆包 3.0':providers[provider];
 export const legacyDoubaoVoice=id=>/_mars_bigtts\s*$/i.test(id);
 export const fishFreeModel='s3-pro-free';
 const endpoints={
@@ -11,15 +13,18 @@ const endpoints={
 };
 const docs={
  mimo:'https://mimo.mi.com/docs/zh-CN/api/audio/tts-post',
- doubao:'https://docs.volcengine.com/docs/doubao-voice/tone-list-3?lang=zh'
+ doubao:'https://docs.volcengine.com/docs/doubao-voice/tone-list-3?lang=zh',
+ doubao3:'https://docs.volcengine.com/docs/doubao-voice/voice-list-3-0-1?lang=zh'
 };
-export function parseList(provider,text){
+export function parseList(provider,text,model){
  const names=new Map();
  if(provider==='doubao'){
-   // The official table is embedded as Markdown in the page.
-   const table=text.replace(/[\u200b-\u200d\ufeff]/g,'');
-   for(const m of table.matchAll(/\|([^|\n]{1,32}?)\s*\|\s*((?:zh|en)_(?:female|male)_\w+_uranus_bigtts)\s*\|/g)){
-     names.set(m[2],m[1].trim().replace(/\s*2\.0$/,''));
+   // Embedded Markdown escapes hyphens in a few public voice IDs.
+   const table=text.replace(/[\u200b-\u200d\ufeff]/g,'').replace(/\\+-/g,'-');
+   const v3=model===doubao3;
+   for(const m of table.matchAll(/\|([^|\n]{1,48}?)\s*\|\s*((?:zh|en|multi)_(?:female|male)_[\w-]+_uranus_bigtts)\s*\|/g)){
+     if(v3!==m[2].startsWith('multi_')||v3!==m[2].endsWith('_v3_uranus_bigtts'))continue;
+     names.set(m[2],m[1].trim().replace(v3?/\s*3\.0$/:/\s*2\.0$/,''));
    }
  }else if(provider==='mimo'){
    // The default value can appear in its own row before the full list.
@@ -52,9 +57,10 @@ export async function voiceList(provider,key,signal,config={}){
  const options={signal:AbortSignal.any([signal,AbortSignal.timeout(18000)]),credentials:'omit',referrerPolicy:'no-referrer'};
  if(provider!=='fish'){
    if(!Object.hasOwn(docs,provider))throw Error('未知配音服务');
-   const res=await request(docs[provider],options,config);
+   const doc=provider==='doubao'&&config.model===doubao3?'doubao3':provider;
+   const res=await request(docs[doc],options,config);
    if(!res.ok)throw Error('无法更新，已保留原列表');
-   return {items:parseList(provider,await res.text())};
+   return {items:parseList(provider,await res.text(),config.model)};
  }
  key=cleanKey(key);
  if(!key)throw Error('请先填写 Fish Audio API Key');
@@ -75,8 +81,8 @@ export async function voiceList(provider,key,signal,config={}){
 export function speechRequest({provider,key,voice,appId,model,tone},text){
  if(!Object.hasOwn(endpoints,provider))throw Error('请选择配音服务');
  key=cleanKey(key);
- if(!key)throw Error('请填写'+providers[provider]+'密钥');
- if(!voice)throw Error('请选择'+providers[provider]+'音色');
+ if(!key)throw Error('请填写'+providerName(provider,model)+'密钥');
+ if(!voice)throw Error('请选择'+providerName(provider,model)+'音色');
  if(!text?.trim())throw Error('朗读内容为空');
  const headers={'Content-Type':'application/json'};
  const style=toneOf(tone);
@@ -86,14 +92,25 @@ export function speechRequest({provider,key,voice,appId,model,tone},text){
    headers['api-key']=key;
    data={model:'mimo-v2.5-tts',messages:[{role:'assistant',content:text}],audio:{voice,format:'wav'},stream:false};
    if(instruction)data.messages.unshift({role:'user',content:instruction});
+ }else if(provider==='doubao'&&model===doubao3){
+   if(appId)throw Error('豆包 3.0 请使用 API Key');
+   if(legacyDoubaoVoice(voice)||/^(zh|en)_.*_uranus_bigtts$/i.test(voice))throw Error('请重选豆包 3.0 音色');
+   if(!voice.trim()||voice==='.'||voice==='..')throw Error('请检查豆包 3.0 音色 ID');
+   const url='https://voice.cn-beijing.volces.com/api/v3/text-to-speech/'+encodeURIComponent(voice)+'/streaming';
+   headers['X-Api-Key']=key;
+   data={text,model_id:doubao3,output_format:{format:'mp3',sample_rate:24000}};
+   if(style)data.voice_settings={instructions:[style]};
+   return {url,headers,body:JSON.stringify(data)};
  }else if(provider==='doubao'){
+   if(model&&model!==doubao2)throw Error('请选择豆包 2.0 或 3.0 模型');
+   if(/_v3_uranus_bigtts$/i.test(voice))throw Error('请切换到豆包 3.0 或重选 2.0 音色');
    if(legacyDoubaoVoice(voice))throw Error('当前为豆包 1.0 音色，请在配音页重选 2.0 音色');
    if(appId){
      headers['X-Api-App-Key']=appId;
      headers['X-Api-Access-Key']=key;
    }else headers['X-Api-Key']=key;
    // The resource header selects the model for public voices, independently of auth.
-   headers['X-Api-Resource-Id']='seed-tts-2.0';
+   headers['X-Api-Resource-Id']=doubao2;
    headers['X-Api-Request-Id']=crypto.randomUUID?.()||'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{
      const r=crypto.getRandomValues(new Uint8Array(1))[0]&15;
      return (c==='x'?r:r&3|8).toString(16);
@@ -116,7 +133,7 @@ function httpError(provider,status,model){
    return Error('Fish Audio · '+model+' · HTTP 402 · '+hint);
  }
  const hint=({400:'检查音色与请求参数',401:'检查密钥',402:'检查账户余额',403:'检查密钥与音色权限',429:'请求过多或额度不足'})[status];
- return Error(providers[provider]+' HTTP '+status+(hint?' · '+hint:''));
+ return Error(providerName(provider,model)+' HTTP '+status+(hint?' · '+hint:''));
 }
 function decodeBase64(str){
  const bytes=atob(str.replace(/^data:audio\/[^,]+,/,''));
@@ -127,7 +144,7 @@ export async function audioBytes(provider,res,model){
  const type=res.headers.get('content-type')||'';
  if(/^audio\//i.test(type)||provider==='fish'&&!/json|^text\//i.test(type)){
    const buf=await res.arrayBuffer();
-   if(!buf.byteLength)throw Error(providers[provider]+' 返回空音频');
+   if(!buf.byteLength)throw Error(providerName(provider,model)+' 返回空音频');
    return buf;
  }
  if(provider==='mimo'){
@@ -138,17 +155,31 @@ export async function audioBytes(provider,res,model){
  if(provider==='fish')throw Error('Fish 未返回音频，请检查模型和音色 ID');
  // Doubao returns independent base64 fragments. Padding can occur in every
  // fragment, so concatenate the decoded bytes, never the encoded strings.
- const chunks=[];
+ const chunks=[],v3=model===doubao3;
+ let complete=false;
  for(const raw of (await res.text()).split(/\r?\n|(?<=\})\s*(?=\{)/)){
    const line=raw.trim().replace(/^data:\s*/,'');
    if(!line||line==='[DONE]'||/^(?:event|id|retry):|^:/.test(line))continue;
    let part;
    try{part=JSON.parse(line)}catch{throw Error('豆包音频流格式异常')}
+   if(v3){
+     if(part.event==='error'||part.error)throw Error('豆包 3.0 合成失败，请检查密钥、音色和模型权限');
+     if(part.event==='final'){
+       complete=part.reason==='TTS_STREAM_FINAL_REASON_CLOSED'&&part.is_final!==false;
+       break;
+     }
+     if(part.event==='audio'){
+       if(!part.audio)throw Error('豆包 3.0 音频片段为空');
+       chunks.push(decodeBase64(part.audio));
+     }
+     continue;
+   }
    if(part.code!=null&&![0,20000000].includes(Number(part.code))){
      throw Error('豆包返回 '+String(part.code).replace(/\D/g,'').slice(0,10)+'，请检查鉴权、额度及音色权限');
    }
    if(typeof part.data==='string'&&part.data)chunks.push(decodeBase64(part.data));
  }
+ if(v3&&!complete)throw Error('豆包 3.0 音频流未完整返回');
  if(!chunks.length)throw Error('豆包未返回音频，请检查音色权限');
  const result=new Uint8Array(chunks.reduce((n,x)=>n+x.length,0));
  let at=0;
@@ -162,6 +193,7 @@ export async function synthesize(config,text,signal=new AbortController().signal
  try{
    let res;
    if(config.relay&&config.provider!=='fish'){
+     if(config.provider==='doubao'&&config.model===doubao3)throw Error('豆包 3.0 请选择直连或酒馆内置代理');
      // Only used when explicitly selected by the user. The existing server
      // component implements Xiaomi and Doubao but does not accept arbitrary URLs.
      const auth=new Headers(config.headers?.()||{});
@@ -172,11 +204,11 @@ export async function synthesize(config,text,signal=new AbortController().signal
      res=await fetch('/api/plugins/jiji-music/speech',{...options,credentials:'same-origin',headers:auth,body:JSON.stringify(payload)});
      if(res.status===404)throw Error('未找到咕叽音乐服务端组件，请切换连接方式');
    }else res=await request(url,options,config);
-   return await audioBytes(config.provider,res,headers.model);
+   return await audioBytes(config.provider,res,headers.model||config.model);
  }catch(e){
    signal.throwIfAborted();
-   if(e.name==='TypeError')throw Error(providers[config.provider]+' 连接失败，请检查网络或在配音页切换连接方式');
-   if(e.name==='TimeoutError')throw Error(providers[config.provider]+' 合成超时');
+   if(e.name==='TypeError')throw Error(providerName(config.provider,config.model)+' 连接失败，请检查网络或在配音页切换连接方式');
+   if(e.name==='TimeoutError')throw Error(providerName(config.provider,config.model)+' 合成超时');
    throw e;
  }
 }

@@ -202,22 +202,6 @@ export class Reader{
    this.view=globalThis.CSS?.highlights&&globalThis.Highlight?highlights(cfg.readMode):spans(this.runs,cfg.readMode);
    this.index=0;this.initialized=false;
  }
- // Use the same readable text ranges as the highlighter. A single element
- // can hold several paragraphs separated by <br> or literal line breaks.
- lineAtHeight(y,bottom){
-   const range=document.createRange();
-   for(const run of this.runs){
-     if(run.parts){
-       range.setStartBefore(run.parts[0]);range.setEndAfter(run.parts.at(-1));
-     }else{
-       range.setStart(run.node,run.offsets[0]);range.setEnd(run.node,run.endOffset);
-     }
-     const box=range.getBoundingClientRect?.();
-     if(!box?.height||box.bottom<y)continue;
-     if(box.top<=bottom)return run.row;
-     break;
-   }
- }
  connected(){
    const run=this.runs[this.index];
    return this.floor?.node.isConnected&&this.floor.node.contains(run.parts?.[1]||run.node);

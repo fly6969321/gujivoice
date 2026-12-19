@@ -129,6 +129,10 @@ test('模拟酒馆实际面板，拉取竞态、独立副模型、调速和楼�
    play.click();await flush();assert.equal(player.state,'playing');
    assert.equal(fired.length,0);
    node.querySelector('strong').click();
+   assert.equal(current(),'🌸');assert.deepEqual(fired,[]);
+   node.querySelector('strong').click();
+   assert.equal(el('readMenu').hidden,false);assert.deepEqual(fired,[]);
+   el('menuHere').click();await flush();
    assert.equal(current(),'敲');assert.deepEqual(fired,['knock']);
    assert.equal(ctx.chat[1].mes,article);
    stop.click();assert.equal(CSS.highlights.size,0);assert.equal(node.innerHTML,original);
