@@ -4,9 +4,9 @@
  --soft:#e1f0ec;--track:#d8e8e4;--tint:#d2ebe6;--bar:#5d9f98;--faint:#eff6f2;
  --cream:#fff0d9;--gold:#8e562f;--gold-line:#eed6b7;--shade:#2249470a;
  --ribbon:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 340 42%22 preserveAspectRatio=%22none%22 fill=%22none%22 stroke=%22white%22%3E%3Cpath fill=%22white%22 stroke=%22none%22 opacity=%22.15%22 d=%22M92 42C155 42 185 0 221 9S303 50 340 19V42Z%22/%3E%3Cpath opacity=%22.72%22 d=%22M119 44C170 45 183 6 213 19S259 42 329 -4%22/%3E%3Cpath opacity=%22.54%22 d=%22M111 43C166 45 183 17 209 23S258 42 315 -4%22/%3E%3Cpath opacity=%22.37%22 d=%22M135 44C166 42 183 -5 220 13S267 43 340 5%22/%3E%3C/svg%3E");
- --section:radial-gradient(ellipse 54% 125% at 28% 130%,#ffe5aa,transparent 80%),
-   radial-gradient(ellipse 52% 170% at 87% 112%,#82d0be,transparent 78%),
-   linear-gradient(108deg,#ffc18c 4%,#ffdbac 20%,#bce8d7 58%,#87d8cb);
+ --section:radial-gradient(ellipse 54% 125% at 28% 130%,#fcefcd,transparent 80%),
+   radial-gradient(ellipse 52% 170% at 87% 112%,#b7e3d7,transparent 78%),
+   linear-gradient(108deg,#ffdbb8 4%,#fdeacd 20%,#d7f0e3 58%,#b8e7dd);
  --section-line:#b3d5ca;--section-ink:#25474b;--section-icon:#77442e;
  --section-off:#809c9a;--section-on:#307c78;
  --deck:linear-gradient(114deg,#e1f1e9,#c7e5e2 82%,#c2e0df);--grille:#548d8969;
