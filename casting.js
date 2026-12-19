@@ -42,6 +42,27 @@ export function quoteRanges(book){
 }
 const label=value=>typeof value==='string'?value.trim():'';
 const names=s=>label(s).split(/[、,，/；;|\n]/).map(v=>v.trim()).filter(Boolean);
+// Only an explicit NPC suffix turns a role field into a category. A literal
+// name or title (e.g. 老管家) must still work for local speaker attribution.
+function npcType(value,explicitField=false){
+ const text=label(value).normalize('NFKC').replace(/\s+/g,'');
+ const hit=text.match(/^(?:(年长|老年|年迈|中年|成年|年轻|青年|少年|儿童)的?)?([男女])性?(npc)?$/i);
+ if(!hit||(!explicitField&&!hit[3]))return '';
+ const age=hit[1]||'';
+ return ({青年:'年轻',老年:'年长',年迈:'年长'}[age]||age)+hit[2]+'NPC';
+}
+export function classifySpeaker(speaker){
+ if(!speaker.characters||speaker.npcTypes)return speaker;
+ const aliases=[],types=new Set();
+ for(const name of names(speaker.characters)){
+   const type=npcType(name);
+   if(type)types.add(type);
+   else aliases.push(name);
+ }
+ if(!types.size)return speaker;
+ const {characters,...rest}=speaker;
+ return {...rest,...(aliases.length?{characters:aliases.join('、')}:{}),npcTypes:[...types]};
+}
 function unique(list,fn){
  const hits=list.filter(fn);
  if(hits.length===1)return hits[0];
@@ -120,7 +141,11 @@ function locate(row,entry,ranges){
 export function assignLines(book,cast,entries=[]){
  const ranges=quoteRanges(book);
  if(!cast)return ranges;
- const list=cast.speakers;
+ const list=cast.speakers.map(classifySpeaker);
+ const types=new Map();
+ for(const voice of list)for(const type of voice.npcTypes||[]){
+   if(!types.has(type))types.set(type,voice);
+ }
  const bindings=list.flatMap(v=>names(v.characters).map(name=>[name,v]));
  const byName=name=>unique(bindings,b=>b[0]===name)?.[1];
  const byVoice=name=>name&&name!=='default'?(list.find(v=>v.id===name)||unique(list,v=>v.name===name)):null;
@@ -144,11 +169,16 @@ export function assignLines(book,cast,entries=[]){
    if(entry.speaker==='narrator'&&!direct)continue;
    const prior=range.turn&&turns.get(range.turn);
    const rawName=label(entry.character);
-   const modelName=/^[\p{L}\p{M}\p{N} .·_-]+$/u.test(rawName)?rawName:'';
+   const nameType=types.size&&npcType(rawName);
+   const modelName=!nameType&&/^[\p{L}\p{M}\p{N} .·_-]+$/u.test(rawName)?rawName:'';
    const name=direct?.[0]||prior?.character||(/^(?:他|她|对方|未知|不明|未确定|某人|路人|其他|角色|unknown|default|npc)$/i.test(modelName)?'':modelName);
    const pinned=direct?.[1]||byName(name);
-   const voice=pinned||prior?.voice||known.get(name)||byVoice(label(entry.speaker))||byName(label(entry.speaker));
-   const character=(pinned||!name?names(voice?.characters)[0]:'')||name;
+   // A category identifies a voice, never a person. Tolerate models that
+   // echo the category in character or speaker instead of npcType.
+   const type=types.size&&(npcType(entry.npcType??entry.npc_type,true)||nameType||npcType(entry.speaker));
+   const category=type&&(types.get(type)||types.get(type.endsWith('男NPC')?'男NPC':'女NPC'));
+   const voice=pinned||prior?.voice||category||known.get(name)||byVoice(label(entry.speaker))||byName(label(entry.speaker));
+   const character=(pinned||(!name&&!voice?.npcTypes)?names(voice?.characters)[0]:'')||name;
    if(voice){
      range.speaker=voice.id;
      if(character)known.set(character,voice);

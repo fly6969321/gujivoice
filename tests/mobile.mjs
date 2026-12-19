@@ -2523,3 +2523,57 @@ test('Fish 搜索默认精准名称，同名按作者区分，未命中不误加
  await query.fill('');assert.ok(await mode.isHidden());assert.ok(await el('voiceNext').isHidden());
  assert.equal(await el('voiceFetch').textContent(),'拉取音色');
 }));
+
+test('角色名可直接绑定 NPC 分类，副 API 一次判断、插件纠正选音，保留音色特点和跨楼人名',()=>withPanel(async(page,el)=>{
+ const {voices}=await startVoiceSession(page,el,{initial:false,auto:false});
+ const tab=id=>page.locator('[data-tab='+id+']').tap();
+ const requests=[];
+ await page.route('https://relay.test/**',r=>{
+   const req=r.request();
+   if(req.method()==='OPTIONS')return r.fallback();
+   const {messages}=req.postDataJSON(),cast=JSON.parse(messages[1].content).cast;
+   requests.push({cast,system:messages[0].content});
+   // The model initially knows only the name. It later identifies the type
+   // while repeatedly offering the wrong voice ID.
+   const result={cues:[],voices:[{line:1,quote:1,character:'老周',speaker:'v1'}]};
+   if(requests.length===2){
+     result.voices[0].npcType='年长男NPC';
+     result.voices.push({line:1,quote:2,character:'林月',npcType:'年长男NPC',speaker:'v2'});
+   }
+   return r.fulfill({headers:{'access-control-allow-origin':'*'},json:{choices:[{message:{content:JSON.stringify(result)}}]}});
+ });
+ await el('orb').tap();await el('speed').fill('1200');await el('speed').blur();await tab('voices');
+ await el('narratorService').selectOption('');
+ const fields=el('castList').locator('input');
+ await fields.nth(0).fill('林月、月儿、年轻女npc');
+ await fields.nth(2).fill('年长的男npc');await fields.nth(3).fill('沙哑、有颗粒感');
+ await el('saveCast').tap();await page.reload();await el('orb').tap();await tab('voices');
+ assert.equal(await fields.nth(2).inputValue(),'年长的男npc');
+ assert.equal(await fields.nth(3).inputValue(),'沙哑、有颗粒感');
+ assert.equal(await el('castRules').inputValue(),'');
+ await tab('player');
+ for(const [i,text] of ['“等等。”','老人老周说：“当心。”月儿说：“好。”','“回去吧。”'].entries()){
+   await page.evaluate(({i,text})=>{
+     const ctx=SillyTavern.getContext();
+     ctx.chat[i]={mes:text};
+     const first=document.querySelector('.mes'),node=i?first.cloneNode(true):first;
+     node.setAttribute('mesid',String(i));node.querySelector('.mes_text').textContent=text;
+     if(i)document.querySelector('#chat').append(node);
+   },{i,text});
+   if(i)await page.evaluate(()=>GujiGramophone.open());
+   await el('play').tap();
+   await page.waitForFunction(n=>played.length===n&&GujiGramophone.getProgress().state==='ended',[1,3,4][i],{timeout:8000});
+ }
+ assert.equal(requests.length,3);
+ const {cast,system}=requests[0];
+ assert.match(system,/npcType/);
+ assert.equal(cast.speakers[0].characters,'林月、月儿');
+ assert.deepEqual(cast.speakers[0].npcTypes,['年轻女NPC']);
+ assert.equal(cast.speakers[1].characters,undefined);
+ assert.deepEqual(cast.speakers[1].npcTypes,['年长男NPC']);
+ assert.equal(cast.speakers[1].description,'沙哑、有颗粒感');
+ assert.equal(cast.rules,'');
+ assert.deepEqual(requests[1].cast.previous,[{character:'老周',speaker:'v1'}]);
+ assert.deepEqual(requests[2].cast.previous,[{character:'老周',speaker:'v2'},{character:'林月',speaker:'v1'}]);
+ assert.deepEqual(voices,[['白桦','等等。'],['苏打','当心。'],['白桦','好。'],['苏打','回去吧。']]);
+}));

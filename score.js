@@ -280,6 +280,9 @@ const voiceTask='同一次输出的 JSON 另含 voices 数组。结合上下文�
  '例如前一句强装轻松，下一句已忍不住委屈时，返回 {"line":1,"quote":2,"character":"林舟","speaker":"v2","tone":"强忍委屈，努力把声音稳住","tones":["勉强带笑，语速略快","声音压低，尾音微微发颤"]}。以实际正文为准。'+
  '无引号的明确台词改用 text 字段逐字引用原句，不含说话人提示语，同段重复需给 occurrence（从 1 起）。'+
  '书名、内心引用等误作对话时用 speaker="narrator"。旁白不用输出。未绑定角色或说话人不明确时也按 cast.rules 选音色，没有特别要求时按上下文自动分配。确实无法分配时用 default。不要改写原文。';
+const npcTask='分角时优先匹配 characters 中的姓名和别称。对未绑定姓名的 NPC，结合整段上下文、称谓和人物描写判断年龄与性别。'+
+ '每条对白在 voices 中另填 npcType，原样选用 cast.speakers 的 npcTypes 数组中最具体的匹配分类，speaker 固定填该分类对应的 id，优先于旧分配和音色描述。'+
+ '同类 NPC 共用音色，character 仍填各自稳定的姓名或称呼，如老管家、门卫，不填分类。主角、用户、已绑定姓名、无法确定或无匹配分类时 npcType 留空，沿用正常分角。';
 export async function analyze(cfg,book,assets,previous,signal){
  const result=await requestPlan(cfg,book,assets,previous,signal);
  return parsePlan(result,book,assets,cfg.net);
@@ -295,7 +298,8 @@ export async function requestPlan(cfg,book,assets,previous,signal,cast){
  '同种动作有不同节奏时，结合前后文、动作频率和远近选择对应素材的 id。pace=slow 慢速、normal 常速、fast 快速，与 loop 是否循环无关。节奏发生变化时在变化词处换用对应录音。联网动作可另填 pace 并在 query 体现快慢。'+
  '根据实际方位选填 spatial（center/left/right/near/far/behind/up/closer/away/ltr/rtl，最后四个依次是靠近、远离、从左到右、从右到左）。room 可为 dry/indoors/hall/church/cave/outside。filter 可选 wall 隔墙或 phone 电话。'+
  '音乐或环境在指定段落结束可填 endLine（包含最后一段），否则延续。环境并存可另用 layer:2，停止时标明相同层。每个动作都按听感填写持续秒数 seconds（建议 0.3~8 秒），长录音由播放器自动选段。fx 可选 delay 秒数 0~4，只有重要的声音必须听完才能继续阅读时才设 wait:true。'+
- '若没有变化可返回空 cues。输出按发生顺序排列。'+(cast?voiceTask:'本次只返回 cues，不提取旁白、台词、说话人或语气。');
+ '若没有变化可返回空 cues。输出按发生顺序排列。'+(cast?voiceTask:'本次只返回 cues，不提取旁白、台词、说话人或语气。')+
+ (cast?.speakers?.some(v=>v.npcTypes?.length)?npcTask:'');
  const available=assets.map(item=>({
    kind:item.kind,name:modelLabel(item),id:item.id,...(assetPace(item)?{pace:assetPace(item)}:{}),...(item.kind==='fx'&&item.loop?{loop:true}:{})
  }));

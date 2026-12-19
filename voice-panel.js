@@ -1,5 +1,5 @@
 import {hash} from './score.js';
-import {narratorFor} from './casting.js';
+import {classifySpeaker,narratorFor} from './casting.js';
 import {stock,providers,providerName,voiceList,synthesize,fishFreeModel,legacyDoubaoVoice,doubao2,doubao3} from './speech.js';
 
 const roles={narrator:'旁白',dialogue:'台词'};
@@ -418,7 +418,7 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
      play.onclick=guard(()=>valid()&&listen(item.provider,item.voice,item.name,lines.dialogue,play));
      remove.onclick=()=>{if(!valid())return;roster=roster.filter(v=>v!==item);saveCast();renderCast()};
      row.append(play,remove);
-     for(const [field,name,tip] of [['characters','角色名','名字、别称用顿号分隔'],['description','音色特点','可选，如温柔、低沉']]){
+     for(const [field,name,tip] of [['characters','角色名','姓名、别称或年长男NPC'],['description','音色特点','可选，如温柔、低沉']]){
        const label=document.createElement('label'),el=document.createElement('input');
        label.textContent=name;
        el.placeholder=tip;el.value=item[field]||'';
@@ -514,8 +514,8 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
      const conf=config(provider,voice);
      if(conf.key)configs.set(id,{...conf,name});
      else missing.push(name+'缺少'+labelOf(provider)+'密钥');
-     return {id,name,...(characters?.trim()?{characters:characters.trim()}:{}),
-       ...(description?.trim()||hint?{description:description?.trim()||hint}:{})};
+     return classifySpeaker({id,name,...(characters?.trim()?{characters:characters.trim()}:{}),
+       ...(description?.trim()||hint?{description:description?.trim()||hint}:{})});
    });
    if(!configs.size)return;
    const prompt={speakers,rules,character:c.name2,user:c.name1};
@@ -531,16 +531,24 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
    };
    const roles=saved.profile===profile&&Array.isArray(saved.roles)?
      saved.roles.filter(v=>v?.character&&v.stamp&&v.stamp===stamp(v.floor)):[];
-   prompt.previous=roles.filter(v=>v.floor<floor).map(({character,speaker})=>({character,speaker}));
+   // Keep a later category correction without changing the cast when an
+   // earlier floor is replayed. Only the latest preceding voice is sent.
+   const previous=new Map();
+   for(const {floor:i,character,speaker} of roles.slice().sort((a,b)=>a.floor-b.floor)){
+     if(i<floor)previous.set(character,speaker);
+   }
+   prompt.previous=Array.from(previous,([character,speaker])=>({character,speaker}));
    const signature=hash(JSON.stringify([profile,prompt.previous]));
    const source=stamp(floor);
    return {configs,prompt,signature,remember(dialogues){
-     const known=new Map(roles.filter(v=>v.floor!==floor).map(v=>[v.character,v]));
+     const known=roles.filter(v=>v.floor!==floor),current=new Map();
      for(const {character,speaker} of dialogues){
-       if(!character||!speaker||known.get(character)?.floor<floor)continue;
-       known.set(character,{character,speaker,floor,stamp:source});
+       if(character&&speaker)current.set(character,speaker);
      }
-     try{localStorage.setItem(slot+history,JSON.stringify({profile,roles:[...known.values()]}))}catch{}
+     for(const [character,speaker] of current){
+       if(previous.get(character)!==speaker)known.push({character,speaker,floor,stamp:source});
+     }
+     try{localStorage.setItem(slot+history,JSON.stringify({profile,roles:known}))}catch{}
    }};
  }
  refresh();

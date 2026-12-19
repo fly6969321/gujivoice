@@ -133,3 +133,63 @@ test('长台词中途切块沿用本句语气，直到真正换句才使用下�
    assert.equal(clips.at(-1).tone,tones[1]);
  }
 });
+
+test('NPC 分类按年龄与性别固定分角，具体姓名、别称优先，分类不替代人物称呼',()=>{
+ const roles={speakers:[
+   {id:'v1',characters:'年长的男性 npc',description:'沙哑低沉'},
+   {id:'v2',characters:'年轻女NPC、林月、小月'},
+   {id:'v3',characters:'年轻男npc'},
+   {id:'v4',characters:'年长女ＮＰＣ'}
+ ],previous:[{character:'管家',speaker:'v3'}]};
+ const book=story(['“请稍等。”“慢点走。”“好。”“这边！”小月说：“到了。”“早。”']);
+ const lines=[
+   {character:'管家',npcType:'年长男NPC',speaker:'v3',tone:'压低声音'},
+   {character:'门卫',npcType:'老年男npc',speaker:'default'},
+   {character:'小叶',npcType:'年轻女性',speaker:'v1'},
+   {character:'小贺',npc_type:'青年男NPC',speaker:'v4'},
+   {character:'小月',npcType:'年长女NPC',speaker:'v4'},
+   {character:'奶奶',npcType:'年长女NPC'}
+ ].map((item,i)=>({line:1,quote:i+1,...item}));
+ const result=assignLines(book,roles,lines);
+ assert.deepEqual(result.map(s=>[s.character,s.speaker]),[
+   ['管家','v1'],['门卫','v1'],['小叶','v2'],['小贺','v3'],['林月','v2'],['奶奶','v4']
+ ]);
+ assert.equal(result[0].tone,'压低声音');
+});
+
+test('NPC 分类可以复用，不串人、不记录类别为人名，分类缺失仍沿用分角',()=>{
+ const roles={speakers:[
+   {id:'v1',characters:'男NPC'},
+   {id:'v2',characters:'年长男NPC、老张、张叔'},
+   {id:'v3',characters:'年长男性npc'},
+   {id:'v4',name:'自由音色'}
+ ]};
+ const lines=[
+   {character:'老陈',npcType:'年长男NPC',speaker:'v1'},
+   {character:'老陈',speaker:'v4'},
+   {character:'年长男npc',speaker:'v4'},
+   {character:'他',npcType:'年长男NPC'},
+   {character:'伙计',npcType:'年轻男NPC'},
+   {character:'老板娘',npcType:'年长女NPC',speaker:'v4'},
+   {character:'张叔',npcType:'男NPC',speaker:'v1'},
+   {character:'路人',speaker:'年长男NPC'}
+ ].map((item,i)=>({line:1,quote:i+1,...item}));
+ const result=assignLines(story(['“好。”'.repeat(lines.length)]),roles,lines);
+ assert.deepEqual(result.map(s=>[s.character,s.speaker]),[
+   ['老陈','v2'],['老陈','v2'],[undefined,'v2'],[undefined,'v2'],
+   ['伙计','v1'],['老板娘','v4'],['老张','v2'],[undefined,'v2']
+ ]);
+});
+
+test('NPC 分类适用于无引号和跨段台词，普通角色名仍可离线匹配',()=>{
+ const roles={speakers:[{id:'v1',characters:'年长男NPC、李叔'},{id:'v2',characters:'年轻女NPC'}]};
+ const book=story(['守门人：等等。','“有客人！','快来。”']);
+ const result=assignLines(book,roles,[
+   {line:1,text:'等等。',character:'守门人',npcType:'年长的男npc'},
+   {line:2,quote:1,character:'丫鬟',npcType:'年轻女NPC'},
+   {line:3,quote:1,speaker:'v1',npcType:'年长男NPC'}
+ ]);
+ assert.deepEqual(result.map(s=>[s.character,s.speaker]),[['守门人','v1'],['丫鬟','v2'],['丫鬟','v2']]);
+ const offline=assignLines(story(['李叔说：“好。”“嗯。”']),roles);
+ assert.deepEqual(offline.map(s=>[s.character,s.speaker]),[['李叔','v1'],[undefined,undefined]]);
+});
