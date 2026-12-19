@@ -219,3 +219,20 @@ test('模拟酒馆实际面板，拉取竞态、独立副模型、调速和楼�
    }finally{globalThis.fetch=orig}
  }finally{globalThis.GujiGramophone.stop()}
 });
+
+test('读取心声保留斜体的实际字位，嵌套标签、过滤片段与表情不破坏正文或高亮',()=>{
+ native();
+ const box=document.createElement('div');
+ box.innerHTML='<p>🙂他愣住了。<em>怎<strong>么</strong>🌙<span hidden>私密</span>会？</em>他没动。</p>'+
+   '<p><i>别来。</i>他抬头。<span style="font-style:italic">不要。</span></p><p>*原来如此。* **加粗**</p>';
+ const saved=box.innerHTML,floor=readFloor(box);
+ const {rows}=floor.book;
+ assert.deepEqual(rows.map(r=>r.text),['🙂他愣住了。怎么🌙会？他没动。','别来。他抬头。不要。','原来如此。 加粗']);
+ assert.deepEqual(rows.map(r=>r.italics?.map(({start,end})=>Array.from(r.text).slice(start-r.start,end-r.start).join(''))),[
+   ['怎么🌙会？'],['别来。','不要。'],['原来如此。']
+ ]);
+ const reader=new Reader();
+ reader.attach(floor,{readMode:'highlight'});
+ reader.draw(rows[0].italics[0].start+2);assert.equal(current(),'🌙');
+ reader.clear();assert.equal(box.innerHTML,saved);
+});

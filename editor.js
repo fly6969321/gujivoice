@@ -29,7 +29,7 @@ function invalid(field,message){
 // the whole queue while the user types, including while the keyboard is open.
 function editLine(parent,line){
  const {text,role,character,name,tone,start,end}=line;
- const who=role==='narrator'?'旁白':character||'台词';
+ const who=role==='narrator'?'旁白':(character||'台词')+(line.inner?'（心声）':'');
  const box=card(parent,who+' · '+name,rangeLabel(start,end));
  if(tone)box.append(element('small','语气 · '+tone));
  const input=control('textarea',who+'配音稿',text);

@@ -88,10 +88,18 @@ export function readFloor(node,cfg){
  const rootStyle=getComputedStyle(node);
  if(rootStyle.display==='none'||rootStyle.visibility==='hidden'||rootStyle.opacity==='0')throw Error('该楼正文暂时不可见');
  let raw='';
- function visit(parent){
+ const tilted=style=>/^(italic|oblique)/.test(style.fontStyle);
+ function visit(parent,italic=false){
    for(const child of parent.childNodes){
      if(child.nodeType===3){
-       if(child.data){nodes.push({node:child,base:raw.length,text:child.data});raw+=child.data}
+       if(!child.data)continue;
+       // A streaming message may still contain literal Markdown. Do not
+       // count bold markers or underscores inside identifiers as italics.
+       const marks=[];
+       if(!italic)for(const m of child.data.matchAll(/(?<!\*)\*(?![\s*])[^*\n]*?(?<!\s)\*(?!\*)|(?<![\w])_(?![\s_])[^_\n]*?(?<!\s)_(?!\w)/gu)){
+         marks.push([m.index+1,m.index+m[0].length-1]);
+       }
+       nodes.push({node:child,base:raw.length,text:child.data,italic,marks});raw+=child.data;
        continue;
      }
      if(child.nodeType!==1||child.matches(omit))continue;
@@ -100,7 +108,7 @@ export function readFloor(node,cfg){
      if(style.display==='none'||style.visibility==='hidden'||style.opacity==='0')continue;
      const block=child.matches(blocks);
      if(block)raw+='\n';
-     visit(child);
+     visit(child,italic||child.matches('em,i')||(!tilted(rootStyle)&&tilted(style)));
      if(block)raw+='\n';
    }
  }
@@ -116,6 +124,13 @@ export function readFloor(node,cfg){
      const source=nodes[n];
      if(!source||pos<source.base)throw Error('无法定位正文');
      const offset=pos-source.base;
+     // Only record positions after masking, in the same coordinates as
+     // highlighting. Nested inline elements can belong to one thought.
+     if(source.italic||source.marks.some(([a,b])=>offset>=a&&offset<b)){
+       const spans=row.italics??=[],prior=spans.at(-1);
+       if(prior?.end===at)prior.end++;
+       else spans.push({start:at,end:at+1});
+     }
      if(last?.node!==source.node||last.endOffset!==offset){
        last={node:source.node,parent:source.node.parentElement,row,start:at,offsets:[offset]};runs.push(last);
      }

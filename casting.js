@@ -40,6 +40,46 @@ export function quoteRanges(book){
  }
  return ranges;
 }
+// Preserve the original quote numbering. A thought can be italic, quoted,
+// or both, but must occupy just one span on the reading clock.
+const thoughtCue=/(?:心想|心里想|心中想|心道|暗想|暗道|暗自想|心里嘀咕|心中默念|内心(?:独白|OS)?|心声)(?:道|着)?[，,：:]?$/i;
+function speechRanges(book,entries=[]){
+ const ranges=quoteRanges(book);
+ for(const row of book.rows){
+   if(!row.italics?.length)continue;
+   const chars=Array.from(row.text);
+   for(const [i,span] of row.italics.entries()){
+     const italic=i+1;
+     let {start,end}=span;
+     while(start<end&&/\s/.test(chars[start-row.start]))start++;
+     while(end>start&&/\s/.test(chars[end-row.start-1]))end--;
+     if(start===end)continue;
+     const before=chars.slice(0,start-row.start).join('').trimEnd();
+     const after=chars.slice(end-row.start).join('').trimStart();
+     const text=chars.slice(start-row.start,end-row.start).join('');
+     const entry=entries.find(e=>Number(e?.line)===row.line&&Number(e?.italic)===italic);
+     const overlaps=ranges.filter(r=>r.start<end&&r.end>start);
+     if(overlaps.length){
+       const first=overlaps[0],quoted=chars.slice(first.start-row.start,first.end-row.start).join('');
+       if(actual(quoted)===actual(text)){
+         Object.assign(first,{italic,inner:true});
+         continue;
+       }
+       // A thought may itself quote someone. Only consume an entire
+       // nested quotation, never split a spoken line at an emphasis tag.
+       if(!entry||entry.speaker==='narrator'||entry.inner===false||
+          overlaps.some(r=>r.start<start||r.end>end))continue;
+       for(const part of overlaps)ranges.splice(ranges.indexOf(part),1);
+     }
+     // An emphasized word inside a sentence is not a new speaker.
+     const standalone=(!before||/[。！？!?…：:；;”」』]$/.test(before))&&
+       (!after||/[。！？!?…；;]$/.test(text)||/^[。！？!?…；;“「『]/.test(after));
+     if(!standalone&&!thoughtCue.test(before)&&!entry)continue;
+     ranges.push({line:row.line,start,end,italic,inner:true});
+   }
+ }
+ return ranges.sort((a,b)=>a.start-b.start);
+}
 const label=value=>typeof value==='string'?value.trim():'';
 const names=s=>label(s).split(/[、,，/；;|\n]/).map(v=>v.trim()).filter(Boolean);
 // Only an explicit NPC suffix turns a role field into a category. A literal
@@ -109,16 +149,22 @@ function attribution(row,range,bindings){
    // In “甲对乙说”, 乙 is the listener. Do not override the model
    // with a name that belongs to the recipient of the speech.
    if(index<0||/(?:对|冲|向|朝|跟|看着|叫住|告诉|注视着)[^，,。！？：:]{0,8}$/.test(prompt.slice(0,index)))return false;
-   return /^(?:[：:]|[^，,：:]{0,10}(?:说|道|问|喊|喊住|提醒|告诉|答|应|笑|叮嘱|开口|低语|打趣)(?:道|着|了句)?[，,：:]?)$/.test(prompt.slice(index+name.length).trim());
+   const suffix=prompt.slice(index+name.length).trim();
+   if(range.inner&&suffix.length<=14&&!/[，,]/.test(suffix.slice(0,-1))&&thoughtCue.test(suffix))return true;
+   return /^(?:[：:]|[^，,：:]{0,10}(?:说|道|问|喊|喊住|提醒|告诉|答|应|笑|叮嘱|开口|低语|打趣)(?:道|着|了句)?[，,：:]?)$/.test(suffix);
  });
- if(!hits.length)hits=bindings.filter(([name])=>after.startsWith(name)&&
-   /^(?:轻声|低声|缓缓|笑着|淡淡地)?(?:说道|说|问|答|喊|道|开口)(?:了|着)?(?:$|[，,。！？!?])/u.test(after.slice(name.length)));
+ if(!hits.length){
+   const verb=range.inner?/^(?:在心里|在心中|暗自)?(?:心想|心道|暗想|想道|默念)(?:着)?(?:$|[，,。！？!?])/u:
+     /^(?:轻声|低声|缓缓|笑着|淡淡地)?(?:说道|说|问|答|喊|道|开口)(?:了|着)?(?:$|[，,。！？!?])/u;
+   hits=bindings.filter(([name])=>after.startsWith(name)&&verb.test(after.slice(name.length)));
+ }
  hits.sort((a,b)=>b[0].length-a[0].length);
  return hits.length===1||hits.length&&hits.every(([n])=>hits[0][0].endsWith(n))?hits[0]:null;
 }
 function locate(row,entry,ranges){
  const q=Number(entry.quote),text=label(entry.text);
- const candidate=q>0?ranges.find(r=>r.quote===q):null;
+ const candidate=Number(entry.italic)>0?ranges.find(r=>r.italic===Number(entry.italic)):
+   q>0?ranges.find(r=>r.quote===q):null;
  if(!text)return candidate;
  const chars=Array.from(row.text);
  const same=ranges.filter(r=>actual(chars.slice(r.start-row.start,r.end-row.start).join(''))===actual(text));
@@ -139,7 +185,8 @@ function locate(row,entry,ranges){
  return range;
 }
 export function assignLines(book,cast,entries=[]){
- const ranges=quoteRanges(book);
+ entries=Array.isArray(entries)?entries:[];
+ const ranges=speechRanges(book,entries);
  if(!cast)return ranges;
  const list=cast.speakers.map(classifySpeaker);
  const types=new Map();
@@ -152,31 +199,35 @@ export function assignLines(book,cast,entries=[]){
  const byLine=new Map(book.rows.map(r=>[r.line,[]]));
  for(const r of ranges)byLine.get(r.line).push(r);
  const assigned=new Map();
- for(const item of Array.isArray(entries)?entries:[]){
+ for(const item of entries){
    if(!item||typeof item!=='object')continue;
    const row=book.rows[Number(item.line)-1];
    if(!row)continue;
    const range=locate(row,item,byLine.get(row.line));
    if(!range||assigned.has(range))continue;
    assigned.set(range,item);
-   if(!range.quote)ranges.push(range);
+   if(!range.quote&&!range.italic)ranges.push(range);
  }
  const known=new Map((cast.previous||[]).map(v=>[v.character,byVoice(v.speaker)]));
  const turns=new Map(),result=[];
  for(const range of ranges.sort((a,b)=>a.start-b.start)){
    const row=book.rows[range.line-1],entry=assigned.get(range)||{};
+   if(entry.inner===true)range.inner=true;
+   if(entry.inner===false)delete range.inner;
    const direct=attribution(row,range,bindings);
-   if(entry.speaker==='narrator'&&!direct)continue;
+   if(entry.speaker==='narrator'&&!direct&&entry.inner!==true)continue;
    const prior=range.turn&&turns.get(range.turn);
    const rawName=label(entry.character);
    const nameType=types.size&&npcType(rawName);
    const modelName=!nameType&&/^[\p{L}\p{M}\p{N} .·_-]+$/u.test(rawName)?rawName:'';
-   const name=direct?.[0]||prior?.character||(/^(?:他|她|对方|未知|不明|未确定|某人|路人|其他|角色|unknown|default|npc)$/i.test(modelName)?'':modelName);
-   const pinned=direct?.[1]||byName(name);
+   const named=/^(?:他|她|对方|未知|不明|未确定|某人|路人|其他|角色|unknown|default|npc)$/i.test(modelName)?'':modelName;
    // A category identifies a voice, never a person. Tolerate models that
    // echo the category in character or speaker instead of npcType.
    const type=types.size&&(npcType(entry.npcType??entry.npc_type,true)||nameType||npcType(entry.speaker));
    const category=type&&(types.get(type)||types.get(type.endsWith('男NPC')?'男NPC':'女NPC'));
+   const fallback=range.inner&&(!entry.speaker||entry.speaker==='default')&&!category?label(cast.character):'';
+   const name=direct?.[0]||prior?.character||named||fallback;
+   const pinned=direct?.[1]||byName(name);
    const voice=pinned||prior?.voice||category||known.get(name)||byVoice(label(entry.speaker))||byName(label(entry.speaker));
    const character=(pinned||(!name&&!voice?.npcTypes)?names(voice?.characters)[0]:'')||name;
    if(voice){
@@ -196,15 +247,20 @@ export function assignLines(book,cast,entries=[]){
 // Never infer actions from a line of speech, including unquoted lines identified by the model.
 export function narration(book){
  const lines=book.rows.map(r=>Array.from(r.text));
- for(const r of book.dialogues||quoteRanges(book)){
+ for(const r of book.dialogues||speechRanges(book)){
    const row=book.rows[r.line-1],chars=lines[r.line-1];
    for(let i=r.start-row.start;i<r.end-row.start;i++)chars[i]=' '.repeat(chars[i].length);
  }
  return lines.map(chars=>chars.join(''));
 }
 export const lineKey=s=>s.role+'-'+s.start+'-'+s.end;
+function innerTone(tone){
+ const prefix='内心独白，轻声内收';
+ if(!tone)return prefix;
+ return toneOf(prefix+'，'+tone)||toneOf('内心独白，'+Array.from(tone).slice(0,75).join(''))||prefix;
+}
 export function splitSpeech(book){
- const spans=book.dialogues||quoteRanges(book),out=[];
+ const spans=book.dialogues||speechRanges(book),out=[];
  let cursor=0;
  for(const row of book.rows){
    const chars=Array.from(row.text);
@@ -213,9 +269,10 @@ export function splitSpeech(book){
      function flush(end,sentenceEnd=false){
        const text=actual(chars.slice(from,end).join(''));
        if(/[\p{L}\p{N}]/u.test(text)){
-         const tone=span?.tones?.[sentence]||span?.tone;
+         const style=span?.tones?.[sentence]||span?.tone;
+         const tone=span?.inner?innerTone(style):style;
          spoken=true;
-         out.push({...(tone?{tone}:{}),role:span?'dialogue':'narrator',text,start:row.start+from,end:row.start+end,
+         out.push({...(tone?{tone}:{}),...(span?.inner?{inner:true}:{}),role:span?'dialogue':'narrator',text,start:row.start+from,end:row.start+end,
           ...(span?.speaker?{speaker:span.speaker}:{}),...(span?.character?{character:span.character}:{})});
        }
        // Length limits split audio requests, not the director's sentence.

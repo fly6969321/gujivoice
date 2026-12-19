@@ -34,7 +34,7 @@ function buildTarget(id,cfg){
  if(!m||m.is_user||m.is_system||!m.mes?.trim())throw Error('请先打开一条可见的角色回复');
  const key=room(),swipe=m.swipe_id??0,raw=m.mes,floor=readFloor(messageNode(id),cfg),book=floor.book;
  if(!book.total)throw Error('这条回复里没有可读的正文');
- const identity=hash(JSON.stringify([key,id,swipe,raw,book.rows.map(r=>r.text)]));
+ const identity=hash(JSON.stringify([key,id,swipe,raw,book.rows.map(r=>r.italics?[r.text,r.italics]:r.text)]));
  return {id,book,floor,key,swipe,identity,valid:()=>{
    const msg=context()?.chat?.[id];
    return room()===key&&msg&&!msg.is_system&&!msg.is_user&&(msg.swipe_id??0)===swipe&&msg.mes===raw;
@@ -336,10 +336,11 @@ function init(){
    const lookup=cue=>({report:view.reports.get(keyOf(cue)),item:assets.get(cue.id)});
    $('floorPlan').textContent=id+' 楼'+(sounds.length?' · '+sounds.length+' 处声音':'');
    if(lines.length){
-     const count=lines.filter(s=>s.role==='narrator').length;
+     const count=lines.filter(s=>s.role==='narrator').length,inner=lines.filter(s=>s.inner).length;
+     const spoken=lines.length-count-inner;
      const names=new Set();
      for(const s of lines){
-       const label=(s.role==='narrator'?'旁白':s.character||'台词')+' · '+s.name;
+       const label=(s.role==='narrator'?'旁白':s.character||'台词')+(s.inner?'（心声）':'')+' · '+s.name;
        names.add(label);
        const seconds=view.durations.get(s.start);
        const info=[rangeLabel(s.start,s.end),seconds?secondsLabel(seconds):'',s.tone].filter(Boolean).join(' · ');
@@ -347,7 +348,7 @@ function init(){
      }
      $('speechPlan').hidden=$('castNames').hidden=false;
      $('castNames').textContent=[...names].join(' / ');
-     $('cast').textContent=[count?'旁白 '+count+' 句':'',lines.length-count?'台词 '+(lines.length-count)+' 句':''].filter(Boolean).join(' · ');
+     $('cast').textContent=[count?'旁白 '+count+' 句':'',spoken?'台词 '+spoken+' 句':'',inner?'心声 '+inner+' 句':''].filter(Boolean).join(' · ');
    }
    if(!sounds.length)l.textContent='本楼暂无配乐或音效';
    for(const {cue,range,duration,anchor} of timingPlan(total,cfg.speed,lines,view.durations,sounds,lookup)){

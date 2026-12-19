@@ -193,3 +193,61 @@ test('NPC 分类适用于无引号和跨段台词，普通角色名仍可离线�
  const offline=assignLines(story(['李叔说：“好。”“嗯。”']),roles);
  assert.deepEqual(offline.map(s=>[s.character,s.speaker]),[['李叔','v1'],[undefined,undefined]]);
 });
+
+function italicBook(text,...spans){
+ const book=story([text]),row=book.rows[0];
+ let cursor=0;
+ row.italics=spans.map(s=>{
+   const at=text.indexOf(s,cursor);
+   assert.ok(at>=0);
+   const start=Array.from(text.slice(0,at)).length;
+   cursor=at+s.length;
+   return {start,end:start+Array.from(s).length};
+ });
+ return book;
+}
+
+test('斜体心声按角色绑定，分句保留情绪，和相同的有声台词各读一次',()=>{
+ const book=italicBook('🙂林舟心想：完了。怎么办？他开口说：“完了。”','完了。怎么办？');
+ const clips=perform(book,[{line:1,italic:1,character:'林舟',speaker:'v2',tones:['心虚','强作镇定']},
+   {line:1,quote:1,character:'林舟',speaker:'v1',tone:'脱口而出'}]);
+ assert.deepEqual(clips.map(s=>[s.role,s.text,s.speaker]),[
+   ['narrator','🙂林舟心想：',undefined],['dialogue','完了。','v1'],['dialogue','怎么办？','v1'],
+   ['narrator','他开口说：',undefined],['dialogue','完了。','v1']
+ ]);
+ assert.equal(clips[1].inner,true);assert.match(clips[1].tone,/内心.*心虚/);
+ assert.match(clips[2].tone,/内心.*强作镇定/);
+ assert.equal(clips[4].tone,'脱口而出');assert.ok(!clips[4].inner);
+});
+
+test('斜体和引号重叠不重复，保留原有对话引号序号，普通强调词和心理描写留给旁白',()=>{
+ const book=italicBook('她有点紧张。“别慌。”他真的说了：“等我。”','“别慌。”','真的');
+ const clips=perform(book,[{line:1,italic:1,character:'徐宁',speaker:'v2'},{line:1,quote:2,character:'林舟',speaker:'v1'}]);
+ assert.deepEqual(clips.map(s=>[s.text,s.speaker]),[['她有点紧张。',undefined],['别慌。','v2'],['他真的说了：',undefined],['等我。','v1']]);
+ assert.ok(clips[1].inner);
+ const narrated=perform(italicBook('他有点紧张。','他有点紧张。'),[{line:1,italic:1,speaker:'narrator'}]);
+ assert.equal(narrated[0].role,'narrator');
+});
+
+test('心声标记漏返时可用明确的角色绑定，关闭台词后不改用旁白，不触发想象中的动作',()=>{
+ const book=italicBook('阿宁心想：我得敲门。她没动。','我得敲门。');
+ const lines=perform(book);
+ assert.equal(lines[1].speaker,'v2');assert.equal(lines[1].character,'徐宁');
+ assert.match(lines[1].tone,/内心/);
+ assert.deepEqual(splitSpeech(book).filter(s=>s.role==='narrator').map(s=>s.text),['阿宁心想：','她没动。']);
+ assert.deepEqual(offline(book,{},[{kind:'fx',name:'敲门',id:'knock'}]).filter(c=>c.kind==='fx'),[]);
+ const other=italicBook('我该怎么办？','我该怎么办？');
+ assert.equal(perform(other,[],{...cast,character:'林舟'})[0].speaker,'v1');
+ assert.equal(perform(other,[],open)[0].speaker,undefined);
+});
+
+test('心声里引用一句话不切到别人，口头强调仍读原台词，角色名可在心声后出现',()=>{
+ const book=italicBook('他怎么会说“算了”呢？阿宁心想。“我真的没事。”','他怎么会说“算了”呢？','真的');
+ const clips=perform(book,[
+   {line:1,italic:1,inner:true,character:'林舟',speaker:'v1'},
+   {line:1,quote:2,character:'林舟',speaker:'v1',tone:'故作轻松'}
+ ]);
+ assert.deepEqual(clips.map(s=>[s.text,s.speaker,!!s.inner]),[
+   ['他怎么会说“算了”呢？','v2',true],['阿宁心想。',undefined,false],['我真的没事。','v1',false]
+ ]);
+});
