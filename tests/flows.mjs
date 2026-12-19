@@ -51,9 +51,9 @@ test('配音页替换手动编排，初始关闭，不影响随读与重新提�
    open();tab('voices');
    for(const id of ['edit','arranger','openPlan','editCurrent','cueSave','filterKind'])assert.equal($(id),null);
    assert.equal($('voiceOn').checked,false);
-   assert.notEqual($('narratorVoice').value,$('dialogueVoice').value);
+   assert.equal($('narratorVoice').value,'茉莉');assert.equal($('dialogueVoice'),null);
    change('dialogueService','doubao');
-   assert.ok($('dialogueVoice').options.length>100);
+   assert.ok($('voiceCatalog').options.length>100);
    assert.equal($('narratorService').value,'mimo');
    await $('play').onclick();assert.equal(player.state,'playing');
    await $('fresh').onclick();assert.ok(player.cues.some(c=>c.id==='knock'));stop();

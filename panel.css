@@ -128,13 +128,14 @@ footer:has(#notice:empty){display:none}
 #pos{white-space:nowrap}
 #time{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--head)}
 .hero>.pace,.hero>.mode{gap:6px}
+.hero>.mode{border-top:1px solid var(--line);padding-top:10px}
 .step{display:flex;align-items:center;border:1px solid var(--line);border-radius:11px;background:var(--field);padding:2px}
 .step button{font-size:17px;padding:1px 0;width:28px;height:28px;border-radius:8px;line-height:1}
 .step #speed{appearance:textfield;width:4em;border:none;background:none;padding:3px 2px;text-align:center;color:var(--head);font-weight:600;cursor:text;font-variant-numeric:tabular-nums}
 #speed::-webkit-inner-spin-button,#speed::-webkit-outer-spin-button{appearance:none}
 .queue-head{margin:-5px calc(-1 * var(--inset)) 0;padding:0 var(--inset) 9px;border-bottom:1px solid var(--edge)}
-#fresh{display:flex;justify-content:center;align-items:center;gap:4px;color:var(--gold);background:var(--cream);border:1px solid var(--gold-line);font-size:13px;font-weight:600;padding:5px 9px;min-height:32px}
-#fresh svg{width:14px;height:14px}
+#fresh{width:32px;height:32px;color:var(--gold);background:var(--cream);box-shadow:inset 0 0 0 1px var(--gold-line)}
+#fresh svg{width:16px;height:16px}
 #floorPlan:empty{display:none}
 .tape{display:none}
 #queue.empty .tape{display:block;justify-self:center;color:var(--bar);width:min(230px,94%);height:auto;margin-top:5px}
@@ -169,6 +170,9 @@ details.card>summary::after{color:var(--head)}
 details.card>.fold{margin:0;padding:0 var(--inset) 14px}
 .slider{font-size:14px;display:grid;grid-template-columns:4.1em minmax(0,1fr) 46px}
 .slider output{text-align:right;font-variant-numeric:tabular-nums}
+.orb-settings{grid-template-columns:auto minmax(0,1fr) 38px 30px;min-height:28px}
+.orb-settings label{cursor:pointer}
+.orb-settings output{color:var(--head);font-size:13px;white-space:nowrap}
 input[type=range]{height:23px;width:100%;display:block;background:linear-gradient(to right,var(--bar) var(--value,0%),var(--track) var(--value,0%)) no-repeat center/100% 4px;touch-action:pan-y}
 input[type=range]::-webkit-slider-thumb{appearance:none;background:var(--bar);border-radius:50%;width:13px;height:13px;border:2px solid var(--card);box-shadow:0 0 0 1px var(--edge),0 2px 3px #1437341a}
 input[type=range]::-moz-range-thumb{border-radius:50%;background:var(--bar);height:10px;width:10px;border:2px solid var(--card);box-shadow:0 0 0 1px var(--edge)}
@@ -285,10 +289,10 @@ input[type=color]{height:34px;cursor:pointer!important;padding:3px!important}
 #voices .voice-assign button:disabled,#voices #catalogListen:disabled{opacity:.5}
 #voices button:disabled{cursor:default}
 
-/* A single header treatment for the three configuration tabs. */
+/* All top-level folds share the same ribbon, including the mixer. */
 :is(#voices,#settings,#sounds)>.card{--inset:12px;padding:0 var(--inset) 12px;gap:10px}
-:is(#settings,#sounds)>details.card{padding:0}
-.section-head,:is(#settings,#sounds)>details.card>summary{
+:is(#settings,#sounds,#player)>details.card{--inset:12px;padding:0}
+.section-head,article>details.card>summary{
  min-height:42px;padding:7px var(--inset);color:var(--section-ink);font-size:14px;
  background:var(--ribbon) center/100% 100% no-repeat,var(--section);
  background-blend-mode:var(--ribbon-blend,normal),normal,normal,normal;
@@ -299,13 +303,13 @@ input[type=color]{height:34px;cursor:pointer!important;padding:3px!important}
 .section-head input[type=checkbox]:checked{background:var(--section-on)}
 .section-head .setting,.section-head h3{font-size:14px;font-weight:600;min-height:24px}
 .section-head .setting span{display:flex;gap:7px;align-items:center}
-.section-head svg,:is(#settings,#sounds)>details.card>summary svg{width:17px;height:17px;color:var(--section-icon)}
+.section-head svg,article>details.card>summary svg{width:17px;height:17px;color:var(--section-icon)}
 .section-head :is(button,select){padding:4px 10px;font-size:13px;min-height:31px}
 .section-head :is(button,select),#voiceStop{background-color:var(--card);border:1px solid var(--edge)}
 .section-head select{color:var(--ink)}
 .section-head h3{flex:none}
-:is(#settings,#sounds)>details.card:not([open])>summary{border-radius:16px;border-bottom:0}
-:is(#settings,#sounds)>details.card>.fold{padding:10px var(--inset) 12px}
+article>details.card:not([open])>summary{border-radius:16px;border-bottom:0}
+article>details.card>.fold{padding:10px var(--inset) 12px}
 .cluster,.field-group,.voice-row{display:grid;gap:8px;grid-template-columns:minmax(0,1fr);min-width:0}
 /* One frame per section. Subgroups share the card and use inset rules. */
 .voice-row+.voice-row,.voice-row+.row,.cluster+:is(.cluster,.field-group,label),.field-group+:is(.cluster,.field-group),.cast-rules,
@@ -369,7 +373,7 @@ input[type=color]{height:34px;cursor:pointer!important;padding:3px!important}
 #settings>small:last-child{text-align:center}
 #settings .sound-actions button{min-height:38px;font-size:14px;padding-inline:4px}
 @media(max-width:360px){
- :is(#voices,#settings,#sounds) .card{--inset:9px}
+ :is(#voices,#settings,#sounds) .card,#player>details.card{--inset:9px}
  .voice-row strong{gap:3px}
  #voices .voice-assign button{padding-inline:1px}
  #voices .voice-row button{padding-inline:7px}

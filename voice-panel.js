@@ -68,10 +68,18 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
    }
  }
  function fill(role){
-   const select=$(role+'Voice'),service=settings[role],custom=$(role+'Id');
+   const service=settings[role],listenButton=$(role+'Listen');
+   listenButton.disabled=!service;
+   if(role==='dialogue'){
+     const key=channel(service),id=current(role);
+     const name=lists[key]?.find(([v])=>v===id)?.[1]||settings.voices.dialogue[key+'Name'];
+     listenButton.title=key==='doubao'&&legacyDoubaoVoice(id)?'请重选 2.0 音色':
+       name?'试听台词备用音色 · '+name:id?'试听台词备用音色':'试听当前接口音色';
+     return;
+   }
+   const select=$('narratorVoice'),custom=$('narratorId');
    select.replaceChildren();
-   $(role+'Controls').hidden=!service;
-   $(role+'Listen').disabled=!service;
+   $('narratorControls').hidden=!service;
    custom.hidden=true;
    if(!service)return;
    const key=channel(service),list=lists[key],id=current(role);
@@ -82,24 +90,35 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
      option(select,id,legacy?'请重选 2.0 音色':settings.voices[role][key+'Name']||id);
    }
    option(select,'!custom','手动输入音色 ID');
-   select.value=current(role);
-   custom.value=current(role);
+   select.value=custom.value=id;
  }
  // Browsing an interface never changes either role until the user assigns it.
+ const customId=$('catalogId'),drafts={};
+ const catalogVoice=()=>catalog.value==='!custom'?customId.value.trim():catalog.value;
+ function updateCatalog(){
+   const manual=catalog.value==='!custom';
+   customId.hidden=!manual;
+   $('catalogListen').disabled=assign.narrator.disabled=assign.dialogue.disabled=!catalogVoice();
+   // Never expose a manually entered private ID as a public speaker name.
+   $('addCast').disabled=manual||!catalog.value;
+ }
  function renderCatalog(){
    const key=channel(site),list=lists[key],selected=browsing[key]||Object.keys(roles).filter(r=>settings[r]===site).map(current).find(Boolean);
    catalog.replaceChildren();
    if(!list.length)option(catalog,'','请先拉取音色');
    addVoices(catalog,site,list);
-   catalog.disabled=$('catalogListen').disabled=assign.narrator.disabled=assign.dialogue.disabled=$('addCast').disabled=!list.length;
-   if(list.some(([id])=>id===selected))catalog.value=selected;
+   option(catalog,'!custom','手动输入音色 ID');
+   if(selected==='!custom'||list.some(([id])=>id===selected))catalog.value=selected;
+   customId.value=drafts[key]||'';
    browsing[key]=catalog.value;
+   updateCatalog();
  }
  function choose(role,provider,voice,name){
    if(role==='dialogue')settings.rosterOnly=false;
    settings[role]=provider;$(role+'Service').value=provider;
    const key=channel(provider);
-   settings.voices[role][key]=voice;settings.voices[role][key+'Name']=name;
+   settings.voices[role][key]=voice;
+   if(name)settings.voices[role][key+'Name']=name;else delete settings.voices[role][key+'Name'];
    changed();fill(role);
  }
  function listen(provider,voice,label,example,button,role='dialogue'){
@@ -110,13 +129,17 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
    say('正在试听'+label+'…');
    return preview(signal=>synthesize(conf,$('voiceLine').value.trim()||example,signal),role,button);
  }
- catalog.onchange=()=>{quiet();browsing[channel(site)]=catalog.value};
- $('catalogListen').onclick=guard(()=>listen(site,catalog.value,catalog.selectedOptions[0]?.textContent,lines.narrator,$('catalogListen')));
+ catalog.onchange=()=>{
+   quiet();browsing[channel(site)]=catalog.value;updateCatalog();
+   if(!customId.hidden){customId.focus();customId.select()}
+ };
+ customId.oninput=()=>{quiet();drafts[channel(site)]=customId.value;updateCatalog()};
+ $('catalogListen').onclick=guard(()=>listen(site,catalogVoice(),catalog.selectedOptions[0]?.textContent,lines.narrator,$('catalogListen')));
  for(const [role,button] of Object.entries(assign))button.onclick=()=>{
-   const name=catalog.selectedOptions[0]?.textContent;
-   if(!catalog.value)return;
-   choose(role,site,catalog.value,name);
-   say(roles[role]+' · '+labelOf(site)+' · '+name);
+   const voice=catalogVoice(),name=customId.hidden?catalog.selectedOptions[0]?.textContent:'';
+   if(!voice)return;
+   choose(role,site,voice,name);
+   say((role==='dialogue'?'台词备用':'旁白')+' · '+labelOf(site)+' · '+(name||'自定义音色'));
  };
  function updateMore(){ $('voiceNext').hidden=site!=='fish'||!more }
  function show(provider){
@@ -151,7 +174,7 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
      lists[key]=[...new Map([...(next?lists[key]:stock[key]),...data.items])];
      if(key==='fish'){fishScope=$('voiceScope').value;page=number;more=!!data.more;updateMore()}
      renderCatalog();
-     for(const role of Object.keys(roles))if(channel(settings[role])===key&&$(role+'Id').hidden)fill(role);
+     for(const role of Object.keys(roles))if(channel(settings[role])===key&&(role!=='narrator'||$('narratorId').hidden))fill(role);
      $('voiceStatus').textContent='已拉取 '+data.items.length+' 个音色'+(data.items.length!==lists[key].length?' · 共可选 '+lists[key].length+' 个':'');
      if(channel(site)===key&&!$('voices').hidden)assign.dialogue.scrollIntoView?.({block:'nearest'});
    }catch(e){
@@ -162,7 +185,7 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
    }finally{if(!signal.aborted)$('voiceFetch').disabled=$('voiceNext').disabled=false}
  }
  for(const [role,label] of Object.entries(roles)){
-   const service=$(role+'Service'),choice=$(role+'Voice'),id=$(role+'Id');
+   const service=$(role+'Service');
    option(service,'','关闭');
    if(role==='dialogue')option(service,'roster','仅音色表');
    for(const code of Object.keys(providers))option(service,code,labelOf(code));
@@ -176,22 +199,25 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
      if(!service.value)say(label+'已关闭'+(role==='dialogue'?'，角色音色表已保留':''));
      else if(service.value==='roster')say('仅朗读匹配到音色表的台词');
    };
-   choice.onchange=()=>{
-     const provider=settings[role];
-     if(choice.value==='!custom'){show(provider);id.hidden=false;id.focus();id.select();return}
-     if(!choice.value)return;
-     choose(role,provider,choice.value,choice.selectedOptions[0]?.textContent);
-     browsing[channel(provider)]=choice.value;show(provider);
-   };
-   id.oninput=()=>{
-     const key=channel(settings[role]);
-     settings.voices[role][key]=id.value.trim();delete settings.voices[role][key+'Name'];changed();
-   };
    $(role+'Listen').onclick=guard(()=>{
      show(settings[role]);
-     return listen(settings[role],current(role),label,lines[role],$(role+'Listen'),role);
+     const voice=current(role)||(role==='dialogue'?catalogVoice():'');
+     if(!voice&&role==='dialogue')throw Error('请先在「语音接口」拉取音色或手填音色 ID');
+     return listen(settings[role],voice,label,lines[role],$(role+'Listen'),role);
    });
  }
+ const choice=$('narratorVoice'),narratorId=$('narratorId');
+ choice.onchange=()=>{
+   const provider=settings.narrator;
+   if(choice.value==='!custom'){show(provider);narratorId.hidden=false;narratorId.focus();narratorId.select();return}
+   if(!choice.value)return;
+   choose('narrator',provider,choice.value,choice.selectedOptions[0]?.textContent);
+   browsing[channel(provider)]=choice.value;show(provider);
+ };
+ narratorId.oninput=()=>{
+   const key=channel(settings.narrator);
+   settings.voices.narrator[key]=narratorId.value.trim();delete settings.voices.narrator[key+'Name'];changed();
+ };
  $('voiceOn').checked=settings.enabled;
  $('voiceOn').onchange=()=>{settings.enabled=$('voiceOn').checked;changed();say(settings.enabled?'已开启配音，下次播放生效':'已关闭配音')};
  for(const b of root.querySelectorAll('[data-voice-site]'))b.onclick=()=>show(b.dataset.voiceSite);
@@ -234,7 +260,7 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
    const box=$('castList'),items=activeCast();
    box.replaceChildren();
    $('castCount').textContent=items.length+' 个音色';
-   $('castHint').textContent=items.length?'填角色名可固定音色，留空由副 API 分配。选「仅音色表」会跳过未匹配的台词。':'在上方选好音色，点「加入音色表」。空表时副 API 可从默认台词音色中选角。';
+   $('castHint').hidden=!items.length;
    for(const item of items){
      const block=document.createElement('div'),row=document.createElement('div'),title=document.createElement('strong');
      block.className='voice-row';row.className='row';
@@ -291,7 +317,7 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
  $('addCast').onclick=()=>{
    refresh();
    const voice=catalog.value;
-   if(!voice)return;
+   if(!voice||voice==='!custom')return;
    const items=activeCast();
    let i=items.findIndex(v=>v.provider===site&&v.voice===voice);
    if(i===-1){
@@ -309,11 +335,10 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
    if(!settings.dialogue&&!settings.rosterOnly)return;
    refresh();
    const c=ctx(),provider=settings.dialogue,list=lists[channel(provider)];
-   // A custom ID may be private. Only use public list entries when a
-   // catalog is implicit. Private voices can still be added explicitly.
+   // The fallback voice is optional. Only a public catalog or explicitly
+   // assigned cast may provide names to the model, never a private ID.
    let items=activeCast();
-   if(!items.length&&opts.dialogue&&list.some(([id])=>id===opts.dialogue.voice)&&
-      (provider!=='fish'||fishScope!=='mine')){
+   if(!items.length&&provider&&keyFor(provider)&&(provider!=='fish'||fishScope!=='mine')){
      items=list.map(([voice,name])=>({provider,voice,name}));
    }
    if(!items.length&&!opts.dialogue)return;
@@ -364,13 +389,16 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
      for(const [role,label] of Object.entries(roles)){
        const conf=config(settings[role],current(role));
        if(!conf)continue;
-       if(!conf.key||!conf.voice)missing.push(label+'缺少'+(!conf.key?'密钥':'音色'));
-       else{
+       if(!conf.key)missing.push(label+'缺少密钥');
+       else if(!conf.voice){
+         if(role==='narrator')missing.push('旁白缺少音色');
+       }else{
          const key=channel(conf.provider);
          opts[role]={...conf,name:lists[key].find(([v])=>v===conf.voice)?.[1]||settings.voices[role][key+'Name']};
        }
      }
      opts.cast=castOptions(opts,missing,floor);
+     if(settings.dialogue&&keyFor(settings.dialogue)&&!opts.dialogue&&!opts.cast)missing.push('台词缺少音色');
      if(missing.length)opts.warning=missing.join(' · ')+'，这部分按阅读速度播放';
      if(!opts.narrator&&!opts.dialogue&&!opts.cast&&!opts.warning)return null;
      return opts;

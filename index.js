@@ -178,8 +178,11 @@ function init(){
    // Preparing the next floor should not replace the current playback light.
    const mode=busy?'working':state==='playing'?'playing':fetching?'working':state==='paused'?'paused':waiting?'ready':'idle';
    const fresh=$('fresh'),extracting=work?.timed;
-   const label=extracting?'停止提取':'重新提取本楼';
-   if(fresh.textContent!==label)fresh.innerHTML=icon(extracting?'stop':'again')+label;
+   const label=extracting?'停止提取':'重新提取本轮声音';
+   if(fresh.title!==label){
+     fresh.innerHTML=icon(extracting?'stop':'reroll');
+     fresh.title=label;fresh.setAttribute('aria-label',label);
+   }
    fresh.disabled=!extracting&&!!(busy||fetching);
    const status={working:'正在准备声音',ready:'已备好',idle:'',playing:'播放中',paused:'已暂停'}[mode];
    orb.setAttribute('data-state',mode);
