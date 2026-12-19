@@ -76,11 +76,11 @@ export function mount(){
  <div id="narratorControls" class="voice-picker"><select id="narratorVoice" aria-label="旁白音色"></select>
  <input id="narratorId" aria-label="旁白音色 ID" placeholder="音色 ID" hidden></div></div>
  <div class="voice-row">
- <div class="row"><strong>默认台词</strong><select id="dialogueService" aria-label="台词服务"></select><button id="dialogueListen">试听</button></div>
+ <div class="row"><strong>台词</strong><select id="dialogueService" aria-label="台词服务"></select><button id="dialogueListen">试听</button></div>
  <div id="dialogueControls" class="voice-picker"><select id="dialogueVoice" aria-label="台词音色"></select>
  <input id="dialogueId" aria-label="台词音色 ID" placeholder="音色 ID" hidden></div></div>
  <div class="row"><input id="voiceLine" placeholder="自定义试听句（可选）" aria-label="自定义试听句"><button id="voiceStop">停止试听</button></div>
- <small>开启后分句发送正文，试听和随读可能计费。</small>
+ <small>关闭配音后仍可提取配乐和音效。台词选「关闭」也会停用角色音色表。分句配音和试听可能计费。</small>
  </div>
  <div class="card">
  <h3>语音接口</h3>
@@ -147,7 +147,8 @@ export function mount(){
  ${toggle('auto','新回复自动提取并接播')}
  <small>正文生成完就开始处理。副 API 和配音服务可能计费。若浏览器拦住声音，轻点播放。</small>
  </div>
- <div class="card"><h3>阅读习惯</h3>${toggle('doubleTap','双击正文打开随读菜单')}${toggle('tap','轻点正文段落定位')}${toggle('follow','滑动停下后校准进度')}
+ <div class="card"><h3>阅读习惯</h3>${toggle('doubleTap','双击正文打开随读菜单')}${toggle('tap','轻点正文跳到段首')}${toggle('follow','滑动停下后校准进度')}
+ <small>播放或暂停时，收起面板，轻点本楼正文可跳段。开启校准后，大幅滑动会让进度跟到屏幕中上方的段落。</small>
 </div>
  <details class="card"><summary>高亮与正文过滤</summary><div class="fold">
  <div class="row duo"><label>高亮底色<input id="hiBg" type="color"></label><label>字色<input id="hiInk" type="color"></label></div>
@@ -183,7 +184,7 @@ export function mount(){
  <input id="prefsFile" type="file" accept=".json" hidden><p>仅备份阅读、声音设置与提示词。导入保留原有站点、模型及密钥。</p>
  <pre id="logs">暂无记录</pre><button id="clearLogs">清空记录</button></div></details>
  <p>酒馆站点沿用酒馆的密钥。手填模型密钥仅当前标签页有效。其他设置和素材独立保存。</p>
- <small>咕叽留声机 0.5.10</small>
+ <small>咕叽留声机 0.5.11</small>
  </article></div>
  <div id="notice" role="status">双击正文选择播放位置</div>
  </section></div>

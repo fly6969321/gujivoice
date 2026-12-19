@@ -16,7 +16,7 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
  const saved=read('localStorage','.settings');
  // Older versions saved the paid default on any settings edit.
  const model=!saved.model||(!saved.fishModelChosen&&saved.model==='s3-pro')?fishFreeModel:saved.model;
- const settings={enabled:!!saved.enabled,remember:!!saved.remember,routes:saved.routes||{},
+ const settings={enabled:saved.enabled===true,rosterOnly:saved.dialogue===''&&saved.rosterOnly===true,remember:!!saved.remember,routes:saved.routes||{},
    model,fishModelChosen:!!saved.fishModelChosen,narrator:'mimo',dialogue:'mimo',voices:{}};
  const keys=read(settings.remember?'localStorage':'sessionStorage','.keys');
  const lists={...stock,fish:[]},browsing={};
@@ -79,6 +79,7 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
    browsing[site]=catalog.value;
  }
  function choose(role,provider,voice,name){
+   if(role==='dialogue')settings.rosterOnly=false;
    settings[role]=provider;$(role+'Service').value=provider;
    settings.voices[role][provider]=voice;settings.voices[role][provider+'Name']=name;
    changed();fill(role);
@@ -142,11 +143,18 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
  for(const [role,label] of Object.entries(roles)){
    const service=$(role+'Service'),choice=$(role+'Voice'),id=$(role+'Id');
    option(service,'','关闭');
+   if(role==='dialogue')option(service,'roster','仅音色表');
    for(const [code,name] of Object.entries(providers))option(service,code,name);
    if(saved[role]===''||Object.hasOwn(providers,saved[role]))settings[role]=saved[role];
    settings.voices[role]={mimo:initial.mimo[role],doubao:initial.doubao[role],...saved.voices?.[role]};
-   service.value=settings[role];fill(role);
-   service.onchange=()=>{settings[role]=service.value;changed();show(service.value);fill(role)};
+   service.value=role==='dialogue'&&settings.rosterOnly?'roster':settings[role];fill(role);
+   service.onchange=()=>{
+     if(role==='dialogue')settings.rosterOnly=service.value==='roster';
+     settings[role]=service.value==='roster'?'':service.value;
+     changed();show(settings[role]);fill(role);
+     if(!service.value)say(label+'已关闭'+(role==='dialogue'?'，角色音色表已保留':''));
+     else if(service.value==='roster')say('仅朗读匹配到音色表的台词');
+   };
    choice.onchange=()=>{
      const provider=settings[role];
      if(choice.value==='!custom'){show(provider);id.hidden=false;id.focus();id.select();return}
@@ -187,7 +195,7 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
  function renderCast(){
    const box=$('castList');
    box.replaceChildren();
-   $('castHint').textContent=roster.length?'填角色名可固定音色，留空由副 API 分配。未匹配时用默认台词。':'在上方选音色加入。空表时副 API 可从默认台词服务的可用列表选角。';
+   $('castHint').textContent=roster.length?'填角色名可固定音色，留空由副 API 分配。选「仅音色表」会跳过未匹配的台词。':'在上方选音色加入。空表时副 API 可从默认台词服务的可用列表选角。';
    for(const item of roster){
      const block=document.createElement('div'),row=document.createElement('div'),title=document.createElement('strong');
      block.className='voice-row';row.className='row';
@@ -240,6 +248,8 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
    say('已在角色音色表中 · '+roster[i].name);
  };
  function castOptions(opts,missing,floor){
+   // A saved cast is never permission to speak when dialogue is off.
+   if(!settings.dialogue&&!settings.rosterOnly)return;
    refresh();
    const c=ctx(),provider=settings.dialogue;
    // A custom ID may be private. Only use public list entries when a
@@ -249,7 +259,7 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
       (provider!=='fish'||fishScope!=='mine')){
      items=lists[provider].map(([voice,name])=>({provider,voice,name}));
    }
-   if(!items.length&&!opts.narrator&&!opts.dialogue)return;
+   if(!items.length&&!opts.dialogue)return;
    const configs=new Map();
    const speakers=items.map(({provider,voice,name,characters,description},i)=>{
      const id='v'+(i+1);
@@ -260,6 +270,7 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
      return {id,name,...(characters?.trim()?{characters:characters.trim()}:{}),
        ...(description?.trim()||hint?{description:description?.trim()||hint}:{})};
    });
+   if(!configs.size&&!opts.dialogue)return;
    const prompt={speakers,rules,character:c.name2,user:c.name1};
    const profile=hash(JSON.stringify([cardKey,prompt,items.map(v=>[v.provider,v.voice])]));
    const history='.roles.'+hash(JSON.stringify([cardKey,c.chatId??c.getCurrentChatId?.()]));
@@ -286,9 +297,10 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
  }
  refresh();
  show(settings.narrator||settings.dialogue||'mimo');
- return {refresh,
+ const enabled=()=>settings.enabled&&$('voiceOn').checked&&!!(settings.narrator||settings.dialogue||settings.rosterOnly);
+ return {refresh,enabled,
    options(floor){
-     if(!settings.enabled)return null;
+     if(!enabled())return null;
      const opts={};
      const missing=[];
      for(const [role,label] of Object.entries(roles)){
@@ -299,7 +311,7 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
      }
      opts.cast=castOptions(opts,missing,floor);
      if(missing.length)opts.warning=missing.join(' · ')+'，这部分按阅读速度播放';
-     if(!opts.narrator&&!opts.dialogue&&!opts.cast&&!opts.warning)opts.warning='旁白和台词均已关闭，按阅读速度播放';
+     if(!opts.narrator&&!opts.dialogue&&!opts.cast&&!opts.warning)return null;
      return opts;
    }
  };

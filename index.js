@@ -136,7 +136,7 @@ function init(){
        $('planSource').textContent=label+' · '+cfg.model+' · '+elapsed.toFixed(1)+' 秒';
        $('planSource').hidden=false;
      }
-     const text=timed?'正在提取…':id+' 楼 · '+label+'…';
+     const text=timed?(voices.enabled()?'正在提取…':'仅提取配乐和音效…'):id+' 楼 · '+label+'…';
      if(!task.last||$('notice').textContent===task.last)$('notice').textContent=text;
      task.last=text;
    };
@@ -263,7 +263,7 @@ function init(){
    l.replaceChildren();speech.replaceChildren();
    $('castNames').hidden=$('speechPlan').hidden=true;
    $('castNames').textContent=$('cast').textContent=$('floorPlan').textContent='';
-   if(!view){l.textContent='提取后显示本楼配音方案';return}
+   if(!view){l.textContent='提取后显示本楼声音安排';return}
    const {id,lines,sounds,total,result}=view;
    const live=player.cues===result.plan;
    if(live){
@@ -402,14 +402,14 @@ function init(){
      const previous=await within(signal,10000,'读取本楼记录超时，请重试',()=>bank.getScore(key).catch(()=>null));
      signal.throwIfAborted();
      if(previous){
-       const result={...previous,status:'已使用本楼记录（未发请求）'};
+       const result={plan:previous.plan,dialogues:cast?previous.dialogues:undefined,status:'已使用本楼记录（未发请求）'};
        present(goal,result,voice,beds);
        return result;
      }
    }
    signal.throwIfAborted();
    if(!goal.valid())throw Error('楼层已变化');
-   let plan,sentAt,dialogues=assignLines(goal.book,cast?.prompt);
+   let plan,sentAt,dialogues;
    try{
      if(model&&(!cfg.model||(cfg.site==='manual'&&!cfg.base)))throw Error('请先选择中转站和模型');
      if(model)phase(goal.id,signal,'准备副 API 请求');
@@ -423,8 +423,8 @@ function init(){
      };
      const reply=model?await requestPlan({...cfg,onRequest,net:online,includeTagged:bank.includeTagged},goal.book,assets,beds,signal,cast?.prompt):null;
      signal.throwIfAborted();
-     if(model)phase(goal.id,signal,'核对配音方案');
-     if(cast&&reply)dialogues=assignLines(goal.book,cast.prompt,reply.voices);
+     if(model)phase(goal.id,signal,voice?'核对配音方案':'核对配乐与音效');
+     if(cast)dialogues=assignLines(goal.book,cast.prompt,reply?.voices);
      const book={...goal.book,dialogues};
      const modelPlan=model?parsePlan(reply,book,assets,online):null;
      plan=completePlan(book,beds,assets,online,modelPlan);
@@ -441,7 +441,7 @@ function init(){
      phase(goal.id,signal,'保存本楼记录');
      present(goal,result,voice,beds);
      // Saving a usable result is best effort. Stalled storage cannot block playback.
-     await within(signal,3000,'保存记录超时',()=>bank.saveScore(key,{plan,dialogues})).catch(()=>{});
+     await within(signal,3000,'保存记录超时',()=>bank.saveScore(key,cast?{plan,dialogues}:{plan})).catch(()=>{});
      signal.throwIfAborted();
    }
    return result;
@@ -519,7 +519,7 @@ function init(){
      else if(voice?.warning)warn(voice.warning);
      else if(voice){if(!player.voiceError)say(status+' · 配音随读')}
      else if(cfg.ai&&cfg.net&&!autoNetwork())say(sourceLabel(cfg));
-     else say(!cfg.ai&&!plan.length&&!bank.assets.length?'素材库为空或分类已关闭，可到「素材库」导入或开启分类':status);
+     else say(!cfg.ai&&!plan.length&&!bank.assets.length?'素材库为空或分类已关闭，可到「素材库」导入或开启分类':status+' · 仅配乐和音效');
    }catch(e){
      if(valid()){finishWork(owner);disarm();reportFailure(goal.id,e)}
    }finally{
@@ -588,6 +588,10 @@ function init(){
  const checks=[...flags,'auto','ai','net','useFs','useOv','tap','follow'],fields=[...texts,'base','key','fs','rules'];
  for(const k of checks)$(k).checked=cfg[k];
  for(const k of fields)$(k).value=cfg[k];
+ for(const k of ['doubleTap','tap','follow'])$(k).onchange=()=>{
+   cfg[k]=$(k).checked;
+   resetGestures();prefs.refresh();persist();
+ };
  const prefs=bindPreferences({$,cfg,persist,entry,guard,say,apply(data){
    stop();Object.assign(cfg,data);toggleTheme();setSpeed(cfg.speed,false);
    $('readMode').value=cfg.readMode;refreshRanges.forEach(fn=>fn());
@@ -915,11 +919,9 @@ function init(){
    }
  });
  root.addEventListener('keydown',e=>{if(e.key==='Escape'){closeTrim();endPreview()}});
- function anchor(p){
-   if(!p||!active||active.id<0||!player.book||!['playing','paused'].includes(player.state))return null;
-   const node=messageNode(active.id);
-   if(!node||!node.contains(p)||p.closest('details,pre,button,textarea,a,.sdg-slot'))return null;
-   return reader.lineAt(p);
+ function canSeek(){
+   return cfg.enabled&&$('layer').hidden&&menu.hidden&&active?.id>=0&&active.valid()&&
+     ['playing','paused'].includes(player.state)&&reader.view&&reader.connected();
  }
  if(globalThis.MutationObserver){
    observer=new MutationObserver(changes=>{
@@ -1019,29 +1021,28 @@ function init(){
  const resetInput=bindReadingGestures({
    cfg,eligible:readable,dismiss:dismissMenu,double:guard(showReadMenu),
    single(e,id){
-     if(active?.id!==id||!active.valid())return;
-     const r=anchor(e.target.closest('p,li,blockquote'));
-     if(r)player.seek(r.start,true);
+     if(active?.id!==id||!canSeek()||reader.floor.node!==e.floor)return;
+     const at=pointInFloor({...reader.floor,runs:reader.runs},e);
+     if(at==null)return;
+     const row=reader.floor.book.rows.find(r=>r.end>at);
+     if(row){clearTimeout(followTimer);player.seek(row.start,true)}
    }
  });
- resetGestures=()=>{dismissMenu();resetInput()};
+ resetGestures=()=>{clearTimeout(followTimer);dismissMenu();resetInput()};
  for(const name of ['touchmove','wheel'])document.addEventListener(name,e=>{
    if(chat?.contains(e.target))userScroll=performance.now()+1200;
  },{passive:true,capture:true});
  document.addEventListener('scroll',e=>{
    if(e.target===document||e.target===chat)dismissMenu();
    if(e.target!==chat)return;
-   if(!cfg.follow||!$('layer').hidden||performance.now()>userScroll||!active||active.id<0)return;
+   if(!cfg.follow||performance.now()>userScroll||!canSeek())return;
    clearTimeout(followTimer);
+   const floor=active;
    followTimer=setTimeout(()=>{
-     if(!active||active.id<0||!active.valid())return;
+     if(!cfg.follow||active!==floor||!canSeek())return;
      const box=chat.getBoundingClientRect(),y=box.top+box.height*.38;
-     for(const p of messageNode(active.id)?.querySelectorAll('p,li')||[]){
-       const b=p.getBoundingClientRect();if(b.bottom<y||b.top>box.bottom)continue;
-       const r=anchor(p);
-       if(r&&Math.abs(player.position-r.start)>Math.max(35,cfg.speed/10))player.seek(r.start);
-       break;
-     }
+     const row=reader.lineAtHeight(y,box.bottom);
+     if(row&&Math.abs(player.position-row.start)>Math.max(35,cfg.speed/10))player.seek(row.start);
    },320);
  },{passive:true,capture:true});
  const events=c.eventTypes||c.event_types;
@@ -1069,7 +1070,7 @@ function init(){
  on('MESSAGE_DELETED',()=>{previousFloor=null;invalidated()});
  on('MESSAGE_SWIPE_DELETED',invalidated);
  let streaming=false,pending,beforeGeneration,stoppedFloor;
- const activeVoice=()=>active&&$('voiceOn').checked&&
+ const activeVoice=()=>active&&voices.enabled()&&
    (player.state==='idle'||player.state==='loading'||player.state==='playing'&&player.speech?.segments.length);
  function eligible(){return cfg.enabled&&cfg.auto&&!streaming&&!document.hidden&&player.state!=='paused'}
  function drain(delay=300){
@@ -1177,7 +1178,7 @@ function init(){
    const known=queued.get(id);
    if(known&&current(known)){drain();return}
    if(known)drop(id);
-   if(!$('voiceOn').checked)clearQueue();
+   if(!voices.enabled())clearQueue();
    if(active)player.hold=true;
    queued.set(id,queueItem(id));
    drain();

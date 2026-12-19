@@ -136,6 +136,49 @@ test('小鸡只打开面板，双击正文选择指定字，暂停、继续和�
    assert.equal(await page.locator('.guji-floor').count(),1);
 }));
 
+test('轻点只在本楼随读时跳段，兼容换行和主题容器，暂停时不续播',()=>withPanel(async(page,el)=>{
+ const state=()=>page.evaluate(()=>GujiGramophone.getProgress());
+ await page.evaluate(()=>{
+   document.querySelector('.mes_text').innerHTML='<p>开头。<br><b>同段换行。</b></p><div>末段文字。</div>';
+ });
+ const second=page.locator('.mes_text b'),third=page.locator('.mes_text div');
+ await third.tap();await page.waitForTimeout(500);assert.equal((await state()).state,'idle');
+ await el('orb').tap();await el('play').tap();
+ await page.waitForFunction(()=>GujiGramophone.getProgress().state==='playing');
+ await second.tap();await page.waitForTimeout(500);
+ assert.equal(Math.floor((await state()).position),3);
+ await el('orb').tap();await el('play').tap();await el('close').tap();
+ await third.tap();await page.waitForTimeout(500);
+ assert.equal((await state()).position,8);assert.equal((await state()).state,'paused');
+ await el('orb').tap();await page.locator('[data-tab=settings]').tap();
+ await el('tap').uncheck();await el('close').tap();
+ await second.tap();await page.waitForTimeout(500);assert.equal((await state()).position,8);
+ await page.reload();await el('orb').tap();await page.locator('[data-tab=settings]').tap();
+ assert.equal(await el('tap').isChecked(),false);
+}));
+test('滑动校准仅在启用并手动滚动后对准当前楼层可读段落',()=>withPanel(async(page,el)=>{
+ await page.evaluate(()=>{
+   document.querySelector('.mes_text').innerHTML=Array.from({length:40},(_,i)=>'<div>段落'+String(i).padStart(2,'0')+'。</div>').join('');
+ });
+ const at=()=>page.evaluate(()=>Math.floor(GujiGramophone.getProgress().position));
+ const scroll=async n=>{
+   await page.evaluate(n=>{
+     const chat=document.getElementById('chat'),row=document.querySelectorAll('.mes_text div')[n];
+     const box=chat.getBoundingClientRect();
+     chat.dispatchEvent(new Event('touchmove',{bubbles:true}));
+     chat.scrollTop+=row.getBoundingClientRect().top+20-box.top-box.height*.38;
+   },n);
+   await page.waitForTimeout(470);
+ };
+ await el('orb').tap();await el('play').tap();
+ await page.waitForFunction(()=>GujiGramophone.getProgress().state==='playing');
+ await scroll(14);assert.equal(await at(),0);
+ await el('orb').tap();await page.locator('[data-tab=settings]').tap();
+ await el('follow').check();await el('close').tap();
+ await scroll(20);assert.equal(await at(),100);
+ await scroll(21);assert.equal(await at(),100);
+}));
+
 test('手机原生选文件支持声临其境预设、列表和重新选同一份文件，下载确认后刷新仍可试听',()=>withPanel(async(page,el)=>{
    const audio=[];
    page.on('request',r=>{if(r.url().includes('/audio/'))audio.push(r.url())});
@@ -701,7 +744,7 @@ test('空表自动选角，后续楼层沿用早先音色，重摇旧楼后移�
 }));
 
 async function startVoiceSession(page,el,{initial=true,auto=true,delay}={}){
- const voices=[],plans=[];
+ const voices=[],plans=[],prompts=[];
  await page.evaluate(()=>{
    const t='天亮了。“第一句。”“还有一句。”';
    SillyTavern.getContext().chat[0].mes=t;document.querySelector('.mes_text').textContent=t;
@@ -721,7 +764,7 @@ async function startVoiceSession(page,el,{initial=true,auto=true,delay}={}){
    if(req.method()==='OPTIONS')return r.fulfill({status:204,headers:{...headers,'access-control-allow-methods':'GET, POST','access-control-allow-headers':req.headers()['access-control-request-headers']}});
    const body=req.postDataJSON();
    if(req.url().includes('relay.test')){
-     const plan=JSON.parse(body.messages[1].content);plans.push(plan);
+     const plan=JSON.parse(body.messages[1].content);plans.push(plan);prompts.push(body.messages[0].content);
      if(delay)await delay;
      const voices=Array.from(plan.paragraphs[0].text.matchAll(/“/g),(_,i)=>({line:1,quote:i+1,character:i?'林月':'叶申',speaker:i?'v2':'v1'}));
      return r.fulfill({headers,json:{choices:[{message:{content:JSON.stringify({cues:[],voices})}}]}});
@@ -736,11 +779,99 @@ async function startVoiceSession(page,el,{initial=true,auto=true,delay}={}){
  await tab('settings');await el('ai').check();if(auto)await el('auto').check();
  await el('site').selectOption('manual');await el('base').fill('https://relay.test/v1');
  await el('model').fill('test-model');await el('save').tap();await tab('player');
- if(!initial){await el('close').tap();return {voices,plans}}
+ if(!initial){await el('close').tap();return {voices,plans,prompts}}
  await el('play').tap();
  await page.waitForFunction(()=>started.length>0);
- return {voices,plans};
+ return {voices,plans,prompts};
 }
+test('保留音色表时关闭台词或旁白，重播只合成开启的部分',()=>withPanel(async(page,el)=>{
+ const {voices,plans,prompts}=await startVoiceSession(page,el,{initial:false,auto:false});
+ const setup=async()=>{
+   await el('orb').tap();await page.locator('[data-tab=voices]').tap();
+   assert.equal(await el('castList').locator('.voice-row').count(),2);
+ };
+ const play=async()=>{
+   await page.locator('[data-tab=player]').tap();await el('redo').tap();
+   await page.waitForFunction(()=>GujiGramophone.getProgress().state==='playing');
+ };
+ await setup();await el('dialogueService').selectOption('');
+ await play();
+ assert.deepEqual(voices,[['茉莉','天亮了。']]);
+ assert.equal(plans[0].cast,undefined);assert.doesNotMatch(prompts[0],/voices|speaker/);
+ assert.equal(await el('cast').textContent(),'旁白 1 句');
+ await setup();await el('narratorService').selectOption('');
+ await play();
+ assert.equal(voices.length,1);assert.equal(await el('speechList').textContent(),'');
+ assert.ok(plans.every(p=>!p.cast));
+ await setup();await el('dialogueService').selectOption('mimo');
+ await play();
+ assert.deepEqual(voices.slice(1),[['白桦','第一句。'],['苏打','还有一句。']]);
+ assert.equal(await el('cast').textContent(),'台词 2 句');
+ await setup();await el('voiceOn').uncheck();await play();
+ assert.equal(voices.length,3);assert.equal(await el('cast').textContent(),'');
+ await page.reload();await setup();assert.equal(await el('voiceOn').isChecked(),false);
+ await play();assert.equal(voices.length,3);assert.equal(plans.at(-1).cast,undefined);
+}));
+test('仅音色表需明确选择，刷新后跳过无匹配台词，切回关闭后不再合成',()=>withPanel(async(page,el)=>{
+ const {voices,plans}=await startVoiceSession(page,el,{initial:false,auto:false});
+ const setup=async()=>{await el('orb').tap();await page.locator('[data-tab=voices]').tap()};
+ await setup();await el('narratorService').selectOption('');
+ await el('dialogueService').selectOption('roster');
+ await el('castList').locator('button').filter({hasText:'移除'}).last().tap();
+ await page.reload();await setup();assert.equal(await el('dialogueService').inputValue(),'roster');
+ await page.evaluate(()=>{
+   const text='天亮了。“有音色。”“无音色。”';
+   SillyTavern.getContext().chat[0].mes=text;document.querySelector('.mes_text').textContent=text;
+ });
+ const play=async()=>{
+   await page.locator('[data-tab=player]').tap();await el('play').tap();
+   await page.waitForFunction(()=>GujiGramophone.getProgress().state==='playing');
+ };
+ await play();
+ assert.deepEqual(voices,[['白桦','有音色。']]);
+ await setup();await el('dialogueService').selectOption('');await play();
+ assert.equal(voices.length,1);assert.equal(plans.at(-1).cast,undefined);
+}));
+test('首句合成期间关闭随读配音会中止请求，不再预合成后续台词',()=>withPanel(async(page,el)=>{
+ const {voices,plans}=await startVoiceSession(page,el,{initial:false,auto:false});
+ await page.evaluate(()=>{
+   const orig=window.fetch;
+   window.fetch=(url,opts)=>{
+     if(!String(url).startsWith('https://api.xiaomimimo.com'))return orig(url,opts);
+     window.fetch=orig;window.firstSpeech=opts.signal;
+     return new Promise(done=>window.releaseSpeech=()=>done(new Response('late')));
+   };
+ });
+ await el('orb').tap();await el('play').tap();
+ await page.waitForFunction(()=>!!window.firstSpeech);
+ await el('orb').tap();await page.locator('[data-tab=voices]').tap();
+ await el('voiceOn').uncheck();
+ assert.equal(await page.evaluate(()=>firstSpeech.aborted),true);
+ await page.evaluate(()=>releaseSpeech());
+ assert.equal(await page.evaluate(()=>GujiGramophone.getProgress().state),'idle');
+ await page.locator('[data-tab=player]').tap();await el('play').tap();
+ await page.waitForFunction(()=>GujiGramophone.getProgress().state==='playing');
+ assert.deepEqual(voices,[]);assert.equal(plans.at(-1).cast,undefined);
+ assert.equal(await el('speechList').textContent(),'');
+}));
+test('关闭随读配音会取消在途分角，自动接播和重新提取均只请求音效',()=>withPanel(async(page,el)=>{
+ let release;
+ const delay=new Promise(done=>release=done);
+ const {voices,plans,prompts}=await startVoiceSession(page,el,{initial:false,delay});
+ const first=page.waitForRequest(r=>r.method()==='POST'&&r.url().includes('relay.test'));
+ await page.evaluate(()=>reply('夜深了。“等等。”'));await first;
+ await el('orb').tap();await page.locator('[data-tab=voices]').tap();
+ await el('voiceOn').uncheck();release();await el('close').tap();
+ await page.evaluate(()=>reply('天亮了。“走吧。”'));
+ await page.waitForFunction(()=>GujiGramophone.getProgress().messageId===2&&GujiGramophone.getProgress().state==='playing');
+ await menuAction(page,el,'menuFresh',2);
+ await page.waitForFunction(()=>GujiGramophone.getProgress().state==='playing');
+ assert.equal(plans.length,3);assert.ok(plans[0].cast);
+ assert.ok(plans.slice(1).every(p=>!p.cast));
+ assert.deepEqual(voices,[]);assert.equal(await el('speechList').textContent(),'');
+ assert.match(await el('notice').textContent(),/仅配乐和音效/);
+ for(const text of prompts.slice(1))assert.doesNotMatch(text,/voices|speaker|旁白与台词由插件另行朗读/);
+}));
 for(const [mode,title] of Object.entries({early:'下一楼早到不截断当前配音',pause:'暂停时收到下一楼，恢复后播完本楼再接播',
  normal:'楼尾等待新回复，接播时保持音色',stop:'停止后不再提取排队的楼层',switch:'切换聊天后不接播旧楼层'})){
  test(title,()=>withPanel(async(page,el)=>{
