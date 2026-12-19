@@ -2,6 +2,13 @@
 const prefix=/^(?:SFX|FX|Music|Ambiance|Ambient)[ _-]+/i;
 export const privateName=s=>/^SFX_(?:性爱|前戏)_/i.test(s);
 export const combinedGroup='亲密 · 音效列表';
+// Display new titles without changing switches, preset keys or saved sound plans.
+const dailyLabels=new Map([
+ ['日常 · 音效列表','日常 · 动作音效列表'],
+ ['日常环境音','日常 · 环境音列表'],
+]);
+export const groupLabel=key=>dailyLabels.get(key)||key;
+export const groupKey=label=>[...dailyLabels].find(([,value])=>value===label)?.[0]||label;
 export const category=name=>name==='环境声'?'环境音':/^(?:前戏|性爱|亲密)\s*[·_]\s*音效列表$/.test(name)?combinedGroup:name;
 // Old lists without a settings file derived their group from the original key.
 export function legacyGroup(item){

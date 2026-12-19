@@ -121,7 +121,7 @@ const translated=[
 function manualQuery(value){
  const term=String(value||'').trim().slice(0,85);
  if(!/[\u3400-\u9fff]/.test(term))return queryText(term);
- const hit=translated.find(([re])=>re.test(term))?.[1];
+ const hit=translated.find(([re])=>re.test(term))?.[1]||(kissSound(term)?'kiss':'');
  if(!hit)return term;
  const prefix=/孩子|儿童|小孩/.test(term)&&hit!=='children'?'children ':
    /悲伤|忧伤/.test(term)?'sad ':/温柔|舒缓|轻柔/.test(term)?'soft ':/欢快|轻快/.test(term)?'happy ':'';
@@ -174,6 +174,9 @@ export function audioKey(item){
 export async function searchProvider(provider,kind,query,cfg,signal,manual=false,fallback=false,intent){
  signal.throwIfAborted();
  if(!providers(cfg).includes(provider))throw Error(sourceLabel(cfg));
+ // Intimacy is a library group, not a separate playback channel.
+ const intimate=kind==='intimate';
+ if(intimate)kind='fx';
  const q=manual?manualQuery(query):queryText(query);
  if(!q)throw Error('请输入搜索词');
  const fs=provider==='Freesound';
@@ -219,6 +222,7 @@ export async function searchProvider(provider,kind,query,cfg,signal,manual=false
    if(!link||duration>600||cfg.hidden?.includes(ref))return [];
    const explicit=!!(v.is_explicit||v.mature||/\b(nsfw|erotic|sexual|moaning)\b/.test(words));
    if(explicit&&!sensitive)return [];
+   if(intimate&&!explicit&&!kissSound(words)&&!/(?:亲密|親密|亲昵|\b(?:intimate|intimacy)\b)/i.test(words))return [];
    const crowd=people.test(target.q.toLowerCase())&&kind!=='music';
    if(!manual){
      if(narration.test(words)||noMusic.test(words)||(!crowd&&chatter.test(words)))return [];
@@ -235,7 +239,8 @@ export async function searchProvider(provider,kind,query,cfg,signal,manual=false
       +(title.includes(target.q.toLowerCase())?2:0)+(kind==='music'&&/instrumental|solo piano/.test(words)?2:0)
       -(crowd&&/english|russian|german|french|spanish|intelligible|conversation/.test(words)?2:0)
       -(kind==='fx'&&duration>60?.5:0)-(v.num_ratings>=3&&v.avg_rating<2.5?4:0);
-   return [{kind,name,link,alternate,source:provider,ref,explicit,...(kind==='fx'&&kissSound(tags)?{kiss:true}:{}),...(intent&&fit<0?{weak:true}:{}),duration:duration>0?duration:0,
+   return [{kind,name,link,alternate,source:provider,ref,explicit,...(intimate?{group:combinedGroup}:{}),
+     ...(kind==='fx'&&kissSound(tags)?{kiss:true}:{}),...(intent&&fit<0?{weak:true}:{}),duration:duration>0?duration:0,
      credit:String(v.username||v.creator||''),license:licenseLabel(v),homepage:safeClip(v.url&&fs?v.url:v.foreign_landing_url),score}];
  });
  return candidates.sort((a,b)=>b.score-a.score);

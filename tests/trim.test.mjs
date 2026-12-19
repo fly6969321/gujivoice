@@ -68,3 +68,15 @@ test('旧接吻音效迁入亲密分类，单条关闭和原分类关闭状态�
  bank.cfg.disabledGroups=[combinedGroup];
  assert.deepEqual(bank.assets.map(v=>v.id),['3']);
 });
+
+test('亲密音效沿用动作音通道，遵守站点标记和已屏蔽列表',async t=>{
+ const rows=[{name:'Foley',is_explicit:true},{name:'A',tags:['kissing']},{name:'Door'},{name:'B',description:'intimate'}];
+ t.mock.method(globalThis,'fetch',async()=>Response.json({results:rows.map((item,id)=>({...item,id,duration:1,
+   previews:{'preview-hq-mp3':'https://cdn.freesound.org/'+id+'.mp3'}}))}));
+ const get=includeTagged=>searchProvider('Freesound','intimate','亲吻',
+   {fs:'test',includeTagged,hidden:['Freesound/3']},new AbortController().signal,true);
+ const list=await get(true);
+ assert.deepEqual(list.map(i=>i.name).sort(),['A','Foley']);
+ assert.ok(list.every(i=>i.kind==='fx'&&groupOf(i)===combinedGroup));
+ assert.deepEqual((await get(false)).map(i=>i.name),['A']);
+});

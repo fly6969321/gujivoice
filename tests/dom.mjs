@@ -95,13 +95,13 @@ test('模拟酒馆实际面板，拉取竞态、独立副模型、调速和楼�
  assert.equal(root.querySelector('[data-speed],.presets,#intimate'),null);
  assert.doesNotMatch(el('settings').textContent,/重发激活邮件|申请 Freesound|两站可以同时搜索|未勾选记住时|剧情声音/);
  assert.ok(el('testSound')&&el('keepFs')&&el('fs'));
- assert.equal(el('master').closest('.card').nextElementSibling,el('fresh'));
- assert.equal(el('fresh').nextElementSibling,el('planSource'));
+ assert.equal(el('master').closest('.card').nextElementSibling,el('queue'));
+ assert.equal(el('fresh').closest('.card'),el('queue'));
  assert.equal(el('planSource').hidden,true);
  assert.equal(root.querySelector('#wait,#fadewaitIn,#fadewaitOut'),null);
  assert.doesNotMatch(el('player').textContent,/环境声|停读音效|等待音/);
  assert.match(el('player').textContent,/环境音/);
- assert.equal(el('planSource').nextElementSibling,el('queue'));
+ assert.equal(el('planSource').nextElementSibling,el('floorPlan'));
  assert.equal(el('speed').value,'60');assert.equal(el('readMode').value,'highlight');
  assert.equal(main.querySelectorAll('.guji-floor').length,2);
  assert.equal(el('site').value,'profile:a');

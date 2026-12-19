@@ -938,7 +938,11 @@ function init(){
  }
  $('unhide').onclick=()=>{cfg.hidden=[];persist();renderLibrary();say('已解除屏蔽')};
  $('clear').onclick=guard(async()=>{await bank.prune(true);renderLibrary();say('临时缓存已清空')});
- $('kind').onchange=()=>{findCtl?.abort();results=[];drawResults();renderLibrary();endPreview()};
+ const queryHint=$('query').placeholder;
+ $('kind').onchange=()=>{
+   $('query').placeholder=$('kind').value==='intimate'?'如 亲吻、kiss':queryHint;
+   findCtl?.abort();results=[];drawResults();renderLibrary();endPreview();
+ };
  $('quiet').onclick=()=>{endPreview();say('试听已停止')};
  $('search').onclick=guard(async()=>{
    findCtl?.abort();findCtl=new AbortController();

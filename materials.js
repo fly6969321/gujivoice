@@ -1,4 +1,4 @@
-import {groupOf,normalize,fetchAudio,combinedGroup} from './assets.js';
+import {groupOf,groupLabel,groupKey,normalize,fetchAudio,combinedGroup} from './assets.js';
 import {channels} from './score.js';
 import {prepare,checkLength} from './importer.js';
 
@@ -38,9 +38,11 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
      const option=document.createElement('option');option.textContent=label;option.value=key;kind.append(option);
    }
    kind.value=item.kind;
-   group.value=item.group||item.metadata?.group||'';group.placeholder='分组名，留空按分类';group.maxLength=48;
+   const original=item.group||item.metadata?.group||'';
+   group.value=groupLabel(original);group.placeholder='分组名，留空按分类';group.maxLength=48;
+   const selectedGroup=()=>group.value.trim()===groupLabel(original)?original:groupKey(group.value.trim());
    group.setAttribute('aria-label','素材分组');
-   group.oninput=()=>{item.metadata={...item.metadata,group:group.value.trim()}};
+   group.oninput=()=>{item.metadata={...item.metadata,group:selectedGroup()}};
    url.type='url';url.value=item.url||'';url.setAttribute('aria-label','音源链接');
    function info(){
      meta.textContent=[item.duration&&Number(item.duration.toFixed(2))+' 秒',item.reason].filter(Boolean).join(' · ');
@@ -62,17 +64,21 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
          const duration=stored.duration??(await bank.read(stored,decoder(),new AbortController().signal)).buffer.duration;
          checkLength(item.kind,duration);
        }
-       const saved=await bank.edit(stored.id,text,item.kind,group.value,url.value);openGroups.add(groupOf(saved));change();say('已更新，下次提取会使用新的素材信息');
+       const saved=await bank.edit(stored.id,text,item.kind,selectedGroup(),url.value);openGroups.add(groupOf(saved));change();say('已更新，下次提取会使用新的素材信息');
      }));
    }
    div.append(fields,group);if(stored?.url)div.append(url);div.append(ops);return div;
  }
+ const soundType=(item,group)=>item.kind==='fx'&&group===combinedGroup?'亲密音效':channels[item.kind];
  function render(){
    const mine=$('mine'),q=$('localQuery').value.trim().toLowerCase();
    const groups=new Map(),all=bank.visible,disabled=new Set(bank.cfg.disabledGroups||[]);
    for(const item of all){
      const group=groupOf(item);
-     if(q&&!(item.kind==='ambient'&&q==='环境声')&&![group,channels[item.kind],item.name,...(item.keys||[])].some(x=>x.toLowerCase().includes(q)))continue;
+     if(q&&!(item.kind==='ambient'&&q==='环境声')){
+       const label=groupLabel(group);
+       if(![group,label,label.replace(/[ ·]/g,''),channels[item.kind],soundType(item,group),item.name,...(item.keys||[])].some(x=>x.toLowerCase().includes(q)))continue;
+     }
      if(!groups.has(group))groups.set(group,[]);
      groups.get(group).push(item);
    }
@@ -83,8 +89,9 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
      const block=document.createElement('section'),head=document.createElement('div'),body=document.createElement('div');
      const toggle=document.createElement('input'),title=document.createElement('button');
      block.className='sound-group';head.className='row group-head';body.className='group-body';
-     toggle.type='checkbox';toggle.checked=!disabled.has(group);toggle.setAttribute('aria-label','启用分类 '+group);
-     title.textContent=group+' · '+items.length;title.type='button';
+     const label=groupLabel(group);
+     toggle.type='checkbox';toggle.checked=!disabled.has(group);toggle.setAttribute('aria-label','启用分类 '+label);
+     title.textContent=label+' · '+items.length;title.type='button';
      const expand=on=>{
        body.hidden=!on;title.setAttribute('aria-expanded',String(on));
        if(on&&!body.childElementCount)fill();
@@ -93,14 +100,14 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
        if(body.hidden)openGroups.add(group);else openGroups.delete(group);
        expand(body.hidden);
      };
-     toggle.onchange=()=>{setGroup(group,toggle.checked);change();say(group+(toggle.checked?' 已启用':' 已关闭，仍可试听'))};
+     toggle.onchange=()=>{setGroup(group,toggle.checked);change();say(label+(toggle.checked?' 已启用':' 已关闭，仍可试听'))};
      function fill(){
        for(const item of items.sort((a,b)=>a.name.localeCompare(b.name,'zh-Hans-CN',{numeric:true}))){
          const line=document.createElement('div'),name=document.createElement('strong'),meta=document.createElement('small');
          const ops=document.createElement('div'),use=document.createElement('input');
          line.className='sound library-item';ops.className='row clip-ops';
          name.textContent=item.name;
-         meta.textContent=[item.kind==='fx'&&group===combinedGroup?'亲密音效':channels[item.kind],item.duration&&Number(item.duration.toFixed(2))+' 秒',reference(item),item.manual?'仅手动':''].filter(Boolean).join(' · ');
+         meta.textContent=[soundType(item,group),item.duration&&Number(item.duration.toFixed(2))+' 秒',reference(item),item.manual?'仅手动':''].filter(Boolean).join(' · ');
          use.type='checkbox';use.checked=!item.muted;use.setAttribute('aria-label','启用素材 '+item.name);
          use.onchange=guard(async()=>{try{await bank.mute(item.id,!use.checked);change();say(use.checked?'素材已开启':'素材已停用')}catch(e){use.checked=!use.checked;throw e}});
          ops.append(use,button('试听',()=>listen(item)),button('编辑',()=>line.replaceWith(editor({...item},item))),

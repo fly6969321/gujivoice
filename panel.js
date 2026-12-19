@@ -2,7 +2,7 @@
 import {art,icon,arm,tape,titleNotes,deckNotes} from './art.js';
 export {art,icon};
 export const title='咕叽电台';
-const version='0.5.18';
+const version='0.5.19';
 const button=(id,pic,text,cls='ico')=>`<button type="button" id="${id}" class="${cls}" title="${text}" aria-label="${text}">${icon(pic)}</button>`;
 const expand=(id,name)=>button(id,'expand','放大编辑'+name,'expand');
 const toggle=(id,label)=>`<label class="row setting">${label}<input type="checkbox" id="${id}"></label>`;
@@ -58,9 +58,9 @@ export function mount(){
  <div class="fade-grid"><small>单位 · 秒</small><small>淡入</small><small>淡出</small>
  ${[['narrator','旁白'],['dialogue','台词'],['music','纯音乐'],['ambient','环境音'],['fx','动作音']].map(([id,label])=>`<span>${label}</span><input type="number" id="fade${id}In" aria-label="${label}淡入" min="0" max="8" step="0.01"><input type="number" id="fade${id}Out" aria-label="${label}淡出" min="0" max="8" step="0.01">`).join('')}
  </div><button id="fadeReset">恢复默认淡入淡出</button></div></details></div></details>
- <button id="fresh">${icon('again')}重新提取本楼</button>
- <p id="planSource" hidden></p>
- <div class="card empty" id="queue"><div class="row"><h3>${icon('music')}本轮声音</h3><small id="floorPlan"></small></div>
+ <div class="card empty" id="queue">
+ <div class="row queue-head"><h3>${icon('music')}本轮声音</h3><button id="fresh">${icon('again')}重新提取本楼</button></div>
+ <p id="planSource" hidden></p><small id="floorPlan"></small>
  <small id="castNames" hidden></small>
  <details id="speechPlan" hidden><summary id="cast"></summary><div id="speechList"></div></details>
  ${tape}<div id="list"></div>${expand('expandQueue','本轮声音')}</div>
@@ -108,10 +108,10 @@ export function mount(){
  <div class="row cast-context"><span class="cast-owner">${icon('person')}<span id="castScope"></span></span><small id="castCount"></small></div>
  <div id="castList"></div>
  <small id="castHint"></small>
- </div>
- <div class="card" id="castRuleCard">
- <h3 class="section-head">${icon('marker')}<label for="castRules">角色匹配规则</label></h3>
+ <div class="field-group cast-rules">
+ <label for="castRules">${icon('marker')}角色匹配规则</label>
  <div class="text-box"><textarea id="castRules" rows="3" placeholder="例：阿宁用茉莉，其他人按性格和语气分配。"></textarea>${expand('expandCastRules','角色匹配规则')}</div>
+ </div>
  </div>
  </article>
  <article id="sounds" hidden>
@@ -141,7 +141,7 @@ export function mount(){
  <button id="commitImport" class="save">确认入库</button><div id="pending"></div>
  </div>
  <div id="mine"></div></div>
- <div class="card"><div class="row section-head"><h3>${icon('search')}在线搜索</h3><select id="kind" aria-label="素材类型"><option value="fx">动作音</option><option value="ambient">环境音</option><option value="music">纯音乐</option></select></div>
+ <div class="card"><div class="row section-head"><h3>${icon('search')}在线搜索</h3><select id="kind" aria-label="素材类型"><option value="fx">动作音</option><option value="intimate">亲密音效</option><option value="ambient">环境音</option><option value="music">纯音乐</option></select></div>
  <div class="row"><input id="query" placeholder="如 开门、轻柔钢琴" aria-label="搜索词"><button id="search">在线搜索</button></div>
  <p id="source"></p><div id="found"></div></div>
 
@@ -155,8 +155,7 @@ export function mount(){
  <small>点小鸡打开电台，拖动可换位置。</small></div>
  <div class="field-group">${toggle('auto','新回复自动提取并接播')}
  <small>正文生成后开始处理，副 API 和配音服务可能计费。若浏览器拦住声音，轻点播放。</small></div>
- </div>
- <div class="card"><h3 class="section-head">${icon('book')}阅读习惯</h3><div class="field-group">${toggle('doubleTap','双击正文打开随读菜单')}
+ <div class="field-group">${toggle('doubleTap','双击正文打开随读菜单')}
  <small>播放时自动跟随高亮。手动滑动可自由翻看，点继续或重新选位置恢复跟随。</small></div>
  </div>
  <details class="card"><summary>${icon('marker')}高亮与正文过滤</summary><div class="fold">
@@ -185,9 +184,9 @@ export function mount(){
  <div class="card"><h3 class="section-head">${icon('headphones')}在线音效库</h3><div class="cluster switches">${toggle('net','按副 API 结果联网找音效')}${toggle('useOv','Openverse')}${toggle('useFs','Freesound')}</div>
  <label>Freesound API Key<input id="fs" type="password" placeholder="填写 Freesound 的 API Key" autocomplete="off"></label>
  ${toggle('keepFs','在本机记住 Freesound Key')}
- <button id="testSound">测试音效库</button><small id="soundTest" role="status" hidden></small>
+ <div class="row duo sound-actions"><button id="testSound">测试音效库</button><button class="save" id="save">保存设置</button></div>
+ <small id="soundTest" role="status" hidden></small>
  </div>
- <button class="save" id="save">保存设置</button>
  <details class="card"><summary>${icon('history')}设置备份与运行记录</summary><div class="fold">
  <div class="row duo"><button id="prefsOut">导出偏好</button><button id="prefsIn">导入偏好</button></div>
  <input id="prefsFile" type="file" accept=".json" hidden><p>仅备份阅读、声音设置与提示词。导入保留原有站点、模型及密钥。</p>

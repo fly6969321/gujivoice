@@ -1766,7 +1766,7 @@ test('扩展入口与咕叽系列统一，展示版本、图标圆底，键盘�
  }
 }));
 
-test('配音、素材库、设置统一标题配色，窄屏角色名与音色分行，规则另设一栏',()=>withPanel(async(page,el)=>{
+test('配音、素材库、设置统一标题配色，窄屏角色名与音色分行，匹配规则在同一卡片内分行',()=>withPanel(async(page,el)=>{
  await page.setViewportSize({width:320,height:720});
  await page.evaluate(()=>{SillyTavern.getContext().name2='超长的角色名字'.repeat(4)});
  await el('orb').tap();
@@ -1797,7 +1797,8 @@ test('配音、素材库、设置统一标题配色，窄屏角色名与音色�
  const name=await el('castScope').boundingBox(),top=await el('castCard').locator('h3').boundingBox();
  assert.ok(name.y>=top.y+top.height&&name.y+name.height<=(await el('castList').boundingBox()).y);
  assert.ok(name.x<top.x+top.width/3);
- assert.ok(await el('castCard').evaluate(v=>v.nextElementSibling.id==='castRuleCard'));
+ assert.ok(await el('castRules').evaluate(v=>v.closest('.card').id==='castCard'));
+ assert.equal(await el('castCard').locator('.section-head').count(),1);
  assert.ok(await el('pages').evaluate(v=>v.scrollWidth<=v.clientWidth));
 }));
 
@@ -1845,4 +1846,75 @@ test('角色匹配规则放大后可取消、保存、清空，刷新保留且�
  await change(1);assert.equal(await rules.inputValue(),text);
  await more.tap();await draft.fill('');await el('editorSave').tap();
  await page.reload();await open();assert.equal(await rules.inputValue(),'');
+}));
+
+test('日常分组统一显示，兼容旧名搜索、编辑和分类开关',()=>withPanel(async(page,el)=>{
+ await page.setViewportSize({width:320,height:710});
+ const show=async()=>{await el('orb').tap();await page.locator('[data-tab=sounds]').tap()};
+ await show();
+ const items=[
+   {name:'敲门',kind:'fx',group:'日常 · 音效列表',url:'https://guji.test/audio/knock.mp3'},
+   {name:'门铃',kind:'fx',url:'https://guji.test/audio/bell.mp3'},
+   {name:'雨声',kind:'ambient',url:'https://guji.test/audio/rain.mp3'},
+   {name:'钢琴',kind:'music',url:'https://guji.test/audio/piano.mp3'}];
+ await el('imports').locator('summary').tap();
+ await el('packInput').setInputFiles({name:'日常.json',mimeType:'application/json',
+   buffer:Buffer.from(JSON.stringify({format:'guji-library-1',items}))});
+ await el('packItems').filter({hasText:'日常 · 环境音列表 · 1'}).waitFor();
+ assert.match(await el('packItems').textContent(),/日常 · 动作音效列表 · 2/);
+ await el('packLink').tap();await el('libraryCount').filter({hasText:'共 4 条'}).waitFor();
+ const titles=el('mine').locator('.group-head button');
+ const names=['日常 · 背景音乐列表 · 1','日常 · 动作音效列表 · 2','日常 · 环境音列表 · 1'];
+ assert.deepEqual(await titles.allTextContents(),names);
+ const toggle=el('mine').getByLabel('启用分类 日常 · 动作音效列表');
+ await toggle.uncheck();await page.reload();await show();
+ await el('libraryCount').filter({hasText:'共 4 条 · 启用 2 条'}).waitFor();
+ assert.equal(await toggle.isChecked(),false);
+ for(const [q,index] of [['日常环境音',2],['日常 · 环境音列表',2],['日常 · 音效列表',1],['日常动作音效列表',1]]){
+   await el('localQuery').fill(q);assert.deepEqual(await titles.allTextContents(),[names[index]]);
+ }
+ await el('mine').locator('.library-item').filter({hasText:'敲门'}).getByText('编辑').tap();
+ assert.equal(await el('mine').getByLabel('素材分组').inputValue(),'日常 · 动作音效列表');
+ await el('mine').getByText('保存',{exact:true}).tap();
+ await el('mine').locator('.sound-editor').waitFor({state:'hidden'});
+ await el('localQuery').fill('');
+ assert.deepEqual(await titles.allTextContents(),names);
+ assert.equal(await toggle.isChecked(),false);
+ assert.ok(await el('pages').evaluate(v=>v.scrollWidth<=v.clientWidth));
+}));
+
+test('亲密音效可单独检索，整段和剪辑都进亲密列表，切换搜索类型清空候选',()=>withPanel(async(page,el)=>{
+ const headers={'access-control-allow-origin':'*'};
+ let q;
+ await page.route('https://api.openverse.org/**',r=>{
+   q=new URL(r.request().url()).searchParams.get('q');
+   return r.fulfill({headers,json:{results:[
+     {id:'i',title:'Foley 03',tags:[{name:'intimacy'}],url:'https://cdn.freesound.org/x.wav',duration:1000,license:'cc0'},
+     {id:'k',title:'Door knock',url:'https://cdn.freesound.org/y.wav',duration:1000}]}});
+ });
+ await page.route('https://cdn.freesound.org/**',r=>r.fulfill({headers,contentType:'audio/wav',body:wav()}));
+ await el('orb').tap();await page.locator('[data-tab=sounds]').tap();
+ await el('kind').selectOption({label:'亲密音效'});await el('query').fill('轻吻');await el('search').tap();
+ const found=el('found'),box=found.locator('.cut-editor');
+ await found.getByText('Foley 03').waitFor();
+ assert.equal(q,'kiss');assert.doesNotMatch(await found.textContent(),/Door knock/);
+ await found.getByText('剪辑收录').tap();await box.locator('[type=number]').last().fill('0.6');
+ await box.locator('[data-save]').tap();await el('libraryCount').filter({hasText:'共 1 条'}).waitFor();
+ await found.getByText('收录',{exact:true}).tap();await el('libraryCount').filter({hasText:'共 2 条'}).waitFor();
+ await el('localQuery').fill('亲密音效');
+ assert.equal(await el('mine').locator('.group-head button').textContent(),'亲密 · 音效列表 · 2');
+ assert.equal(await el('mine').locator('.library-item').count(),2);
+ await el('kind').selectOption('ambient');assert.equal(await found.textContent(),'');
+}));
+
+test('窄屏本轮声音标题同行分隔，双击随读与自动接播同卡，测试和保存并排',()=>withPanel(async(page,el)=>{
+ await page.setViewportSize({width:320,height:710});await el('orb').tap();
+ const title=el('queue').locator('h3');
+ const [t,b]=await Promise.all([title.boundingBox(),el('fresh').boundingBox()]);
+ assert.ok(t.x+t.width<b.x&&Math.abs(t.y+t.height/2-b.y-b.height/2)<1);
+ assert.equal(await el('queue').locator('.queue-head').evaluate(v=>getComputedStyle(v).borderBottomWidth),'1px');
+ await page.locator('[data-tab=settings]').tap();
+ assert.ok(await el('doubleTap').evaluate(v=>v.closest('.card').contains(v.getRootNode().querySelector('#auto'))));
+ const [left,right]=await Promise.all([el('testSound').boundingBox(),el('save').boundingBox()]);
+ assert.ok(left.x+left.width<right.x&&left.y===right.y&&left.height===right.height&&Math.abs(left.width-right.width)<1);
 }));

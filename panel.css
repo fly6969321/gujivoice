@@ -132,8 +132,10 @@ footer:has(#notice:empty){display:none}
 .step button{font-size:17px;padding:1px 0;width:28px;height:28px;border-radius:8px;line-height:1}
 .step #speed{appearance:textfield;width:4em;border:none;background:none;padding:3px 2px;text-align:center;color:var(--head);font-weight:600;cursor:text;font-variant-numeric:tabular-nums}
 #speed::-webkit-inner-spin-button,#speed::-webkit-outer-spin-button{appearance:none}
-#fresh{display:flex;justify-content:center;align-items:center;gap:7px;color:var(--gold);background:var(--cream);border:1px solid var(--gold-line);font-weight:600;border-radius:13px;min-height:40px}
-#fresh svg{width:16px;height:16px}
+.queue-head{margin:-5px calc(-1 * var(--inset)) 0;padding:0 var(--inset) 9px;border-bottom:1px solid var(--edge)}
+#fresh{display:flex;justify-content:center;align-items:center;gap:4px;color:var(--gold);background:var(--cream);border:1px solid var(--gold-line);font-size:13px;font-weight:600;padding:5px 9px;min-height:32px}
+#fresh svg{width:14px;height:14px}
+#floorPlan:empty{display:none}
 .tape{display:none}
 #queue.empty .tape{display:block;justify-self:center;color:var(--bar);width:min(230px,94%);height:auto;margin-top:5px}
 #queue.empty #list{font-size:13px;text-align:center;color:var(--hint);margin-bottom:8px}
@@ -306,7 +308,7 @@ input[type=color]{height:34px;cursor:pointer!important;padding:3px!important}
 :is(#settings,#sounds)>details.card>.fold{padding:10px var(--inset) 12px}
 .cluster,.field-group,.voice-row{display:grid;gap:8px;grid-template-columns:minmax(0,1fr);min-width:0}
 /* One frame per section. Subgroups share the card and use inset rules. */
-.voice-row+.voice-row,.voice-row+.row,.cluster+:is(.cluster,.field-group,label),.field-group+.cluster,
+.voice-row+.voice-row,.voice-row+.row,.cluster+:is(.cluster,.field-group,label),.field-group+:is(.cluster,.field-group),.cast-rules,
 #staging,#packReview,#logs,#cleanResult,#found:not(:empty),#cached:not(:empty){
  border-top:1px solid var(--line);padding-top:10px
 }
@@ -330,7 +332,7 @@ input[type=color]{height:34px;cursor:pointer!important;padding:3px!important}
 #voices .voice-row .row{gap:6px}
 #voices .voice-row .row select{padding-left:7px}
 #voices :is(#narratorListen,#dialogueListen,#catalogListen,.listen,#voiceStop),#sounds :is(.group-head button,#pastePack),
-#settings :is(#testRead,#buzzTest,#apiTest,#testSound){font-size:13px}
+#settings :is(#testRead,#buzzTest,#apiTest){font-size:13px}
 #voices :is(#narratorListen,#dialogueListen,#catalogListen){min-height:34px}
 #settings .field-group>label[for]{font-size:13px}
 
@@ -354,7 +356,9 @@ input[type=color]{height:34px;cursor:pointer!important;padding:3px!important}
 #castList label{display:grid;grid-template-columns:4em minmax(0,1fr);align-items:center;gap:8px;font-size:13px;color:var(--hint)}
 #castList label input{margin:0;font-size:13px;padding:7px 8px;color:var(--ink)}
 #castHint{font-size:12px}
-#castRuleCard h3 label{font:inherit;cursor:text}
+.cast-rules{gap:7px}
+.cast-rules label{display:flex;align-items:center;gap:5px;cursor:text}
+.cast-rules svg{width:15px;height:15px}
 #mine:not(:has(.sound-group)){text-align:center;padding:14px 0 4px;border-top:1px solid var(--line)}
 #source:empty,#found:empty,#cached:empty,#siteNote:empty{display:none}
 #source{padding-left:2px}
@@ -363,7 +367,7 @@ input[type=color]{height:34px;cursor:pointer!important;padding:3px!important}
 .group-body>.library-item+.library-item{border-top:1px solid var(--edge)}
 .import-tools #fromST{flex:1.25;padding-inline:1px}
 #settings>small:last-child{text-align:center}
-#settings>.save{min-height:40px;border-radius:12px}
+#settings .sound-actions button{min-height:38px;font-size:14px;padding-inline:4px}
 @media(max-width:360px){
  :is(#voices,#settings,#sounds) .card{--inset:9px}
  .voice-row strong{gap:3px}

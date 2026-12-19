@@ -1,4 +1,4 @@
-import {paceOf,publicLink,privateName,labelOf,cleanName,groupOf,category,combinedGroup} from './assets.js';
+import {paceOf,publicLink,privateName,labelOf,cleanName,groupOf,groupLabel,category,combinedGroup} from './assets.js';
 import {classify,audioExtension} from './importer.js';
 
 // Read resource lists only. In particular, never merge imported connection settings.
@@ -197,7 +197,7 @@ export function bindPacks({$,ctx,guard,say,materials}){
    }
    const rows=Array.from(grouped,([title,names])=>{
      const line=document.createElement('div');
-     line.textContent=title+' · '+names.length+'　'+names.slice(0,2).join('、')+(names.length>2?'…':'');
+     line.textContent=groupLabel(title)+' · '+names.length+'　'+names.slice(0,2).join('、')+(names.length>2?'…':'');
      return line;
    });
    $('packItems').replaceChildren(...rows);$('packItems').scrollTop=0;
