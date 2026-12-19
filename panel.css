@@ -133,9 +133,10 @@ footer:has(#notice:empty){display:none}
 .step button{font-size:17px;padding:1px 0;width:28px;height:28px;border-radius:8px;line-height:1}
 .step #speed{appearance:textfield;width:4em;border:none;background:none;padding:3px 2px;text-align:center;color:var(--head);font-weight:600;cursor:text;font-variant-numeric:tabular-nums}
 #speed::-webkit-inner-spin-button,#speed::-webkit-outer-spin-button{appearance:none}
-.queue-head{margin:-5px calc(-1 * var(--inset)) 0;padding:0 var(--inset) 9px;border-bottom:1px solid var(--edge)}
-#fresh{width:32px;height:32px;color:var(--gold);background:var(--cream);box-shadow:inset 0 0 0 1px var(--gold-line)}
-#fresh svg{width:16px;height:16px}
+#queue{--inset:12px;padding-top:0}
+#queue .queue-head{padding-block:0}
+#fresh{color:var(--head);background:transparent;border:0;margin-right:-8px;padding:0;width:34px;height:36px}
+#fresh svg{color:inherit;width:17px;height:17px}
 #floorPlan:empty{display:none}
 .tape{display:none}
 #queue.empty .tape{display:block;justify-self:center;color:var(--bar);width:min(230px,94%);height:auto;margin-top:5px}
@@ -271,9 +272,6 @@ input[type=color]{height:34px;cursor:pointer!important;padding:3px!important}
 #packItems{max-height:17dvh;display:grid;gap:4px}
 #packItems>div{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 .voice-picker{display:grid;grid-template-columns:minmax(0,1fr);gap:7px}
-#voiceFish .duo{flex-wrap:wrap}
-#voiceModel{flex-basis:152px}
-#voiceScope{flex-basis:122px}
 .voice-row strong{display:flex;align-items:center;gap:5px;font-size:13px;color:var(--head);font-weight:600;flex:none}
 .voice-row strong svg{width:16px;height:16px}
 .voice-row .row select{flex:1}
@@ -281,9 +279,18 @@ input[type=color]{height:34px;cursor:pointer!important;padding:3px!important}
 .voice-tabs button{flex:1;position:relative;padding:9px 2px;font-size:13px;color:var(--hint);background:transparent}
 .voice-tabs button[aria-pressed=true]{color:var(--head);font-weight:650}
 .voice-tabs button[aria-pressed=true]::after{content:"";position:absolute;inset:auto 19% -1px;height:3px;background:var(--bar);border-radius:3px}
-#voiceStatus{min-width:0;overflow-wrap:anywhere}
-.voice-catalog label{flex:none;color:var(--head);font-size:13px;font-weight:600}
-.voice-catalog select{flex:1;text-overflow:ellipsis}
+#voiceRoute{width:auto;max-width:55%;font-size:12px;min-height:29px;padding-block:4px}
+#voiceRouteNote{font-size:12px}
+.voice-field label,.catalog-head strong{color:var(--head);font-size:13px;font-weight:600;flex:none}
+.voice-field label{width:4em}
+.voice-field select,.voice-field input{flex:1;text-overflow:ellipsis}
+.catalog-head{gap:6px}
+#voiceStatus{flex:1;min-width:0;overflow-wrap:anywhere;font-size:12px}
+#voiceFetch,#voiceNext{display:flex;align-items:center;gap:4px;color:var(--head);background:transparent;padding:5px 2px;font-size:13px;font-weight:600}
+#voiceFetch svg{width:14px;height:14px}
+#voiceNext{border-left:1px solid var(--line);border-radius:0;padding-left:7px}
+#voiceFilters select{flex:0 0 44%}
+#voices .voice-library{padding-top:7px;gap:8px}
 .voice-assign button{padding-inline:2px;font-size:13px}
 #castNames{overflow-wrap:anywhere;color:var(--head)}
 #voices .voice-assign button:disabled,#voices #catalogListen:disabled{opacity:.5}
@@ -329,10 +336,7 @@ article>details.card>.fold{padding:10px var(--inset) 12px}
 .switches .setting:last-child{padding-bottom:0}
 .switches .setting+.setting{border-top:1px solid var(--line)}
 .switches .setting:first-child{color:var(--head);font-weight:600}
-#voiceFish .row{gap:6px}
-#voiceFish select{flex-grow:1}
-#voiceStatus{color:var(--head)}
-#voiceStatus+button,#voiceNext,.voice-row button{padding-inline:10px}
+.voice-row button,#catalogListen{padding-inline:10px}
 #voices .voice-row .row{gap:6px}
 #voices .voice-row .row select{padding-left:7px}
 #voices :is(#narratorListen,#dialogueListen,#catalogListen,.listen,#voiceStop),#sounds :is(.group-head button,#pastePack),
@@ -370,10 +374,9 @@ article>details.card>.fold{padding:10px var(--inset) 12px}
 #found>.sound:first-child,#cached>.sound:first-child{padding-top:0}
 .group-body>.library-item+.library-item{border-top:1px solid var(--edge)}
 .import-tools #fromST{flex:1.25;padding-inline:1px}
-#settings>small:last-child{text-align:center}
 #settings .sound-actions button{min-height:38px;font-size:14px;padding-inline:4px}
 @media(max-width:360px){
- :is(#voices,#settings,#sounds) .card,#player>details.card{--inset:9px}
+ :is(#voices,#settings,#sounds) .card,#player>details.card,#queue{--inset:9px}
  .voice-row strong{gap:3px}
  #voices .voice-assign button{padding-inline:1px}
  #voices .voice-row button{padding-inline:7px}

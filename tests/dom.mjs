@@ -13,7 +13,7 @@ const article='<p>风<em>起🌸</em>。<br>她看向了窗外。</p><p><strong>
 const mes=(id,text)=>'<div class="mes" mesid="'+id+'"><div class="mes_buttons"></div><div class="mes_text">'+text+'</div></div>';
 const dom=new JSDOM('<div id="extensions_settings2"></div><div id="chat">'+mes(0,'问他')+mes(1,article)+mes(2,'另一个故事')+'</div>',{url:'https://test.invalid/',pretendToBeVisual:true});
 const w=dom.window;
-for(const name of ['document','MutationObserver','sessionStorage','getComputedStyle','getSelection'])globalThis[name]=w[name];
+for(const name of ['document','MutationObserver','localStorage','sessionStorage','getComputedStyle','getSelection'])globalThis[name]=w[name];
 const node=document.querySelector('[mesid="1"] .mes_text');
 const original=node.innerHTML;
 const main=document.getElementById('chat');
@@ -94,7 +94,8 @@ test('模拟酒馆实际面板，拉取竞态、独立副模型、调速和楼�
  assert.equal(el('mini'),null);assert.equal(el('progress'),null);
  assert.equal(root.querySelector('[data-speed],.presets,#intimate'),null);
  assert.doesNotMatch(el('settings').textContent,/重发激活邮件|申请 Freesound|两站可以同时搜索|未勾选记住时|剧情声音/);
- assert.ok(el('testSound')&&el('keepFs')&&el('fs'));
+ assert.ok(el('testSound')&&el('fs'));
+ assert.equal(el('keepFs'),null);assert.equal(el('voiceKeep'),null);
  assert.equal(el('master').closest('.card').nextElementSibling,el('queue'));
  assert.equal(el('fresh').closest('.card'),el('queue'));
  assert.equal(el('planSource').hidden,true);

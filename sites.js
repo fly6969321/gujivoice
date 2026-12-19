@@ -198,7 +198,7 @@ export function bindSites({$,ctx,cfg,say,guard,request,onChoice}){
    renderList(chosen,catalogs.get(id)||[]);
    $('siteNote').textContent=!item?'站点已不可用，请重新选择。':item.profile?
     '沿用酒馆中转档案，副模型独立保存。':item.live||item.proxy?
-    '使用酒馆已保存的中转配置，副模型独立保存。':'仅在当前标签页保留手填密钥。';
+    '使用酒馆已保存的中转配置，副模型独立保存。':'';
  }
  function refresh(){
    const all=sites(ctx());

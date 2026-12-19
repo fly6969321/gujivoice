@@ -2,7 +2,7 @@
 import {art,icon,arm,tape,titleNotes,deckNotes} from './art.js';
 export {art,icon};
 export const title='咕叽电台';
-const version='0.5.20';
+const version='0.5.21';
 const button=(id,pic,text,cls='ico')=>`<button type="button" id="${id}" class="${cls}" title="${text}" aria-label="${text}">${icon(pic)}</button>`;
 const expand=(id,name)=>button(id,'expand','放大编辑'+name,'expand');
 const toggle=(id,label)=>`<label class="row setting">${label}<input type="checkbox" id="${id}"></label>`;
@@ -59,7 +59,7 @@ export function mount(){
  ${[['narrator','旁白'],['dialogue','台词'],['music','纯音乐'],['ambient','环境音'],['fx','动作音']].map(([id,label])=>`<span>${label}</span><input type="number" id="fade${id}In" aria-label="${label}淡入" min="0" max="8" step="0.01"><input type="number" id="fade${id}Out" aria-label="${label}淡出" min="0" max="8" step="0.01">`).join('')}
  </div><button id="fadeReset">恢复默认淡入淡出</button></div></details></div></details>
  <div class="card empty" id="queue">
- <div class="row queue-head"><h3>${icon('music')}本轮声音</h3>${button('fresh','reroll','重新提取本轮声音')}</div>
+ <div class="row section-head queue-head"><h3>${icon('music')}本轮声音</h3>${button('fresh','reroll','重新提取本轮声音')}</div>
  <p id="planSource" hidden></p><small id="floorPlan"></small>
  <small id="castNames" hidden></small>
  <details id="speechPlan" hidden><summary id="cast"></summary><div id="speechList"></div></details>
@@ -78,35 +78,31 @@ export function mount(){
  <div class="row"><input id="voiceLine" placeholder="自定义试听句（可选）" aria-label="自定义试听句"><button id="voiceStop">停止试听</button></div>
  <small>关闭配音后仍可提取配乐和音效。台词选「关闭」也会停用角色音色表。分句配音和试听可能计费。</small>
  </div>
- <div class="card">
- <h3 class="section-head">${icon('waves')}语音接口</h3>
- <div class="cluster">
+ <div class="card" id="voiceInterface">
+ <div class="row section-head"><h3>${icon('waves')}语音接口</h3><select id="voiceRoute" aria-label="配音连接方式"><option value="direct">直连官方接口</option><option value="proxy">酒馆内置代理</option><option id="voiceRelay" value="relay">咕叽服务端</option></select></div>
  <div class="voice-tabs"><button data-voice-site="mimo">小米</button><button data-voice-site="doubao">豆包</button><button data-voice-site="fish">Fish Audio</button></div>
- <div id="voiceDoubao" class="row voice-catalog" hidden><label for="doubaoModel">合成模型</label>
- <select id="doubaoModel"><option value="seed-tts-2.0">豆包 2.0</option><option value="doubao-seed-tts-3.0">豆包 3.0</option></select></div>
- <input type="password" autocomplete="off" id="voiceKey" aria-label="配音接口密钥">
- <small id="doubaoHint" hidden>3.0 只用 API Key，支持直连和酒馆内置代理。</small>
- <div id="voiceApp" hidden><input id="voiceAppId" aria-label="豆包 App ID" placeholder="App ID（用 API Key 时留空）"></div>
- <div id="voiceFish" class="voice-picker" hidden>
- <div class="row duo"><select id="voiceModel" aria-label="Fish 合成模型"><option value="s3-pro-free">限免 · s3-pro-free</option><option value="s3-pro">付费 · s3-pro</option><option value="s2.1-pro">付费 · s2.1-pro</option><option value="s2-pro">付费 · s2-pro</option></select>
- <select id="voiceScope" aria-label="Fish 音色范围"><option value="licensed">授权中文音色</option><option value="public">公开中文音色</option><option value="mine">我的音色</option></select></div>
- <input id="voiceQuery" aria-label="搜索 Fish 音色" placeholder="输入音色名后拉取，可留空"></div>
+ <div class="cluster voice-access">
+ <small id="voiceRouteNote" hidden>密钥和文本将经酒馆服务器转发。</small>
+ <div id="voiceDoubao" class="row voice-field" hidden><label for="doubaoModel">合成模型</label><select id="doubaoModel"><option value="seed-tts-2.0">豆包 2.0</option><option value="doubao-seed-tts-3.0">豆包 3.0</option></select></div>
+ <div id="voiceFish" class="row voice-field" hidden><label for="voiceModel">合成模型</label><select id="voiceModel" aria-label="Fish 合成模型"><option value="s3-pro-free">限免 · s3-pro-free</option><option value="s3-pro">付费 · s3-pro</option><option value="s2.1-pro">付费 · s2.1-pro</option><option value="s2-pro">付费 · s2-pro</option></select></div>
+ <div class="row voice-field"><label for="voiceKey">接口密钥</label><input type="password" autocomplete="off" id="voiceKey" aria-label="配音接口密钥"></div>
+ <div id="voiceApp" class="row voice-field" hidden><label for="voiceAppId">App ID</label><input id="voiceAppId" aria-label="豆包 App ID" placeholder="使用 API Key 时留空"></div>
  </div>
- <div class="cluster">
- <div class="row"><small id="voiceStatus" role="status"></small><button id="voiceFetch" class="save">拉取音色</button><button id="voiceNext" hidden>更多</button></div>
- <div class="row voice-catalog"><label for="voiceCatalog">音色</label><select id="voiceCatalog"></select><button id="catalogListen">试听</button></div>
+ <div class="cluster voice-library">
+ <div class="row catalog-head"><strong>音色库</strong><small id="voiceStatus" role="status"></small>
+ <button id="voiceFetch">${icon('reroll')}拉取音色</button><button id="voiceNext" hidden>更多</button></div>
+ <div id="voiceFilters" class="row duo" hidden><select id="voiceScope" aria-label="Fish 音色范围"><option value="licensed">授权中文音色</option><option value="public">公开中文音色</option><option value="mine">我的音色</option></select>
+ <input id="voiceQuery" aria-label="搜索 Fish 音色" placeholder="按名称搜索"></div>
+ <div class="row voice-field"><label for="voiceCatalog">音色</label><select id="voiceCatalog"></select><button id="catalogListen">试听</button></div>
  <input id="catalogId" aria-label="手动输入音色 ID" placeholder="音色 ID" autocomplete="off" hidden>
  <div class="row duo voice-assign"><button id="setNarrator">设为旁白</button><button id="setDialogue" title="仅在台词未匹配到角色音色时使用">台词备用</button><button id="addCast" class="save">加入音色表</button></div>
  </div>
- ${toggle('voiceKeep','在本机记住配音密钥')}
- <details class="subfold"><summary>连接方式</summary><div class="fold"><select id="voiceRoute" aria-label="配音连接方式"><option value="direct">直连官方接口</option><option value="proxy">酒馆内置代理</option><option id="voiceRelay" value="relay">咕叽音乐服务端组件</option></select>
- <small>按接口分别保存。使用代理或组件时，密钥和文本会经你的酒馆服务器转发，需服务端已启用。</small></div></details>
  </div>
  <div class="card" id="castCard">
  <h3 class="section-head">${icon('people')}角色音色表</h3>
  <div class="row cast-context"><span class="cast-owner">${icon('person')}<span id="castScope"></span></span><small id="castCount"></small></div>
  <div id="castList"></div>
- <small id="castHint" hidden>填角色名可固定音色，留空由副 API 分配。选「仅音色表」会跳过未匹配的台词。</small>
+ <small id="castHint" hidden>填角色名可固定音色，留空由副 API 分配。</small>
  <div class="field-group cast-rules">
  <label for="castRules">${icon('marker')}角色匹配规则</label>
  <div class="text-box"><textarea id="castRules" rows="3" placeholder="例：阿宁用茉莉，其他人按性格和语气分配。"></textarea>${expand('expandCastRules','角色匹配规则')}</div>
@@ -154,7 +150,7 @@ export function mount(){
  <div class="slider orb-settings"><label for="orbEnabled">显示悬浮小鸡</label>
  <input id="orbSize" type="range" aria-label="悬浮小鸡图标大小" min="28" max="56" step="1">
  <output for="orbSize" id="orbSizeOut"></output><input type="checkbox" id="orbEnabled"></div>
- <small>点小鸡打开电台，拖动可换位置。</small></div>
+ </div>
  <div class="field-group">${toggle('auto','新回复自动提取并接播')}</div>
  <div class="field-group">${toggle('doubleTap','双击正文打开随读菜单')}</div>
  </div>
@@ -171,11 +167,11 @@ export function mount(){
  <div class="cluster">${toggle('vibration','动作震动')}${range('buzzMs','震动时长',250,10,5)}<button id="buzzTest">测试震动</button></div>
  <p>建议戴耳机。震动需要浏览器和设备支持。</p></div></details>
  <div class="card"><h3 class="section-head">${icon('cloud')}独立副 API</h3><div class="field-group">${toggle('ai','由副 API 提取本轮声音')}
- <p>开启后将可见正文、素材名和播放状态发给副模型，提取失败就停下。关闭时只用已收录素材配乐和配音效。</p></div>
+ </div>
  <div class="cluster"><label>中转站<select id="site"></select></label>
  <p id="siteNote"></p>
  <div id="manual" hidden><label>中转地址（OpenAI 兼容）<input id="base" type="url" placeholder="https://…/v1" autocomplete="off"></label>
- <label>API 密钥<input id="key" type="password" placeholder="仅在本标签页会话中保留" autocomplete="off"></label>
+ <label>API 密钥<input id="key" type="password" placeholder="填写中转站 API Key" autocomplete="off"></label>
  </div>
  <div class="row"><select id="modelList" aria-label="副模型"></select><button id="fetchModels">拉取模型</button></div>
  <input id="model" aria-label="手填副模型" placeholder="手动输入模型名">
@@ -183,7 +179,6 @@ export function mount(){
  <div class="field-group"><label for="rules">提取提示词</label><div class="text-box"><textarea id="rules" rows="6" aria-label="提取提示词" placeholder="留空保存可恢复默认提示词"></textarea>${expand('expandRules','提取提示词')}</div></div></div>
  <div class="card"><h3 class="section-head">${icon('headphones')}在线音效库</h3><div class="cluster switches">${toggle('net','按副 API 结果联网找音效')}${toggle('useOv','Openverse')}${toggle('useFs','Freesound')}</div>
  <label>Freesound API Key<input id="fs" type="password" placeholder="填写 Freesound 的 API Key" autocomplete="off"></label>
- ${toggle('keepFs','在本机记住 Freesound Key')}
  <div class="row duo sound-actions"><button id="testSound">测试音效库</button><button class="save" id="save">保存设置</button></div>
  <small id="soundTest" role="status" hidden></small>
  </div>
@@ -191,8 +186,6 @@ export function mount(){
  <div class="row duo"><button id="prefsOut">导出偏好</button><button id="prefsIn">导入偏好</button></div>
  <input id="prefsFile" type="file" accept=".json" hidden><p>仅备份阅读、声音设置与提示词。导入保留原有站点、模型及密钥。</p>
  <pre id="logs">暂无记录</pre><button id="clearLogs">清空记录</button></div></details>
- <p>酒馆站点沿用酒馆的密钥。手填模型密钥仅当前标签页有效。其他设置和素材独立保存。</p>
- <small>${title} ${version}</small>
  </article></div>
  <footer>${icon('waves')}<div id="notice" role="status">双击正文选择播放位置</div></footer>
  </section>

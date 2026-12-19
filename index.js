@@ -40,6 +40,36 @@ function buildTarget(id,cfg){
    return room()===key&&msg&&!msg.is_system&&!msg.is_user&&(msg.swipe_id??0)===swipe&&msg.mes===raw;
  }};
 }
+// Keep plugin-entered keys off the SillyTavern settings object and exports.
+// A saved manual token can only be restored for the exact same relay address.
+function localKeys(cfg,say){
+ const legacy='gujiAudio.session.'+cfg.scope,slot='gujiAudio.keys.'+cfg.scope;
+ const fsSlot=legacy+'.freesound';
+ const read=(storage,key)=>{
+   try{return JSON.parse(globalThis[storage].getItem(key))}catch{return null}
+ };
+ const old=read('sessionStorage',legacy);
+ const saved=read('localStorage',slot);
+ const relay=saved||old;
+ cfg.key=relay?.base===cfg.base?relay.key||'':'';
+ let fs;
+ try{fs=localStorage.getItem(fsSlot)}catch{}
+ cfg.fs=fs??old?.fs??'';
+ function store(key,value){
+   try{
+     if(value)localStorage.setItem(key,value);else localStorage.removeItem(key);
+     return true;
+   }catch{say('当前浏览器无法保存密钥，本次打开期间仍可使用');return false}
+ }
+ const saveRelay=()=>store(slot,cfg.key?JSON.stringify({base:cfg.base,key:cfg.key}):'');
+ const saveSound=()=>store(fsSlot,cfg.fs);
+ if(old){
+   const doneRelay=saved||!cfg.key||saveRelay();
+   const doneSound=fs!=null||!cfg.fs||saveSound();
+   if(doneRelay&&doneSound)try{sessionStorage.removeItem(legacy)}catch{}
+ }
+ return {saveRelay,saveSound};
+}
 function init(){
  const c=context();if(!c||document.getElementById('guji-gramophone'))return;
  const {root,$,host,entry,close}=mount();
@@ -64,7 +94,6 @@ function init(){
  if(!previous.readMode&&cfg.speed===360)cfg.speed=defaults.speed;
  cfg.speed=clamp(Math.round(cfg.speed),10,1500,60);
  const target=id=>buildTarget(id,cfg);
- const tokenSlot='gujiAudio.session.'+scope;
  // Retain inactive, user-authored text without loading it into the editor or requests.
  const oldPrompts=Array.isArray(previous.promptPresets)?previous.promptPresets
    .filter(p=>typeof p?.rules==='string').map(({name,rules})=>({name,rules})):[];
@@ -73,13 +102,6 @@ function init(){
    if(oldPrompts.length)values.promptPresets=oldPrompts;
    context().extensionSettings[moduleName]=values;context().saveSettingsDebounced();
  }
- let secrets={};try{secrets=JSON.parse(sessionStorage.getItem(tokenSlot)||'{}')}catch{}
- cfg.key=secrets.base===cfg.base?secrets.key||'':'';
- const fsSlot=tokenSlot+'.freesound';
- let remembered='';
- try{remembered=localStorage.getItem(fsSlot)||''}catch{}
- cfg.fs=remembered||secrets.fs||'';
- $('keepFs').checked=!!remembered;
  if(upgrading||migrateMix||!previous.scope||!previous.readMode)persist();
  const history=[];
  const record=t=>{
@@ -89,6 +111,7 @@ function init(){
  };
  const say=t=>{$('notice').textContent=t;record(t)};
  $('clearLogs').onclick=()=>{history.length=0;$('logs').textContent='暂无记录'};
+ const keys=localKeys(cfg,say);
  const bank=new Bank(cfg);
  const ready=bank.init(previous.intimate).then(async()=>{
    const local=c.extensionSettings?.['st-immersive-sound'];
@@ -671,10 +694,11 @@ function init(){
    }
    Object.assign(cfg,route);
    persist();
-   try{sessionStorage.setItem(tokenSlot,JSON.stringify({base:cfg.base,key:cfg.key,fs:cfg.fs}))}catch{}
+   if(!keys.saveRelay())return;
    say(canceled?'已更换副 API，旧任务已取消，点重新提取':cfg.ai?(cfg.model?'副 API 配置已保存':'请选择模型'):'副 API 已关闭');
  }
  for(const id of ['site','modelList','model','ai','base','key'])$(id).addEventListener('change',saveRoute);
+ $('key').addEventListener('input',saveRoute);
  root.querySelector('[data-tab="settings"]').addEventListener('click',siteControls.refresh);
  entry.addEventListener('click',siteControls.refresh);
  entry.addEventListener('click',timeline);
@@ -700,11 +724,9 @@ function init(){
    testCtl?.abort();
    resetGestures();Object.assign(cfg,val);prefs.refresh();scan();
    persist();
-   sessionStorage.setItem(tokenSlot,JSON.stringify({base:val.base,key:val.key,fs:val.fs}));
-   if($('keepFs').checked&&val.fs)localStorage.setItem(fsSlot,val.fs);
-   else if(remembered)localStorage.removeItem(fsSlot);
-   remembered=$('keepFs').checked?val.fs:'';
-   renderLibrary();say('已保存 · '+sourceLabel(cfg)+(cfg.useFs&&!cfg.fs&&cfg.useOv?' · Freesound 缺少 Key':''));
+   const relaySaved=keys.saveRelay(),soundSaved=keys.saveSound();
+   renderLibrary();
+   if(relaySaved&&soundSaved)say('已保存 · '+librarySource());
  });
  function endPreview(){
    preCtl?.abort();
@@ -812,7 +834,14 @@ function init(){
  });
  let checkCtl;
  function clearSoundTest(){checkCtl?.abort();$('soundTest').hidden=true}
- $('fs').oninput=clearSoundTest;
+ $('fs').oninput=()=>{
+   clearSoundTest();
+   const value=$('fs').value.trim();
+   if(value===cfg.fs)return;
+   cfg.fs=value;keys.saveSound();
+   findCtl?.abort();results=[];drawResults();
+   $('source').textContent=librarySource();
+ };
  $('useFs').onchange=$('useOv').onchange=clearSoundTest;
  $('testSound').onclick=guard(async()=>{
    checkCtl?.abort();
@@ -928,9 +957,10 @@ function init(){
    const temp=bank.info.filter(i=>i.temporary);
    $('usage').textContent=(bank.size/1048576).toFixed(1)+' MB · '+temp.length+' 条';
  }
+ function librarySource(){return sourceLabel(cfg)+(cfg.useFs&&!cfg.fs&&cfg.useOv?' · Freesound 缺少 Key':'')}
  function renderLibrary(){
    updateUsage();
-   $('source').textContent=sourceLabel(cfg)+(cfg.useFs&&!cfg.fs&&cfg.useOv?' · Freesound 缺少 Key':'');
+   $('source').textContent=librarySource();
    materials.render();closeTrim($('cached'));$('cached').replaceChildren();
    for(const item of bank.info.filter(i=>i.temporary&&!i.forUrl&&!i.pack))onlineRow($('cached'),item,async()=>{
       const data=await bank.db('clips','get',item.id);
