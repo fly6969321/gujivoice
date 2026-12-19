@@ -207,6 +207,7 @@ function init(){
      fresh.title=label;fresh.setAttribute('aria-label',label);
    }
    fresh.disabled=!extracting&&!!(busy||fetching);
+   $('redo').disabled=!!active&&(state==='idle'||state==='loading');
    const status={working:'正在准备声音',ready:'已备好',idle:'',playing:'播放中',paused:'已暂停'}[mode];
    orb.setAttribute('data-state',mode);
    orb.title='打开'+title+(status?' · '+status:'');
@@ -309,7 +310,7 @@ function init(){
        return {...s,original,text};
      });
      view.sounds=soundPlan(view.book,edits.plan);
-     view.pendingReplay=player.cues!==result.plan&&active?.id===view.id;
+     if(active?.id===view.id)active.pendingReplay=true;
      view.reports.clear();view.durations=new Map();
      timeline();say(view.id+' 楼 · 已保存声音，重播时生效');
    },
@@ -361,7 +362,7 @@ function init(){
      const extra=[cue.continued?'承接上楼':anchor?'「'+anchor+'」':'',state,
        cue.skipped&&!error?'已错过触发字':''].filter(Boolean).join(' · ');
      const ops=[];
-     if((live||view.pendingReplay)&&active?.id===id&&player.state!=='loading'){
+     if(active?.id===id&&(live||active.pendingReplay)&&player.state!=='loading'){
        ops.push([error?'重试试听':'试听',()=>previewCue(cue)],['第 '+cue.line+' 段',()=>live?jump(cue.at):start(id,false,false,cue.at)]);
      }
      row(l,kind+' · '+name,note+(extra?'\n'+extra:''),ops);
@@ -626,7 +627,17 @@ function init(){
  }
  $('fresh').onclick=guard(()=>{
    if(work?.timed)return cancelExtraction(work.id);
-   return start(selectedId(),true);
+   const id=view?.id??selectedId();
+   if(view&&!view.valid())throw Error('楼层已变化，请重新选择');
+   // The panel may show the next floor while the current one is playing.
+   // Replace just its queued job, preserving the current audio and pause state.
+   if(queued.has(id)&&active&&active.id<id&&['playing','paused'].includes(player.state)){
+     drop(id);
+     const item=queueItem(id);
+     queued.set(id,item);
+     return prepareNext(item);
+   }
+   return start(id,true);
  });
  function setSpeed(value,save=true){
    if(save)player.tick();
@@ -665,7 +676,7 @@ function init(){
    resetGestures();prefs.refresh();persist();
  };
  const prefs=bindPreferences({$,cfg,persist,entry,guard,say,apply(data){
-   stop();Object.assign(cfg,data);toggleTheme();setSpeed(cfg.speed,false);
+   stop();Object.assign(cfg,data);player.levels(0);toggleTheme();setSpeed(cfg.speed,false);
    $('readMode').value=cfg.readMode;refreshRanges.forEach(fn=>fn());
    for(const k of checks)if(k in data)$(k).checked=cfg[k];
    for(const k of texts)$(k).value=cfg[k];
@@ -1082,7 +1093,7 @@ function init(){
    browsingChat=false;
    if(button.id==='menuFresh')return start(goal.id,true);
    const offset=button.id==='menuHere'?at:0;
-   if(same&&['playing','paused'].includes(player.state)){
+   if(same&&!active.pendingReplay&&['playing','paused'].includes(player.state)){
      player.seek(offset,true);
      if(player.state==='paused')await player.resume();
    }else await start(goal.id,false,false,offset);
@@ -1169,9 +1180,9 @@ function init(){
    const note=id+' 楼 · 已提取，'+(reason||'点播放开始随读');
    say(note);paintOrb();
  }
- async function prepareNext(){
-   if(!eligible())return;
-   const item=[...queued.values()].sort((a,b)=>a.id-b.id)[0];
+ async function prepareNext(retry){
+   if(!retry&&!eligible())return;
+   const item=retry||[...queued.values()].sort((a,b)=>a.id-b.id)[0];
    if(!item)return;
    const {id}=item;
    if(!current(item)||active&&active.valid()&&id<=active.id){
@@ -1194,7 +1205,7 @@ function init(){
      item.job=(async()=>{
        await libraryReady(id,signal);signal.throwIfAborted();
        const voice=voices.options(id);
-       const result=await preparePlan(goal,beds,signal,false,voice);
+       const result=await preparePlan(goal,beds,signal,!!retry,voice);
        signal.throwIfAborted();
        if(!goal.valid())throw Error('楼层已变化');
        return {result,voice};

@@ -2,7 +2,7 @@
 import {art,icon,arm,tape,titleNotes,deckNotes} from './art.js';
 export {art,icon};
 export const title='咕叽电台';
-const version='0.5.24';
+const version='0.5.25';
 const button=(id,pic,text,cls='ico')=>`<button type="button" id="${id}" class="${cls}" title="${text}" aria-label="${text}">${icon(pic)}</button>`;
 const expand=(id,name)=>button(id,'expand','放大编辑'+name,'expand');
 const toggle=(id,label)=>`<label class="row setting">${label}<input type="checkbox" id="${id}"></label>`;

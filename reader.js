@@ -105,7 +105,7 @@ export function readFloor(node,cfg){
    }
  }
  visit(node);
- const masked=maskStory(clean(raw,true),cfg);
+ const masked=clean(raw,true,text=>maskStory(text,cfg));
  const book=story(masked.replaceAll('\0','').split(/\n+/));
  let n=0,pos=0,at=0,last;
  for(const row of book.rows){

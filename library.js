@@ -575,9 +575,19 @@ export class Bank{
    const active=providers(this.cfg);
    if(!active.length)throw Error(sourceLabel(this.cfg));
    const includeTagged=this.includeTagged;
+   // A cached or re-indexed copy must respect a whole recording's switch.
+   // A trimmed excerpt has its own switch and does not mute the source.
+   const blocked=new Set(this.cfg.hidden);
+   const disabled=item=>this.cfg.disabledGroups?.includes(groupOf(item));
+   for(const item of this.visible){
+     if(item.trim||(!item.ref&&!item.link)||(!item.muted&&!disabled(item)))continue;
+     if(item.ref)blocked.add(item.ref);
+     blocked.add(audioKey(item));
+   }
+   const allowed=item=>!blocked.has(item.ref)&&!blocked.has(audioKey(item))&&!disabled(item);
    const id='temp-'+hash('fit1|'+soundKey(c)+'|'+active.join('+')+'|'+includeTagged);
    const cached=this.info.find(v=>v.id===id);
-   if(cached&&!this.cfg.hidden.includes(cached.ref)&&!this.cfg.hidden.includes(audioKey(cached))){
+   if(cached&&allowed(cached)){
      try{
        const clip=await this.read(cached,ac,signal);
        if(!checkTransient(c,clip))throw Error('未找到清晰的单次声音');
@@ -592,7 +602,7 @@ export class Bank{
      for await(const options of batches(c.kind,q,{...this.cfg,includeTagged},signal,false,undefined,c)){
        // Preserve original provider order among equally suitable recordings.
        for(const item of options.sort((a,b)=>Number(!!a.weak)-Number(!!b.weak))){
-         if(tried.has(audioKey(item)))continue;
+         if(!allowed(item)||tried.has(audioKey(item)))continue;
          tried.add(audioKey(item));
          for(const link of new Set([item.link,item.alternate].filter(Boolean))){
            try{

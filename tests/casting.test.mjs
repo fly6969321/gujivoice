@@ -73,6 +73,32 @@ test('对某人说的宾语不能抢走说话人的声音，下一句前的提�
  assert.deepEqual(perform(book,[],cast).filter(v=>v.speaker).map(v=>v.speaker),['v1','v2']);
 });
 
+test('提问、提醒或喊住某人时，冒号前的听者不能顶替说话人',()=>{
+ for(const verb of ['问','追问','提醒','喊住','叮嘱','告诉']){
+   const book=story(['林舟'+verb+'阿宁：“你吃了吗？”']);
+   const model=[{line:1,quote:1,character:'林舟',speaker:'v1'}];
+   for(const [roles,entries] of [[cast,[]],[cast,model],[{speakers:[open.speakers[0],speakers[1]]},model]]){
+     assert.equal(perform(book,entries,roles).at(-1).speaker,'v1',verb);
+   }
+ }
+ assert.equal(perform(story(['阿宁：“好。”'])).at(-1).speaker,'v2');
+ assert.equal(perform(story(['林舟问，阿宁说：“吃过了。”'])).at(-1).speaker,'v2');
+});
+
+test('同一段发言逐段重开引号，最后的闭引号之后恢复旁白',()=>{
+ const book=story(['林舟说：“早安！','“明天见！”他转身离开。','夜色渐深。阿宁说：“晚安。”']);
+ const clips=perform(book);
+ assert.deepEqual(clips.map(s=>[s.text,s.speaker]),[
+   ['林舟说：',undefined],['早安！','v1'],['明天见！','v1'],['他转身离开。',undefined],
+   ['夜色渐深。',undefined],['阿宁说：',undefined],['晚安。','v2']
+ ]);
+ assert.equal(clips[3].role,'narrator');
+ assert.equal(clips[3].start,Array.from('林舟说：“早安！“明天见！”').length);
+ const nested=perform(story(['林舟说：“她说过','‘好。’我记得。”门响了。']));
+ assert.equal(nested.at(-1).role,'narrator');
+ assert.equal(nested.at(-1).text,'门响了。');
+});
+
 test('同一人物按句改变语气，角色表仍优先，不朗读模型附加的内容',()=>{
  const book=story(['林舟说：“别走。逗你的！”','林舟说：“好。”']);
  const clips=perform(book,[{line:1,quote:1,speaker:'v2',tones:['低声，克制','调侃']},

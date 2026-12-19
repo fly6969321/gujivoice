@@ -13,10 +13,13 @@ export const previousRules=baseRules+'，不要给台词配音。';
 export const rules=baseRules+'。旁白与台词由插件另行朗读。';
 export const lengthOf = s=>Array.from(s).length;
 // 阅读时保留被过滤片段的 UTF-16 占位，以便定位到原来的 DOM 文本节点。
-export function clean(s,keepOffsets=false){
+export function clean(s,keepOffsets=false,filter){
  const omit=t=>keepOffsets?'\0'.repeat(t.length):'';
- const result=String(s??'').replace(/<(think|thinking|analysis|details|script|style|statusbar|summary|memory|metadata|phone|jiji_phone|jijiphone)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,omit)
- .replace(/image[#＃]{3,}[\s\S]*?[#＃]{3,}/gi,omit).replace(/(!?)\[([^\]]*)\]\([^)]*\)/g,(m,pic,t)=>pic?omit(m):omit('[')+t+omit(m.slice(1+t.length)))
+ const visible=String(s??'').replace(/<(think|thinking|analysis|details|script|style|statusbar|summary|memory|metadata|phone|jiji_phone|jijiphone)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,omit)
+ .replace(/image[#＃]{3,}[\s\S]*?[#＃]{3,}/gi,omit).replace(/(!?)\[([^\]]*)\]\([^)]*\)/g,(m,pic,t)=>pic?omit(m):omit('[')+t+omit(m.slice(1+t.length)));
+ // Match literal markers before stripping angle brackets and underscores,
+ // but never allow a filter to expose the contents of a hidden block.
+ const result=(filter?filter(visible):visible)
  .replace(/<br\s*\/?>|<\/p>/gi,m=>'\n'+omit(m.slice(1))).replace(/<[^>]+>/g,omit).replace(/[\u200b\ufeff*_\x60]/g,omit);
  return keepOffsets?result:result.trim();
 }

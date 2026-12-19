@@ -21,6 +21,15 @@ function native(){
  globalThis.CSS={highlights:new Map()};globalThis.Highlight=class extends Set{};
 }
 function current(){return Array.from(CSS.highlights.get('guji-current')||[]).join('')}
+test('保留字位的正文过滤先匹配可见标记，仍然保护内置隐藏块',()=>{
+ const box=document.createElement('div');
+ box.textContent='前<正文>甲🌸<状态>隐藏一</状态>乙【状态_始】隐藏二【状态_终】<think>隐藏三</think>丙</正文>后';
+ const cfg={readFrom:'<正文>',readTo:'</正文>',omitLines:'<状态>…</状态>\n【状态_始】…【状态_终】\n<think>'};
+ const floor=readFloor(box,cfg);
+ assert.deepEqual(floor.book.rows.map(r=>r.text),['甲🌸乙丙']);
+ assert.equal(floor.runs.at(-1).offsets[0],box.textContent.indexOf('丙'));
+ assert.throws(()=>readFloor(box,{readFrom:'<缺失>'}),/未找到正文开始标记/);
+});
 test('嵌套正文与表情按字定位，跳段、回退与停止均保留原节点',()=>{
  native();
  const floor=readFloor(node),reader=new Reader();

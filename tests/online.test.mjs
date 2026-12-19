@@ -75,6 +75,26 @@ test('关闭的分类不参与联网补音，重新打开后可选，跳楼后�
  const stopped=new AbortController();stopped.abort();
  await assert.rejects(b.resolve(cue('door knock'),{},stopped.signal),{name:'AbortError'});assert.equal(sent,4);
 });
+test('关闭的整段录音不可从缓存或另一音源绕回，开启后恢复，独立剪辑互不影响',async t=>{
+ const b=harness(),link='https://cdn.freesound.org/previews/2/234_10-hq.mp3';
+ const saved={id:'saved',source:'Openverse',ref:'Openverse/17',name:'door knock',kind:'fx',link,group:'敲门'};
+ const alt=link.replace('234_','456_');
+ const row=(id,url)=>({id,name:'door knock',duration:1,previews:{'preview-hq-mp3':url}});
+ t.mock.method(globalThis,'fetch',async()=>Response.json({results:[row(234,link),row(456,alt)]}));
+ b.cfg.mb=1;
+ b.add=async(item,bytes,id)=>{b.info.push({...item,temporary:true,id})};
+ const play=async()=>(await b.resolve(cue('door knock'),{},signal)).item;
+ assert.equal((await play()).link,link);
+ b.info.push({...saved,muted:true});
+ assert.equal((await play()).link,alt);
+ b.info=[saved];b.cfg.disabledGroups=['敲门'];
+ assert.equal((await play()).link,alt);
+ b.cfg.disabledGroups=[];
+ assert.equal((await play()).id,'saved');
+ b.info=[{...saved,muted:true,trim:{start:0,end:1}}];
+ assert.equal((await play()).link,link);
+ assert.deepEqual(b.cfg.hidden,[]);
+});
 test('取消排队中的检索不会拖慢下一楼',async()=>{
  const b=harness();delete b.pace;b.queue=Promise.resolve();
  b.nextSearch=Date.now()+30000;

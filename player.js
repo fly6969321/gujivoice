@@ -51,8 +51,8 @@ export class Player{
    const volume=kind==='narrator'||kind==='dialogue'?(this.cfg[kind+'Volume']??85):this.cfg[kind]??this.cfg.fx;
    return volume/100*((this.cfg.master??100)/100)*(['music','ambient'].includes(kind)?this.duck:1);
  }
- levels(){
-   for(const [kind,bus] of Object.entries(this.buses))fade(bus.gain,this.level(kind),this.ac.currentTime,.12);
+ levels(duration=.12){
+   for(const [kind,bus] of Object.entries(this.buses))fade(bus.gain,this.level(kind),this.ac.currentTime,duration);
  }
  source(c,clip,loop){
    const a=this.ac,src=a.createBufferSource(),bus=c.kind;

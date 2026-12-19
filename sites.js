@@ -193,7 +193,7 @@ export function bindSites({$,ctx,cfg,say,guard,request,onChoice}){
    const item=sites(ctx()).find(v=>v.id===id);
    $('manual').hidden=id!=='manual';
    const value=remembered.get(id)??(id===cfg.site?cfg.model:'');
-   const chosen=item?(value||item.model||''):'';
+   const chosen=item?(value||(catalogs.has(id)?'':item.model)||''):'';
    $('fetchModels').disabled=menu.disabled=input.disabled=!item;
    renderList(chosen,catalogs.get(id)||[]);
    $('siteNote').textContent=item?'':'站点已不可用，请重新选择。';
@@ -237,7 +237,8 @@ export function bindSites({$,ctx,cfg,say,guard,request,onChoice}){
      catalogs.set(site,names);
      const value=input.value.trim();
      renderList(names.includes(value)?value:names.length===1?names[0]:'',names);
-     if(input.value)onChoice?.();
+     // A cleared selection must invalidate the old model for real requests too.
+     onChoice?.();
      say((response?.localList?'酒馆内置列表有 ':'已拉取 ')+names.length+' 个模型，请选择后保存');
    }finally{if(!signal.aborted)$('fetchModels').disabled=false}
  });

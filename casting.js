@@ -19,6 +19,9 @@ export function quoteRanges(book){
    };
    for(let i=0;i<chars.length;i++){
      const ch=chars[i];
+     // Long quotations can repeat the opening mark at the start of each
+     // paragraph. Only the last paragraph closes the original speech turn.
+     if(i===0&&stack.length===1&&pairs[ch]===stack[0]&&ch!==stack[0])continue;
      if(stack.length&&ch===stack.at(-1)){
        stack.pop();
        if(!stack.length)add(i+1);
@@ -71,12 +74,21 @@ function attribution(row,range,bindings){
  const chars=Array.from(row.text);
  const before=chars.slice(0,range.start-row.start).join('').split(/[。！？!?“”「」『』"]/).at(-1).trim();
  const after=chars.slice(range.end-row.start).join('').replace(/^[，,。\s]+/,'');
+ // In “甲问乙：”, the final name is an object, not a speaker label.
+ // Strip only a known addressee, then resolve the subject as usual.
+ const prefix=before.replace(/[：:,，]$/,'').trimEnd();
+ let prompt=before;
+ for(const [name] of bindings){
+   if(!prefix.endsWith(name))continue;
+   const subject=prefix.slice(0,-name.length).trimEnd();
+   if(/(?:问|提醒|喊住|叮嘱|告诉)$/.test(subject)&&subject.length<prompt.length)prompt=subject;
+ }
  let hits=bindings.filter(([name])=>{
-   const index=before.lastIndexOf(name);
+   const index=prompt.lastIndexOf(name);
    // In “甲对乙说”, 乙 is the listener. Do not override the model
    // with a name that belongs to the recipient of the speech.
-   if(index<0||/(?:对|冲|向|朝|跟|看着|叫住|告诉|注视着)[^，,。！？：:]{0,8}$/.test(before.slice(0,index)))return false;
-   return /^(?:[：:]|[^，,：:]{0,10}(?:说|道|问|喊|答|应|笑|叮嘱|开口|低语|打趣)(?:道|着|了句)?[，,：:]?)$/.test(before.slice(index+name.length).trim());
+   if(index<0||/(?:对|冲|向|朝|跟|看着|叫住|告诉|注视着)[^，,。！？：:]{0,8}$/.test(prompt.slice(0,index)))return false;
+   return /^(?:[：:]|[^，,：:]{0,10}(?:说|道|问|喊|喊住|提醒|告诉|答|应|笑|叮嘱|开口|低语|打趣)(?:道|着|了句)?[，,：:]?)$/.test(prompt.slice(index+name.length).trim());
  });
  if(!hits.length)hits=bindings.filter(([name])=>after.startsWith(name)&&
    /^(?:轻声|低声|缓缓|笑着|淡淡地)?(?:说道|说|问|答|喊|道|开口)(?:了|着)?(?:$|[，,。！？!?])/u.test(after.slice(name.length)));
