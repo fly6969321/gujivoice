@@ -138,6 +138,7 @@ export function narration(book){
  }
  return lines.map(chars=>chars.join(''));
 }
+export const lineKey=s=>s.role+'-'+s.start+'-'+s.end;
 export function splitSpeech(book){
  const spans=book.dialogues||quoteRanges(book),out=[];
  let cursor=0;
@@ -169,6 +170,12 @@ export function splitSpeech(book){
      pos=span.end-row.start;
    }
    emit(pos,chars.length);
+ }
+ // Keep the original character positions for the reader, even when the spoken
+ // wording changes. Only a user edit in this exact sentence can replace it.
+ if(book.speechEdits)for(const s of out){
+   const text=book.speechEdits[lineKey(s)];
+   if(typeof text==='string'&&text.trim()){s.original=s.text;s.text=text}
  }
  return out;
 }

@@ -64,8 +64,13 @@ export class Narration{
    let text=s.text,start=s.start;
    if(this.offset>s.start){
      start=this.offset;
-     const row=this.book.rows.find(r=>r.end>start);
-     text=Array.from(row.text).slice(start-row.start,s.end-row.start).join('').replace(/^[“「『‘"]|[”」』’"]$/gu,'').trim();
+     if(s.original){
+       const chars=Array.from(s.text);
+       text=chars.slice(Math.floor(chars.length*(start-s.start)/(s.end-s.start))).join('').trim();
+     }else{
+       const row=this.book.rows.find(r=>r.end>start);
+       text=Array.from(row.text).slice(start-row.start,s.end-row.start).join('').replace(/^[“「『‘"]|[”」』’"]$/gu,'').trim();
+     }
    }
    if(!/[\p{L}\p{N}]/u.test(text))return;
    const config=this.config(s),state={start,role:s.role};

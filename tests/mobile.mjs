@@ -1623,3 +1623,123 @@ test('搜索结果可另存选段且不重复下载，整段收录不会误存�
  await page.waitForFunction(()=>played.length===3);
  assert.deepEqual(await page.evaluate(()=>played.map(d=>Math.round(d*1000))),[1000,600,1000]);
 }));
+
+test('四页使用系统字体且不下载字库，展开配音、素材库、设置后窄屏仍无横向滚动',()=>withPanel(async(page,el)=>{
+ await page.setViewportSize({width:320,height:710});
+ await el('orb').tap();
+ for(const tab of ['player','voices','sounds','settings']){
+   await page.locator('[data-tab='+tab+']').tap();
+   const layout=await el(tab).evaluate(async article=>{
+     for(const node of article.querySelectorAll('details'))node.open=true;
+     await document.fonts.ready;
+     const family=getComputedStyle(article).fontFamily;
+     return {
+       same:family.startsWith('system-ui')&&[...article.querySelectorAll('input,select,textarea,button,summary,small,label,h3,pre')].every(v=>getComputedStyle(v).fontFamily===family),
+       boxed:[...article.querySelectorAll('.cluster,.subfold,.voice-row')].filter(v=>getComputedStyle(v).borderTopWidth==='1px').length,
+       fit:article.scrollWidth<=article.clientWidth,
+     };
+   });
+   assert.ok(layout.same&&(tab==='player'||layout.boxed>0)&&layout.fit,tab+' '+JSON.stringify(layout));
+ }
+ assert.equal(await page.evaluate(()=>document.fonts.size),0);
+}));
+
+test('放大提取词单独保存，取消和返回保留原草稿，窄屏键盘高度仍可操作',()=>withPanel(async(page,el)=>{
+ const open=async()=>{await el('orb').tap();await page.locator('[data-tab=settings]').tap()};
+ await open();
+ const original=await el('rules').inputValue();
+ await el('rules').fill('尚未保存的草稿');
+ const more=el('expandRules'),draft=el('rulesDraft');
+ await more.tap();
+ assert.equal(await draft.inputValue(),'尚未保存的草稿');
+ await draft.fill('不要保存');await el('editorCancel').tap();
+ assert.equal(await el('rules').inputValue(),'尚未保存的草稿');
+ await more.tap();await page.keyboard.press('Escape');
+ await el('editor').waitFor({state:'hidden'});assert.ok(await el('main').isVisible());
+ await more.tap();
+ await page.setViewportSize({width:320,height:345});
+ await draft.fill('只在场景需要时配乐。\n保留环境音。');
+ const save=await el('editorSave').boundingBox();
+ assert.ok(save.y>=0&&save.y+save.height<=345);
+ await el('editorSave').tap();await el('editor').waitFor({state:'hidden'});
+ assert.equal(await el('rules').inputValue(),'只在场景需要时配乐。\n保留环境音。');
+ await page.reload();await open();
+ assert.equal(await el('rules').inputValue(),'只在场景需要时配乐。\n保留环境音。');
+ await more.tap();await draft.fill('');await el('editorSave').tap();
+ assert.equal(await el('rules').inputValue(),original);
+}));
+
+test('放大本轮声音可修改旁白和台词，重播使用改稿，聊天原文、分角和高亮字位不变',()=>withPanel(async(page,el)=>{
+ const {voices,plans}=await startVoiceSession(page,el,{auto:false});
+ const original=await page.locator('.mes_text').textContent();
+ await el('orb').tap();await el('expandQueue').tap();
+ const inputs=el('editorBody').locator('textarea');
+ assert.equal(await inputs.count(),3);
+ assert.equal(await inputs.nth(1).inputValue(),'第一句。');
+ await inputs.nth(1).fill('未保存');await el('editorClose').tap();
+ await el('expandQueue').tap();
+ assert.equal(await inputs.nth(1).inputValue(),'第一句。');
+ await inputs.nth(0).fill('天已经亮了。');await inputs.nth(1).fill('');
+ await el('editorSave').tap();assert.ok(await el('editorError').isVisible());
+ await inputs.nth(1).fill('早上好！');await el('editorSave').tap();
+ await el('editor').waitFor({state:'hidden'});
+ assert.equal(voices.length,3);assert.equal(plans.length,1);
+ assert.match(await el('speechList').textContent(),/第 1–4 字.*\s+天已经亮了。.*叶申.*第 5–10 字.*\s+早上好！/);
+ assert.equal(await page.locator('.mes_text').textContent(),original);
+ assert.equal(await page.evaluate(()=>SillyTavern.getContext().chat[0].mes),original);
+ await el('redo').tap();await page.waitForFunction(()=>started.length>3);
+ assert.deepEqual(voices.slice(3),[['茉莉','天已经亮了。'],['白桦','早上好！'],['苏打','还有一句。']]);
+ assert.equal(plans.length,1);
+ await el('orb').tap();await el('fresh').tap();await page.waitForFunction(()=>started.length>6);
+ assert.equal(plans.length,2);assert.deepEqual(voices.slice(-3),voices.slice(0,3));
+}));
+
+test('放大本轮声音可调整音量和联网搜索词，楼层变化后旧草稿不会写入新楼',()=>withPanel(async(page,el)=>{
+ await startVoiceSession(page,el,{initial:false,auto:false});
+ let requests=0;
+ await page.route('https://relay.test/**',r=>{
+   if(r.request().method()==='OPTIONS')return r.fallback();
+   requests++;
+   const cues=[{line:1,kind:'ambient',id:'net',query:'night rain',gain:.8},{line:1,kind:'ambient',word:'停了',id:'stop'}];
+   return r.fulfill({headers:{'access-control-allow-origin':'*'},json:{content:JSON.stringify({cues})}});
+ });
+ await page.route('https://api.openverse.org/**',r=>r.fulfill({headers:{'access-control-allow-origin':'*'},json:{results:[]}}));
+ await el('orb').tap();await page.locator('[data-tab=settings]').tap();await el('net').check();await el('save').tap();
+ await page.locator('[data-tab=player]').tap();await el('close').tap();
+ await page.evaluate(()=>reply('雨声停了。'));
+ await menuAction(page,el,'menuStart',1);await page.waitForFunction(()=>started.length>0);
+ await el('orb').tap();await el('expandQueue').tap();
+ const body=el('editorBody'),term=body.locator('input[aria-label="环境音英文搜索词"]'),gain=body.locator('input[type=range]');
+ await term.fill('light drizzle');await gain.fill('31');await el('editorSave').tap();
+ await el('editor').waitFor({state:'hidden'});
+ await el('redo').tap();await page.waitForFunction(()=>started.length>1);
+ assert.equal(requests,1);assert.match(await el('list').textContent(),/light drizzle.*第 1–2 字/);
+ await el('orb').tap();await el('expandQueue').tap();
+ assert.equal(await gain.inputValue(),'31');assert.equal(await term.inputValue(),'light drizzle');
+ await term.fill('old floor');
+ await page.evaluate(()=>{SillyTavern.getContext().chat[1].mes='新的正文';hooks.MESSAGE_UPDATED(1)});
+ await el('editorSave').tap();assert.match(await el('editorError').textContent(),/楼层或声音已变化/);
+ await el('editorCancel').tap();assert.doesNotMatch(await el('list').textContent(),/old floor/);
+}));
+
+test('本轮声音替换同类素材，刷新仍用新素材，素材库条目保持原样',()=>withPanel(async(page,el)=>{
+ await el('orb').tap();await page.locator('[data-tab=sounds]').tap();
+ const content='SFX_敲门=https://guji.test/audio/knock.mp3\nSFX_风铃=https://guji.test/audio/bell.mp3';
+ await el('packInput').setInputFiles({name:'声音.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({content}))});
+ await el('packLink').tap();await el('packStatus').filter({hasText:'新增 2'}).waitFor();
+ const play=async()=>{
+   await page.locator('[data-tab=player]').tap();await el('play').tap();
+   await page.waitForFunction(()=>GujiGramophone.getProgress().state==='playing');await el('orb').tap();
+ };
+ await play();assert.match(await el('list').textContent(),/敲门/);
+ await el('expandQueue').tap();
+ const source=el('editorBody').getByLabel('动作音素材').first();
+ await source.focus();
+ const bell=await source.locator('option').filter({hasText:'风铃'}).getAttribute('value');
+ await source.selectOption(bell);
+ await el('editorSave').tap();await el('editor').waitFor({state:'hidden'});
+ await page.reload();await el('orb').tap();await play();
+ assert.match(await el('list').textContent(),/风铃/);
+ await page.locator('[data-tab=sounds]').tap();
+ assert.match(await el('libraryCount').textContent(),/共 2 条/);
+}));

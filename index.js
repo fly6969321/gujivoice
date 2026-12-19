@@ -1,7 +1,8 @@
 import {assetPace} from './assets.js';
 import {within} from './deadline.js';
 import {primeSpeech} from './narration.js';
-import {assignLines} from './casting.js';
+import {assignLines,lineKey} from './casting.js';
+import {bindEditors} from './editor.js';
 import {channels,story,hash,rules,previousRules,finalBeds,completePlan,analyze,requestPlan,parsePlan,request,clamp} from './score.js';
 import {bindMaterials} from './materials.js';
 import {trimEditor} from './trim.js';
@@ -252,13 +253,45 @@ function init(){
    $('speechPlan').open=false;
    timeline();
  }
+ const script=(book,result)=>({...book,dialogues:result.dialogues,speechEdits:result.speechEdits});
  function present(goal,result,voice,beds){
    if(!goal.valid())return;
-   const lines=rolePlan({...goal.book,dialogues:result.dialogues},voice);
+   const lines=rolePlan(script(goal.book,result),voice);
    const sounds=soundPlan(goal.book,result.plan,beds);
-   view={id:goal.id,valid:goal.valid,result,lines,sounds,total:goal.book.total,reports:new Map(),durations:new Map()};
+   view={id:goal.id,valid:goal.valid,result,book:goal.book,lines,sounds,total:goal.book.total,reports:new Map(),durations:new Map()};
    timeline();
  }
+ bindEditors({$,assets:()=>bank.assets,
+   getPlan(){
+     const snapshot=view;
+     if(!snapshot)return;
+     const {id,lines,sounds,result}=snapshot;
+     return {id,lines,plan:result.plan,speechEdits:result.speechEdits,
+       sounds:sounds.map(s=>({...s,report:snapshot.reports.get(keyOf(s.cue))})),
+       current:()=>view===snapshot&&snapshot.valid()};
+   },
+   async savePlan(snapshot,edits){
+     const {result}=view;
+     // Only the next start reads the edited plan. Never mutate a playing
+     // cue, an already scheduled sentence, or the chat message.
+     const saved={...edits,dialogues:result.dialogues,edited:true};
+     await bank.saveScore(result.replayKey,saved);
+     if(!snapshot.current())return;
+     Object.assign(result,saved);
+     view.lines=view.lines.map(s=>{
+       const original=s.original??s.text,text=edits.speechEdits[lineKey(s)]??original;
+       return {...s,original,text};
+     });
+     view.sounds=soundPlan(view.book,edits.plan);
+     view.pendingReplay=player.cues!==result.plan&&active?.id===view.id;
+     view.reports.clear();view.durations=new Map();
+     timeline();say(view.id+' 楼 · 已保存声音，重播时生效');
+   },
+   saveRules(value){
+     $('rules').value=cfg.rules=value;
+     persist();say('提取提示词已保存，下次提取生效');
+   }
+ });
  function timeline(){
    const l=$('list'),speech=$('speechList');
    l.replaceChildren();speech.replaceChildren();
@@ -302,8 +335,8 @@ function init(){
      const extra=[cue.continued?'承接上楼':anchor?'「'+anchor+'」':'',state,
        cue.skipped&&!error?'已错过触发字':''].filter(Boolean).join(' · ');
      const ops=[];
-     if(live&&active?.id===id&&player.state!=='loading'){
-       ops.push([error?'重试试听':'试听',()=>previewCue(cue)],['第 '+cue.line+' 段',()=>jump(cue.at)]);
+     if((live||view.pendingReplay)&&active?.id===id&&player.state!=='loading'){
+       ops.push([error?'重试试听':'试听',()=>previewCue(cue)],['第 '+cue.line+' 段',()=>live?jump(cue.at):start(id,false,false,cue.at)]);
      }
      row(l,kind+' · '+name,note+(extra?'\n'+extra:''),ops);
    }
@@ -399,14 +432,22 @@ function init(){
    const cast=voice?.cast;
    const assets=bank.assets,model=cfg.ai,online=autoNetwork();
    // Only legacy online plans could contain extra locally inferred cues.
-   const key=goal.identity+':'+hash(JSON.stringify([online?'v16':'v15',cast?.signature,online,model?[cfg.model,siteKey(context(),cfg),cfg.rules,cfg.net,bank.includeTagged]:null,
-     assets.map(v=>[v.id,v.kind,v.name,v.group,v.manual,v.loop,assetPace(v)]),Object.values(beds).map(keyOf)]));
+   const inputs=[online?'v16':'v15',cast?.signature,online,model?[cfg.model,siteKey(context(),cfg),cfg.rules,cfg.net,bank.includeTagged]:null,
+     assets.map(v=>[v.id,v.kind,v.name,v.group,v.manual,v.loop,assetPace(v)])];
+   const keyFor=loops=>goal.identity+':'+hash(JSON.stringify([...inputs,loops]));
+   const loops=Object.values(beds).map(keyOf);
+   const key=keyFor(loops),replayKey=loops.length?keyFor([]):key;
    if(!force){
      phase(goal.id,signal,'读取本楼记录');
-     const previous=await within(signal,10000,'读取本楼记录超时，请重试',()=>bank.getScore(key).catch(()=>null));
+     const previous=await within(signal,10000,'读取本楼记录超时，请重试',async()=>{
+       // A manual edit also applies to a standalone replay without incoming beds.
+       const saved=await bank.getScore(replayKey).catch(()=>null);
+       if(key===replayKey||saved?.edited)return saved;
+       return bank.getScore(key).catch(()=>null);
+     });
      signal.throwIfAborted();
      if(previous){
-       const result={plan:previous.plan,dialogues:cast?previous.dialogues:undefined,status:'已使用本楼记录（未发请求）'};
+       const result={replayKey,plan:previous.plan,speechEdits:previous.speechEdits,dialogues:cast?previous.dialogues:undefined,status:'已使用本楼记录（未发请求）'};
        present(goal,result,voice,beds);
        return result;
      }
@@ -440,7 +481,7 @@ function init(){
      throw Error('副 API 提取失败 · '+(sentAt?'':'未发出请求 · ')+reason);
    }
    signal.throwIfAborted();
-   const result={plan,dialogues,status:model?'已提取':'本地素材'};
+   const result={replayKey,plan,dialogues,status:model?'已提取':'本地素材'};
    if(goal.valid()){
      phase(goal.id,signal,'保存本楼记录');
      present(goal,result,voice,beds);
@@ -518,7 +559,7 @@ function init(){
      const status=(goal.id+' 楼 · ')+result.status;
      say(goal.id+' 楼 · 正在加载声音…');
      voice?.cast?.remember(result.dialogues);
-     await player.load({...goal.book,dialogues:result.dialogues},plan,beds,cfg.auto,signal,offset??0,voice?.narrator||voice?.dialogue||voice?.cast?voice:null);
+     await player.load(script(goal.book,result),plan,beds,cfg.auto,signal,offset??0,voice?.narrator||voice?.dialogue||voice?.cast?voice:null);
      if(!valid())return;
      if(player.pendingStart)say(goal.id+' 楼 · 已备好，点播放继续');
      else if(voice?.warning)warn(voice.warning);
@@ -1156,7 +1197,7 @@ function init(){
    if(!permitted){
      item.blocked=true;
      const {result,voice}=item.data;
-     primeSpeech({...item.book,dialogues:result.dialogues},voice,item.controller.signal);
+     primeSpeech(script(item.book,result),voice,item.controller.signal);
      readyToPlay(id);return;
    }
    await start(id,false,true);
