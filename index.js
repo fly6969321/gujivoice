@@ -315,7 +315,7 @@ function init(){
    },
    saveRules(value){
      $('rules').value=cfg.rules=value;
-     persist();say('提取提示词已保存，下次提取生效');
+     persist();say('配音提示词已保存，下次提取生效');
    }
  });
  function timeline(){
@@ -585,7 +585,7 @@ function init(){
      const status=(goal.id+' 楼 · ')+result.status;
      say(goal.id+' 楼 · 正在加载声音…');
      voice?.cast?.remember(result.dialogues);
-     await player.load(script(goal.book,result),plan,beds,cfg.auto,signal,offset??0,voice?.narrator||voice?.dialogue||voice?.cast?voice:null);
+     await player.load(script(goal.book,result),plan,beds,cfg.auto,signal,offset??0,voice?.narrator||voice?.cast?voice:null);
      if(!valid())return;
      if(player.pendingStart)say(goal.id+' 楼 · 已备好，点播放继续');
      else if(voice?.warning)warn(voice.warning);
@@ -678,7 +678,7 @@ function init(){
  $('orbEnabled').onchange=()=>setOrbEnabled($('orbEnabled').checked);
  $('orbToggle').onclick=()=>{
    setOrbEnabled(!cfg.orbEnabled);
-   say(cfg.orbEnabled?'已显示悬浮小鸡':'已隐藏悬浮小鸡，可从酒馆扩展打开'+title);
+   say(cfg.orbEnabled?'已显示悬浮窗':'已隐藏悬浮窗，可从酒馆扩展打开'+title);
  };
  // Model tests and real floor requests must use the same selection, even
  // when the settings panel is closed without pressing its general Save button.

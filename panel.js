@@ -2,7 +2,7 @@
 import {art,icon,arm,tape,titleNotes,deckNotes} from './art.js';
 export {art,icon};
 export const title='咕叽电台';
-const version='0.5.22';
+const version='0.5.23';
 const button=(id,pic,text,cls='ico')=>`<button type="button" id="${id}" class="${cls}" title="${text}" aria-label="${text}">${icon(pic)}</button>`;
 const expand=(id,name)=>button(id,'expand','放大编辑'+name,'expand');
 const toggle=(id,label)=>`<label class="row setting">${label}<input type="checkbox" id="${id}"></label>`;
@@ -39,7 +39,7 @@ export function mount(){
  <section id="main" tabindex="-1" role="dialog" aria-modal="true" aria-label="${title}">
  <header class="row"><div class="brand">${art}</div>
  <div class="brand-title"><h1>${title}</h1><small>v${version}</small></div>${titleNotes}
- <button type="button" class="ico" id="orbToggle" aria-label="显示悬浮小鸡" aria-pressed="false">${art}</button>
+ <button type="button" class="ico" id="orbToggle" aria-label="悬浮窗" aria-pressed="false">${art}</button>
  ${button('theme','moon','切换日夜')}${button('close','close','收起')}</header>
  <nav><button data-tab="player" class="on" aria-pressed="true">${icon('book')}随读</button><button data-tab="voices" aria-pressed="false">${icon('mic')}配音</button><button data-tab="sounds" aria-pressed="false">${icon('library')}素材库</button><button data-tab="settings" aria-pressed="false">${icon('settings')}设置</button></nav>
  <div id="pages">
@@ -90,12 +90,12 @@ export function mount(){
  </div>
  <div class="cluster voice-library">
  <div class="row catalog-head"><strong>音色库</strong><small id="voiceStatus" role="status"></small>
- <button id="voiceFetch">${icon('reroll')}拉取音色</button><button id="voiceNext" hidden>更多</button></div>
+ <button id="voiceNext" hidden>更多</button></div>
  <div id="voiceFilters" class="row duo" hidden><select id="voiceScope" aria-label="Fish 音色范围"><option value="licensed">授权中文音色</option><option value="public">公开中文音色</option><option value="mine">我的音色</option></select>
  <input id="voiceQuery" aria-label="搜索 Fish 音色" placeholder="按名称搜索"></div>
- <div class="row voice-field"><label for="voiceCatalog">音色</label><select id="voiceCatalog"></select><button id="catalogListen">试听</button></div>
+ <div class="row voice-field"><label for="voiceCatalog">音色</label><select id="voiceCatalog"></select></div>
  <input id="catalogId" aria-label="手动输入音色 ID" placeholder="音色 ID" autocomplete="off" hidden>
- <div class="row duo voice-assign"><button id="setNarrator">设为旁白</button><button id="setDialogue" title="仅在台词未匹配到角色音色时使用">台词备用</button><button id="addCast" class="save">加入音色表</button></div>
+ <div class="row duo voice-assign"><button id="voiceFetch">${icon('reroll')}拉取音色</button><button id="catalogListen">试听</button><button id="addCast" class="save">加入音色表</button></div>
  </div>
  </div>
  <div class="card" id="castCard">
@@ -145,8 +145,8 @@ export function mount(){
  <article id="settings" hidden>
  <div class="card"><div class="section-head">${toggle('enabled','<span>'+icon('waves')+'启用'+title+'</span>')}</div>
  <div class="cluster">
- <div class="slider orb-settings"><label for="orbEnabled">显示悬浮小鸡</label>
- <input id="orbSize" type="range" aria-label="悬浮小鸡图标大小" min="28" max="56" step="1">
+ <div class="slider orb-settings"><label for="orbEnabled">悬浮窗</label>
+ <input id="orbSize" type="range" aria-label="悬浮窗图标大小" min="28" max="56" step="1">
  <output for="orbSize" id="orbSizeOut"></output><input type="checkbox" id="orbEnabled"></div>
  </div>
  <div class="field-group">${toggle('auto','新回复自动提取并接播')}</div>
@@ -165,15 +165,15 @@ export function mount(){
  </div></details>
  <div class="card"><h3 class="section-head">${icon('cloud')}独立副 API</h3><div class="field-group">${toggle('ai','由副 API 提取本轮声音')}
  </div>
- <div class="cluster"><label>中转站<select id="site"></select></label>
+ <div class="cluster"><select id="site" aria-label="副 API 站点"></select>
  <p id="siteNote"></p>
  <div id="manual" hidden><label>中转地址（OpenAI 兼容）<input id="base" type="url" placeholder="https://…/v1" autocomplete="off"></label>
- <label>API 密钥<input id="key" type="password" placeholder="填写中转站 API Key" autocomplete="off"></label>
+ <label>API 密钥<input id="key" type="password" placeholder="填写 API Key" autocomplete="off"></label>
  </div>
  <div class="row"><select id="modelList" aria-label="副模型"></select><button id="fetchModels">拉取模型</button></div>
  <input id="model" aria-label="手填副模型" placeholder="手动输入模型名">
  <button id="apiTest">用示例测试副 API</button></div>
- <div class="field-group"><label for="rules">提取提示词</label><div class="text-box"><textarea id="rules" rows="6" aria-label="提取提示词" placeholder="留空保存可恢复默认提示词"></textarea>${expand('expandRules','提取提示词')}</div></div></div>
+ <div class="field-group"><label for="rules">配音提示词</label><div class="text-box"><textarea id="rules" rows="6" aria-label="配音提示词" placeholder="留空保存可恢复默认提示词"></textarea>${expand('expandRules','配音提示词')}</div></div></div>
  <div class="card"><h3 class="section-head">${icon('headphones')}在线音效库</h3><div class="cluster switches">${toggle('net','按副 API 结果联网找音效')}${toggle('useOv','Openverse')}${toggle('useFs','Freesound')}</div>
  <label>Freesound API Key<input id="fs" type="password" placeholder="填写 Freesound 的 API Key" autocomplete="off"></label>
  <div class="row duo sound-actions"><button id="testSound">测试音效库</button><button class="save" id="save">保存设置</button></div>

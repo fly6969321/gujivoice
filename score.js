@@ -274,7 +274,7 @@ const voiceTask='同一次输出的 JSON 另含 voices 数组。结合上下文�
  '引号内每段对话一项，例如 {"line":1,"quote":2,"character":"林舟","speaker":"v2","tone":"低声，克制"}，quote 是该段从 1 起的第几组外层对话引号，不计动作拟声。'+
  '按每句对白的情境、说话方式和潜台词选 tone，选 1~3 个词，用中文逗号隔开。可选 '+toneNames+'。没有明显情绪可省略。情绪属于这句话，不绑定角色。同一组引号有多句且情绪变化时，另用 tones 数组按句号、问号、叹号、分号分句依次给出每句语气。'+
  '无引号的明确台词改用 text 字段逐字引用原句，不含说话人提示语，同段重复需给 occurrence（从 1 起）。'+
- '书名、内心引用等误作对话时用 speaker="narrator"。旁白不用输出。不确定说话人时用 default。不要改写原文。';
+ '书名、内心引用等误作对话时用 speaker="narrator"。旁白不用输出。未绑定角色或说话人不明确时也按 cast.rules 选音色，没有特别要求时按上下文自动分配。确实无法分配时用 default。不要改写原文。';
 export async function analyze(cfg,book,assets,previous,signal){
  const result=await requestPlan(cfg,book,assets,previous,signal);
  return parsePlan(result,book,assets,cfg.net);

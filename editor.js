@@ -135,7 +135,7 @@ export function bindEditors({$,getPlan,assets,savePlan,saveRules,editCastRules})
    body.replaceChildren(draft);
    open(title,'marker',()=>submit(draft.value));
  }
- $('expandRules').onclick=()=>openText('rules','提取提示词',$('rules').value,value=>saveRules(value.trim()||rules));
+ $('expandRules').onclick=()=>openText('rules','配音提示词',$('rules').value,value=>saveRules(value.trim()||rules));
  $('expandCastRules').onclick=()=>{
    const {value,save}=editCastRules();
    openText('castRules','角色匹配规则',value,save);

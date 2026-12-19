@@ -476,16 +476,7 @@ test('手机双站测试分开显示，保存后同时搜索，关闭单站仍�
  await el('source').filter({hasText:/Openverse 1 条/}).waitFor();assert.equal(calls.at(-1),'ov');
 }));
 
-const savedDialogue=(page,key)=>page.evaluate(key=>{
- const {scope}=SillyTavern.getContext().extensionSettings.gujiGramophone;
- return JSON.parse(localStorage.getItem('gujiAudio.voice.'+scope+'.settings')).voices.dialogue[key];
-},key);
-async function setBackup(el,voice){
- await el('voiceCatalog').selectOption(voice);
- await el('setDialogue').tap();
-}
-
-test('豆包 2.0 提示重选旧版手填音色，更新后旁白和台词分别合成',()=>withPanel(async(page,el)=>{
+test('豆包 2.0 已废弃的台词备用不参与试听和合成，离线也能识别绑定角色',()=>withPanel(async(page,el)=>{
  const calls=[],headers={'access-control-allow-origin':'*'};
  await page.route('https://openspeech.bytedance.com/**',r=>{
    const req=r.request();
@@ -499,20 +490,20 @@ test('豆包 2.0 提示重选旧版手填音色，更新后旁白和台词分别
    localStorage.setItem('gujiAudio.voice.'+cfg.scope+'.settings',JSON.stringify({enabled:true,narrator:'doubao',dialogue:'doubao',voices:{dialogue:{doubao:'zh_male_old_mars_bigtts'}}}));
  });
  await page.reload();await page.evaluate(()=>GujiGramophone.open());await page.locator('[data-tab=voices]').tap();
- assert.equal(await el('dialogueListen').getAttribute('title'),'请重选 2.0 音色');
  assert.equal(await el('narratorService').locator('option:checked').textContent(),'豆包 2.0');
- await el('voiceKey').fill('fixture-doubao');await el('dialogueListen').tap();
- await el('notice').filter({hasText:'重选 2.0'}).waitFor();
- assert.deepEqual(calls,[]);
- await setBackup(el,'zh_male_m191_uranus_bigtts');
+ await el('voiceKey').fill('fixture-doubao');
+ await el('voiceCatalog').selectOption('zh_male_m191_uranus_bigtts');
+ await el('dialogueListen').tap();await page.waitForFunction(()=>played.length===1);
+ assert.equal(calls[0][1],'zh_male_m191_uranus_bigtts');calls.length=0;
+ await el('addCast').tap();await el('castList').locator('input').first().fill('林舟');
  await page.reload();await page.evaluate(()=>{
-   const text='天亮了。“早安。”';
+   const text='林舟说：“早安。”';
    document.querySelector('.mes_text').textContent=text;SillyTavern.getContext().chat[0].mes=text;
    GujiGramophone.open();
  });
  await page.locator('[data-tab=player]').tap();await el('play').tap();
  await page.waitForFunction(()=>played.length===2);
- assert.deepEqual(calls,[['seed-tts-2.0','zh_female_vv_uranus_bigtts','天亮了。'],['seed-tts-2.0','zh_male_m191_uranus_bigtts','早安。']]);
+ assert.deepEqual(calls,[['seed-tts-2.0','zh_female_vv_uranus_bigtts','林舟说：'],['seed-tts-2.0','zh_male_m191_uranus_bigtts','早安。']]);
 }));
 
 test('豆包 3.0 切换音色库，保留两版角色和密钥，刷新后试听与正文走新版接口',()=>withPanel(async(page,el)=>{
@@ -534,7 +525,7 @@ test('豆包 3.0 切换音色库，保留两版角色和密钥，刷新后试听
  for(const role of ['narrator','dialogue'])await el(role+'Service').selectOption('doubao');
  assert.equal(await el('doubaoModel').inputValue(),model2);
  await el('voiceAppId').fill('app2');await el('voiceKey').fill('token2');
- await list.selectOption(old);await el('setNarrator').tap();await el('addCast').tap();await name.fill('旧角色');
+ await el('narratorVoice').selectOption(old);await el('addCast').tap();await name.fill('旧角色');
  await select(model3);
  assert.equal(await el('voiceKey').inputValue(),'');
  assert.ok(await el('voiceApp').isHidden());assert.ok(await el('voiceRelay').isDisabled());
@@ -544,8 +535,8 @@ test('豆包 3.0 切换音色库，保留两版角色和密钥，刷新后试听
    assert.equal(await el(id).locator('option[value="'+old+'"]').count(),0);
  }
  assert.equal(await el('dialogueService').locator('option:checked').textContent(),'豆包 3.0');
- await el('voiceKey').fill('key3');await list.selectOption(n);await el('setNarrator').tap();
- await list.selectOption(d);await el('setDialogue').tap();await el('addCast').tap();await name.fill('新角色');
+ await el('voiceKey').fill('key3');await el('narratorVoice').selectOption(n);
+ await list.selectOption(d);await el('addCast').tap();await name.fill('新角色');
  for(const width of [320,390,430]){
    await page.setViewportSize({width,height:780});
    assert.ok(await el('pages').evaluate(v=>v.scrollWidth<=v.clientWidth));
@@ -556,16 +547,16 @@ test('豆包 3.0 切换音色库，保留两版角色和密钥，刷新后试听
  assert.equal(await list.locator('option[value="'+n+'"]').count(),0);
  await select(model3);await page.reload();await tab();
  assert.equal(await el('doubaoModel').inputValue(),model3);
- assert.equal(await el('narratorVoice').inputValue(),n);assert.equal(await savedDialogue(page,'doubao3'),d);
+ assert.equal(await el('narratorVoice').inputValue(),n);assert.equal(await el('castList').locator('select').inputValue(),d);
  assert.equal(await name.inputValue(),'新角色');assert.equal(await el('voiceKey').inputValue(),'key3');
  await el('voiceLine').fill('试听。');await el('narratorListen').tap();await page.waitForFunction(()=>played.length===1);
  await page.reload();await page.evaluate(()=>{
-   const text='天亮了。“早安。”';
+   const text='新角色说：“早安。”';
    document.querySelector('.mes_text').textContent=text;SillyTavern.getContext().chat[0].mes=text;GujiGramophone.open();
  });
  await page.locator('[data-tab=player]').tap();await el('play').tap();await page.waitForFunction(()=>played.length===2);
  const expected=(id,text)=>['/api/v3/text-to-speech/'+id+'/streaming','key3',model3,text];
- assert.deepEqual(calls,[expected(n,'试听。'),expected(n,'天亮了。'),expected(d,'早安。')]);
+ assert.deepEqual(calls,[expected(n,'试听。'),expected(n,'新角色说：'),expected(d,'早安。')]);
 }));
 
 test('豆包 3.0 可沿用 API Key，刷新音色只更新当前模型，不改变其他服务',()=>withPanel(async(page,el)=>{
@@ -604,7 +595,8 @@ test('Fish 旧版默认模型升级为限免，手动选择付费后刷新保留
  });
  await openFish();
  assert.equal(await el('voiceModel').inputValue(),'s3-pro-free');
- assert.equal(await savedDialogue(page,'fish'),'kept-id');
+ assert.equal(await el('dialogueService').inputValue(),'fish');
+ assert.equal(await el('voiceCatalog').inputValue(),'');
  await el('voiceModel').selectOption('s3-pro');await openFish();
  assert.equal(await el('voiceModel').inputValue(),'s3-pro');
 }));
@@ -627,7 +619,7 @@ test('配音页跨服务拉取、试听、刷新和正文播放，暂停、恢�
  await el('voiceKey').fill('fixture-xiaomi');
  await el('dialogueService').selectOption('doubao');
  await el('voiceKey').fill('fixture-doubao');
- await setBackup(el,'zh_male_m191_uranus_bigtts');
+ await el('voiceCatalog').selectOption('zh_male_m191_uranus_bigtts');
  await el('dialogueListen').tap();
  await page.waitForFunction(()=>played.length===1);
  assert.equal(calls[0][1].req_params.speaker,'zh_male_m191_uranus_bigtts');
@@ -636,24 +628,25 @@ test('配音页跨服务拉取、试听、刷新和正文播放，暂停、恢�
  await el('dialogueService').selectOption('fish');
  await el('voiceKey').fill('fixture-fish');
  await el('voiceFetch').tap();await el('voiceStatus').filter({hasText:'已拉取 2'}).waitFor();
- await setBackup(el,'fish-2');
+ await el('voiceCatalog').selectOption('fish-2');
  await el('voiceLine').fill('一次测试');await el('dialogueListen').tap();
  await page.waitForFunction(()=>played.length===2);
  assert.equal(calls[1][1].reference_id,'fish-2');assert.equal(calls[1][1].text,'一次测试');
  assert.equal(calls[1][2],'s3-pro-free');
  await el('voiceStop').tap();await el('voiceOn').check();
+ await el('addCast').tap();await el('castList').locator('input').first().fill('林舟');
  for(const width of [320,390,430]){
    await page.setViewportSize({width,height:780});
    assert.ok(await el('pages').evaluate(v=>v.scrollWidth<=v.clientWidth));
  }
  await page.reload();await open();
  assert.equal(await el('voiceKey').inputValue(),'fixture-xiaomi');
- assert.equal(await savedDialogue(page,'fish'),'fish-2');
+ assert.equal(await el('castList').locator('select').inputValue(),'fish-2');
  assert.equal(await el('narratorVoice').inputValue(),'茉莉');
  assert.equal(await el('voiceOn').isChecked(),true);
  assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(SillyTavern.getContext().extensionSettings)),/fixture-xiaomi|fixture-fish/);
  await page.evaluate(()=>{
-   const text='窗外有雨。“我来了。”';
+   const text='林舟说：“我来了。”';
    const msg=document.querySelector('.mes_text');msg.innerHTML='<p>'+text+'</p>';
    SillyTavern.getContext().chat[0].mes=text;
  });
@@ -666,13 +659,13 @@ test('配音页跨服务拉取、试听、刷新和正文播放，暂停、恢�
  await menuAction(page,el,'menuToggle');
  await page.waitForFunction(()=>GujiGramophone.getProgress().state==='ended');
  assert.equal(await page.evaluate(()=>played.length),2);
- assert.equal(calls[2][1].messages.at(-1).content,'窗外有雨。');
+ assert.equal(calls[2][1].messages.at(-1).content,'林舟说：');
  assert.equal(calls[3][1].text,'我来了。');assert.equal(calls.length,4);
  assert.equal(calls[3][2],'s3-pro-free');
  await page.evaluate(()=>GujiGramophone.stop());assert.equal((await status()).state,'idle');
 }));
 
-test('三个接口都能直接拉取、下拉选择和试听，无需先改角色，赋给一个角色不覆盖另一个',()=>withPanel(async(page,el)=>{
+test('三个接口共用一排拉取、试听和加入音色表，操作不改变旁白或台词服务',()=>withPanel(async(page,el)=>{
  const calls=[],headers={'access-control-allow-origin':'*'};
  const sites=['mimo','doubao','fish'];
  const ids=['新音色','zh_female_test_uranus_bigtts','f2'];
@@ -699,18 +692,27 @@ test('三个接口都能直接拉取、下拉选择和试听，无需先改角�
    await el('catalogListen').tap();await page.waitForFunction(n=>played.length===n,i+1);
    assert.equal(calls[i],ids[i]);
    await el('catalogListen').tap();
-   assert.equal(await el('narratorService').inputValue(),i===2?'doubao':'');
+   await el('addCast').tap();
+   assert.equal(await el('narratorService').inputValue(),'');
    assert.equal(await el('dialogueService').inputValue(),'');
-   if(i===1)await el('setNarrator').tap();
-   if(i===2)await el('setDialogue').tap();
-   for(const width of [320,390,430]){
+   const buttons=el('voiceInterface').locator('.voice-assign button');
+   assert.deepEqual(await buttons.allTextContents(),['拉取音色','试听','加入音色表']);
+   assert.doesNotMatch(await el('voiceInterface').textContent(),/设为旁白|台词备用/);
+   for(const width of [320,367,430]){
      await page.setViewportSize({width,height:780});
      assert.ok(await el('pages').evaluate(v=>v.scrollWidth<=v.clientWidth));
+     const [left,middle,right]=await Promise.all([0,1,2].map(k=>buttons.nth(k).boundingBox()));
+     const select=await list.boundingBox();
+     assert.ok(left.y===middle.y&&middle.y===right.y&&select.y+select.height<left.y);
+     assert.ok(left.x+left.width<middle.x&&middle.x+middle.width<right.x);
+     assert.ok(Math.abs(select.x+select.width-right.x-right.width)<1);
+     assert.ok(await buttons.evaluateAll(bs=>bs.every(b=>b.scrollWidth<=b.clientWidth)));
    }
  }
  await page.reload();await show();
- assert.equal(await el('narratorVoice').inputValue(),ids[1]);
- assert.equal(await savedDialogue(page,'fish'),ids[2]);
+ assert.deepEqual(await el('castList').locator('select').evaluateAll(xs=>xs.map(x=>x.value)),ids);
+ assert.equal(await el('narratorService').inputValue(),'');
+ assert.equal(await el('dialogueService').inputValue(),'');
  assert.equal(await el('voiceOn').isChecked(),false);
  assert.deepEqual(calls,ids);
 }));
@@ -730,11 +732,12 @@ test('正文到五路声音同场播放，一次提取，两句配音，双层�
  await page.route(/^https:\/\/(?:api\.fish\.audio|api\.xiaomimimo\.com|relay\.test|api\.openverse\.org|cdn\.freesound\.org|guji\.test\/audio)\//,r=>{
    const req=r.request(),url=new URL(req.url()),host=url.hostname;
    if(req.method()==='OPTIONS')return r.fulfill({status:204,headers:{...headers,'access-control-allow-methods':'GET, POST','access-control-allow-headers':req.headers()['access-control-request-headers']}});
+   if(host==='api.fish.audio'&&req.method()==='GET')return r.fulfill({headers,json:{items:[{_id:'speaker',title:'清风'}],total:1}});
    if(host==='relay.test'){
      const data=JSON.parse(req.postDataJSON().messages[1].content);
      scripts.push(data);
      const cues=data.available.map(({kind,id})=>({line:1,id,kind,word:kind==='music'?'窗外':kind==='ambient'?'雨声':'敲门',query:kind==='fx'?'door knock':''}));
-     return r.fulfill({headers,json:{choices:[{message:{content:JSON.stringify({cues})}}]}});
+     return r.fulfill({headers,json:{choices:[{message:{content:JSON.stringify({cues,voices:[{line:1,quote:1,speaker:'v1'}]})}}]}});
    }
    if(host==='api.openverse.org'){
      searches.push(url.searchParams.get('q'));
@@ -756,9 +759,8 @@ test('正文到五路声音同场播放，一次提取，两句配音，双层�
  await el('packLink').tap();await el('packStatus').filter({hasText:'新增 3'}).waitFor();
  await tab('voices');await el('voiceKey').fill('test-mimo');
  await el('dialogueService').selectOption('fish');await el('voiceKey').fill('test-fish');
- await el('voiceCatalog').selectOption('!custom');await el('catalogId').fill('speaker');
- assert.ok(await el('addCast').isDisabled());
- await el('setDialogue').tap();await el('voiceOn').check();
+ await el('voiceFetch').tap();await el('voiceStatus').filter({hasText:'已拉取 1'}).waitFor();
+ await el('addCast').tap();await el('voiceOn').check();
  await tab('settings');await el('ai').check();
  await el('site').selectOption('manual');await el('base').fill('https://relay.test/v1');
  await el('model').fill('test-model');await el('net').check();await el('useFs').uncheck();await el('save').tap();
@@ -967,15 +969,16 @@ test('保留音色表时关闭台词或旁白，重播只合成开启的部分',
  await page.reload();await setup();assert.equal(await el('voiceOn').isChecked(),false);
  await play();assert.equal(voices.length,3);assert.equal(plans.at(-1).cast,undefined);
 }));
-test('旧版仅音色表恢复台词服务，未匹配时用备用，明确关闭仍生效',()=>withPanel(async(page,el)=>{
+test('旧版仅音色表恢复台词服务，按本卡规则选音色，未匹配时不用旧备用，关闭仍生效',()=>withPanel(async(page,el)=>{
  const {voices,plans}=await startVoiceSession(page,el,{initial:false,auto:false});
  const setup=async()=>{await el('orb').tap();await page.locator('[data-tab=voices]').tap()};
  await setup();await el('narratorService').selectOption('');
  await el('castList').locator('button').filter({hasText:'移除'}).last().tap();
- await setBackup(el,'冰糖');
+ await el('castRules').fill('未绑定的人物用白桦');
  await page.evaluate(()=>{
    const key='gujiAudio.voice.'+JSON.parse(localStorage.preferences).scope+'.settings';
    const settings=JSON.parse(localStorage.getItem(key));
+   settings.voices.dialogue={mimo:'冰糖'};
    localStorage.setItem(key,JSON.stringify({...settings,dialogue:'',rosterOnly:true}));
  });
  await page.reload();await setup();
@@ -991,11 +994,12 @@ test('旧版仅音色表恢复台词服务，未匹配时用备用，明确关�
    await page.waitForFunction(()=>GujiGramophone.getProgress().state==='playing');
  };
  await play();
- assert.deepEqual(voices,[['白桦','有音色。'],['冰糖','无音色。']]);
+ assert.equal(plans[0].cast.rules,'未绑定的人物用白桦');
+ assert.deepEqual(voices,[['白桦','有音色。']]);
  await setup();await el('dialogueService').selectOption('');
  await page.reload();await setup();assert.equal(await el('dialogueService').inputValue(),'');
  await play();
- assert.equal(voices.length,2);assert.equal(plans.at(-1).cast,undefined);
+ assert.equal(voices.length,1);assert.equal(plans.at(-1).cast,undefined);
 }));
 test('首句合成期间关闭随读配音会中止请求，不再预合成后续台词',()=>withPanel(async(page,el)=>{
  const {voices,plans}=await startVoiceSession(page,el,{initial:false,auto:false});
@@ -1593,7 +1597,9 @@ test('面板上下各收 20px，版本号紧贴顶栏名称下方',()=>withPanel
    assert.ok(Math.abs(box.y-gap)<1&&Math.abs(height-box.y-box.height-gap)<1);
    assert.ok(Math.abs(box.width-Math.min(430,width*.94))<1);
    const queue=await el('queue').boundingBox(),footer=await main.locator('footer').boundingBox();
-   assert.ok(queue.y+queue.height<=footer.y+1);
+   assert.ok(Math.abs(footer.y-queue.y-queue.height-9)<1);
+   const tape=await el('queue').locator('.tape').boundingBox(),head=await el('queue').locator('.queue-head').boundingBox();
+   assert.ok(tape.y>=head.y+head.height&&tape.y+tape.height<=queue.y+queue.height);
    const name=await title.boundingBox(),v=await label.boundingBox();
    assert.ok(v.y>=name.y+name.height&&v.y+v.height<=(await el('main').locator('nav').boundingBox()).y);
    assert.ok(Math.abs(v.x-name.x)<1&&v.height<name.height);
@@ -1740,13 +1746,17 @@ test('四页使用系统字体且不下载字库，展开配音、素材库、�
  assert.equal(await page.evaluate(()=>document.fonts.size),0);
 }));
 
-test('放大提取词单独保存，取消和返回保留原草稿，窄屏键盘高度仍可操作',()=>withPanel(async(page,el)=>{
+test('放大配音提示词单独保存，取消和返回保留原草稿，窄屏键盘高度仍可操作',()=>withPanel(async(page,el)=>{
  const open=async()=>{await el('orb').tap();await page.locator('[data-tab=settings]').tap()};
  await open();
+ assert.equal(await el('site').getAttribute('aria-label'),'副 API 站点');
+ assert.equal(await el('site').evaluate(v=>v.closest('label')===null),true);
+ assert.equal(await el('settings').locator('label[for=rules]').textContent(),'配音提示词');
  const original=await el('rules').inputValue();
  await el('rules').fill('尚未保存的草稿');
  const more=el('expandRules'),draft=el('rulesDraft');
  await more.tap();
+ assert.equal(await el('editorTitle').textContent(),'配音提示词');
  assert.equal(await draft.inputValue(),'尚未保存的草稿');
  await draft.fill('不要保存');await el('editorCancel').tap();
  assert.equal(await el('rules').inputValue(),'尚未保存的草稿');
@@ -2120,6 +2130,7 @@ test('窄屏本轮声音标题同行分隔，双击随读与自动接播同卡�
 test('悬浮小鸡大小、数值与开关同排，滑动独立保存，精简说明不影响音色表编辑',()=>withPanel(async(page,el)=>{
  await el('orb').tap();await page.locator('[data-tab=settings]').tap();
  assert.doesNotMatch(await el('settings').textContent(),/正文生成后开始处理|播放时自动跟随高亮|点小鸡打开电台|开启后将可见正文|手填模型密钥|在本机记住|咕叽电台 0[.]/);
+ assert.equal(await el('settings').locator('label[for=orbEnabled]').textContent(),'悬浮窗');
  const size=el('orbSize'),toggle=el('orbEnabled');
  for(const width of [320,367,430]){
    await page.setViewportSize({width,height:730});
@@ -2147,7 +2158,7 @@ test('悬浮小鸡大小、数值与开关同排，滑动独立保存，精简�
  await el('castList').getByText('移除').tap();assert.equal(await el('castCount').textContent(),'0 个音色');
 }));
 
-test('Fish 不指定备用音色也能分角色，个人列表和手填 ID 不进入自动选角',()=>withPanel(async(page,el)=>{
+test('Fish 按规则分角，漏标不强制使用首项，个人列表和手填 ID 不进入自动选角',()=>withPanel(async(page,el)=>{
  const calls=[],plans=[],headers={'access-control-allow-origin':'*'};
  await page.route(/^https:\/\/(api\.fish\.audio|relay\.test)\//,r=>{
    const req=r.request(),url=new URL(req.url());
@@ -2171,23 +2182,24 @@ test('Fish 不指定备用音色也能分角色，个人列表和手填 ID 不�
    SillyTavern.getContext().chat[0].mes=t;document.querySelector('.mes_text').textContent=t;
  });
  const tab=name=>page.locator('[data-tab='+name+']').tap();
- await el('orb').tap();await tab('voices');
+ await el('orb').tap();await el('speed').fill('1200');await el('speed').blur();await tab('voices');
  await el('voiceOn').check();await el('narratorService').selectOption('');
  await el('dialogueService').selectOption('fish');await el('voiceKey').fill('test-fish');
  await el('voiceFetch').tap();await el('voiceStatus').filter({hasText:'已拉取 2'}).waitFor();
  await tab('settings');await el('ai').check();await el('site').selectOption('manual');
  await el('base').fill('https://relay.test/v1');await el('model').fill('test-model');await el('save').tap();
  await tab('player');await el('fresh').tap();
- await page.waitForFunction(()=>played.length===3&&GujiGramophone.getProgress().state==='ended');
- assert.deepEqual(calls,[['fish-a','第一句。'],['fish-b','第二句。'],['fish-a','漏标。']]);
+ await page.waitForFunction(()=>played.length===2&&GujiGramophone.getProgress().state==='ended');
+ assert.deepEqual(calls,[['fish-a','第一句。'],['fish-b','第二句。']]);
  assert.deepEqual(plans[0].cast.speakers.map(v=>v.name),['声线甲','声线乙']);
  await el('orb').tap();await tab('voices');
  await el('voiceScope').selectOption('mine');await el('voiceFetch').tap();
  await el('voiceStatus').filter({hasText:'已拉取 1'}).waitFor();
  await el('voiceCatalog').selectOption('!custom');await el('catalogId').fill('private-backup');
- await el('setDialogue').tap();await tab('player');await el('fresh').tap();
- await page.waitForFunction(()=>played.length===6);
- assert.deepEqual(calls.slice(3),[['private-backup','第一句。'],['private-backup','第二句。'],['private-backup','漏标。']]);
- assert.deepEqual(plans[1].cast.speakers,[]);
+ assert.ok(await el('addCast').isDisabled());
+ await tab('player');await el('fresh').tap();
+ await page.waitForFunction(()=>GujiGramophone.getProgress().state==='playing');
+ assert.equal(plans.length,2);assert.equal(plans[1].cast,undefined);
+ assert.equal(calls.length,2);
  assert.doesNotMatch(JSON.stringify(plans),/私人音色|private-backup|mine-id|fish-a|fish-b|test-fish/);
 }));

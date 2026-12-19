@@ -50,7 +50,7 @@ export function bindPreferences({$,cfg,persist,entry,guard,say,apply}){
    const toggle=$('orbToggle');
    toggle.disabled=!cfg.enabled;
    toggle.setAttribute('aria-pressed',String(!orb.hidden));
-   toggle.title=!cfg.enabled?'请先启用'+title:orb.hidden?'显示悬浮小鸡':'隐藏悬浮小鸡';
+   toggle.title=!cfg.enabled?'请先启用'+title:orb.hidden?'显示悬浮窗':'隐藏悬浮窗';
    place();
  }
  function refresh(){

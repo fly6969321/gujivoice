@@ -135,13 +135,15 @@ footer:has(#notice:empty){display:none}
 .step button{font-size:17px;padding:1px 0;width:28px;height:28px;border-radius:8px;line-height:1}
 .step #speed{appearance:textfield;width:4em;border:none;background:none;padding:3px 2px;text-align:center;color:var(--head);font-weight:600;cursor:text;font-variant-numeric:tabular-nums}
 #speed::-webkit-inner-spin-button,#speed::-webkit-outer-spin-button{appearance:none}
+#player:has(#queue.empty){min-height:100%;grid-template-rows:auto auto 1fr;padding-bottom:9px}
 #queue{--inset:12px;padding-top:0}
+#queue.empty{grid-template-rows:auto 1fr auto}
 #queue .queue-head{padding-block:0}
 #fresh{color:var(--head);background:transparent;border:0;margin-right:-8px;padding:0;width:34px;height:36px}
 #fresh svg{color:inherit;width:17px;height:17px}
 #floorPlan:empty{display:none}
 .tape{display:none}
-#queue.empty .tape{display:block;justify-self:center;color:var(--bar);width:min(230px,94%);height:auto;max-height:9dvh;margin-top:3px}
+#queue.empty .tape{display:block;place-self:center;color:var(--bar);width:min(230px,94%);height:auto;max-height:9dvh;margin-top:3px}
 #queue.empty #list{display:none}
 #queue:not(.empty) #list:not(:has(.sound)){color:var(--hint);font-size:14px}
 #floorPlan{font-variant-numeric:tabular-nums}
@@ -197,7 +199,6 @@ select{
 label input:not([type=checkbox],[type=range]),textarea{margin-top:5px}
 label{font-size:14px}
 .setting{min-height:28px;cursor:pointer}
-#site{margin-top:5px}
 #manual{display:grid;gap:9px}
 #modelList{flex:1}
 #siteNote{overflow-wrap:anywhere}
@@ -288,14 +289,14 @@ input[type=color]{height:34px;cursor:pointer!important;padding:3px!important}
 .voice-field select,.voice-field input{flex:1;text-overflow:ellipsis}
 .catalog-head{gap:6px}
 #voiceStatus{flex:1;min-width:0;overflow-wrap:anywhere;font-size:12px}
-#voiceFetch,#voiceNext{display:flex;align-items:center;gap:4px;color:var(--head);background:transparent;padding:5px 2px;font-size:13px;font-weight:600}
+#voiceFetch{display:flex;align-items:center;justify-content:center;gap:4px}
 #voiceFetch svg{width:14px;height:14px}
-#voiceNext{border-left:1px solid var(--line);border-radius:0;padding-left:7px}
-#voiceFilters select{flex:0 0 44%}
+#voiceNext{background:transparent;padding:5px 2px;font-size:13px;font-weight:600}
+#voiceFilters select{flex:0 0 max(44%,calc(6em + 40px))}
 #voices .voice-library{padding-top:7px;gap:8px}
-.voice-assign button{padding-inline:2px;font-size:13px}
+.voice-assign button{padding-inline:2px;min-height:34px;font-size:13px;white-space:nowrap}
 #castNames{overflow-wrap:anywhere;color:var(--head)}
-#voices .voice-assign button:disabled,#voices #catalogListen:disabled{opacity:.5}
+#voices .voice-assign button:disabled{opacity:.5}
 #voices button:disabled{cursor:default}
 
 /* All top-level folds share the same ribbon, including the mixer. */
@@ -338,12 +339,12 @@ article>details.card>.fold{padding:10px var(--inset) 12px}
 .switches .setting:last-child{padding-bottom:0}
 .switches .setting+.setting{border-top:1px solid var(--line)}
 .switches .setting:first-child{color:var(--head);font-weight:600}
-.voice-row button,#catalogListen{padding-inline:10px}
+.voice-row button{padding-inline:10px}
 #voices .voice-row .row{gap:6px}
 #voices .voice-row .row>select{padding-left:7px}
-#voices :is(#narratorListen,#dialogueListen,#catalogListen,.listen,#voiceStop),#sounds :is(.group-head button,#pastePack),
+#voices :is(#narratorListen,#dialogueListen,.listen,#voiceStop),#sounds :is(.group-head button,#pastePack),
 #settings :is(#testRead,#buzzTest,#apiTest){font-size:13px}
-#voices :is(#narratorListen,#dialogueListen,#catalogListen){min-height:34px}
+#voices :is(#narratorListen,#dialogueListen){min-height:34px}
 #settings .field-group>label[for]{font-size:13px}
 
 /* A roster belongs to a card or a group, never to the first voice in its list. */
