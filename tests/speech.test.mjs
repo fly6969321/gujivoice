@@ -139,7 +139,7 @@ test('拉取音色只访问所选服务，公开文档不带密钥。Fish 支持
    return Response.json({total:202,items:[{title:'新声音',_id:'ABC',state:'trained'}]});
  });
  await voiceList('mimo','not-sent',signal);assert.equal(requests[0][1].headers,undefined);
- const data=await voiceList('fish','test',signal,{page:2,scope:'licensed',query:'歌'});
+ const data=await voiceList('fish','test',signal,{page:2,scope:'licensed',query:'歌',match:'keyword'});
  assert.deepEqual(data.items,[['ABC','新声音']]);assert.equal(data.more,true);
  const [url,opt]=requests[1];assert.equal(opt.headers.Authorization,'Bearer test');
  assert.equal(url.searchParams.get('page_number'),'2');assert.equal(url.searchParams.get('licensed'),'true');
@@ -363,8 +363,54 @@ test('中文配音分组展示官方与授权声线，去重且不影响按名�
  assert.equal(calls[1].get('licensed'),'true');
  assert.deepEqual(page.items,[['a','雨薇'],['b','梓轩'],['d','平静的讲述者']]);
  assert.deepEqual([...page.groups.values()],['Fish 官方女声','Fish 官方男声','旁白朗读']);
- assert.equal((await load({query:'12345'})).items[1][1],'12345');
+ assert.equal((await load({query:'12345',match:'keyword'})).items[1][1],'12345');
  assert.equal(calls.length,3);assert.equal(calls[2].has('author_id'),false);
  assert.equal(calls[2].has('licensed'),false);assert.equal(calls[2].get('title'),'12345');
  assert.equal((await load({scope:'licensed'})).items.length,3);
+});
+
+test('Fish 默认搜全名，近似名、后缀和仅命中标签的音色不会混入，支持按包含和综合查找',async t=>{
+ const items=[
+   {_id:'tag',title:'清朗',tags:['梓轩 Zixuan']},
+   {_id:'v2',title:'梓轩 Zixuan 2.0'},
+   {_id:'same1',title:'梓轩 Zixuan',author:{nickname:'甲'}},
+   {_id:'same2',title:'梓轩  ZIXUAN',author:{nickname:'乙'}}
+ ];
+ t.mock.method(globalThis,'fetch',async url=>{
+   assert.equal(new URL(url).searchParams.get('title'),'梓轩 zixuan');
+   return Response.json({items,has_more:false});
+ });
+ const load=match=>voiceList('fish','test',signal,{scope:'all',query:' 梓轩  ｚｉｘｕａｎ\u200b ',match});
+ const exact=await load();
+ assert.deepEqual(exact.items.map(v=>v[0]),['same1','same2']);
+ assert.deepEqual([...exact.authors.values()],['甲','乙']);
+ assert.deepEqual((await load('contains')).items.map(v=>v[0]),['v2','same1','same2']);
+ assert.equal((await load('keyword')).items.length,4);
+});
+test('Fish 官方双语音色可单独搜中文名或外文名，普通标题不会被随意拆词',async t=>{
+ const author={_id:'d8b0991f96b44e489422ca2ddf0bd31d'};
+ t.mock.method(globalThis,'fetch',async()=>Response.json({items:[
+   {_id:'a',title:'何语彤'},{_id:'b',title:'语彤 Yutong',author},{_id:'c',title:'语彤 Demo'},
+   {_id:'d',title:'语彤 Yutong 2',author}
+ ]}));
+ for(const query of ['语彤','yutong','语彤 Yutong']){
+   assert.deepEqual((await voiceList('fish','test',signal,{query})).items,[['b','语彤 Yutong']]);
+ }
+});
+test('Fish 名称匹配可跨过无关结果页，限制单次自动翻页并支持取消',async t=>{
+ const calls=[],ctrl=new AbortController();
+ t.mock.method(globalThis,'fetch',async url=>{
+   const params=new URL(url).searchParams,n=Number(params.get('page_number'));
+   calls.push(n);
+   assert.equal(params.get('tag'),'female');
+   if(n===6)ctrl.abort();
+   return Response.json({items:[{_id:'a',title:n===4?'晴':'雨'}],has_more:true});
+ });
+ const load=page=>voiceList('fish','test',ctrl.signal,{scope:'female',query:'晴',page});
+ const first=await load(1);
+ assert.equal(first.page,3);assert.equal(first.more,true);assert.deepEqual(first.items,[]);
+ const next=await load(first.page+1);
+ assert.equal(next.page,4);assert.deepEqual(next.items,[['a','晴']]);
+ await assert.rejects(load(5),{name:'AbortError'});
+ assert.deepEqual(calls,[1,2,3,4,5,6]);
 });

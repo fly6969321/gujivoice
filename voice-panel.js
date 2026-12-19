@@ -35,7 +35,9 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
  const lists={...stock,fish:[]},browsing={};
  const catalog=$('voiceCatalog');
  let site='mimo',fishScope,pull,more=false,page=1,cardNarrator;
- const fishGroups=new Map();
+ const fishGroups=new Map(),fishAuthors=new Map(),fishLabels=new Map();
+ const query=$('voiceQuery'),modeButtons=root.querySelectorAll('#voiceMatch button');
+ let match='exact',fishPlaceholder='';
  // Keep the original 2.0 keys intact. Both models share the Doubao tab.
  const channel=provider=>provider==='doubao'&&settings.doubaoModel===doubao3?'doubao3':provider;
  const modelFor=provider=>provider==='doubao'?settings.doubaoModel:provider==='fish'?settings.model:undefined;
@@ -70,6 +72,24 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
    return provider?{provider,key:keyFor(provider),voice,model:modelFor(provider),
      appId:channel(provider)==='doubao'?keys.appId:'',proxy:routeFor(provider)==='proxy',relay:routeFor(provider)==='relay',headers}:null;
  }
+ // Disambiguate duplicate names only in pickers. Keep authors out of saved roles and prompts.
+ function labelFishVoices(){
+   const counts=new Map(),labels=new Map();
+   fishLabels.clear();
+   for(const [,name] of lists.fish)counts.set(name,(counts.get(name)||0)+1);
+   for(const [id,name] of lists.fish){
+     if(counts.get(name)<2)continue;
+     const author=fishAuthors.get(id),label=author?name+' · '+author:name;
+     const n=(labels.get(label)||0)+1;labels.set(label,n);
+     fishLabels.set(id,{name,label:author&&n===1?label:label+' · '+n});
+   }
+ }
+ function voiceOption(parent,service,id,name){
+   const opt=option(parent,id,name);
+   const entry=service==='fish'&&fishLabels.get(id);
+   if(entry&&entry.name===name)opt.label=entry.label;
+   return opt;
+ }
  function addVoices(select,service,list){
    const groups=new Map();
    for(const [v,name] of list){
@@ -78,7 +98,7 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
      if(group&&!groups.has(group)){
        const node=document.createElement('optgroup');node.label=group;groups.set(group,node);select.append(node);
      }
-     option(groups.get(group)||select,v,name);
+     voiceOption(groups.get(group)||select,service,v,name);
    }
  }
  function fill(role){
@@ -120,16 +140,17 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
    $('catalogListen').disabled=$('addCast').disabled=!catalogVoice();
  }
  function renderCatalog(){
-   const key=channel(site),list=lists[key],selected=browsing[key]||(serviceFor('narrator')===site?narratorVoice():'');
+   const key=channel(site),placeholder=key==='fish'&&fishPlaceholder;
+   const list=placeholder?[]:lists[key],selected=browsing[key]||(serviceFor('narrator')===site?narratorVoice():'');
    $('voiceCount').textContent=list.length+' 项';
    catalog.replaceChildren();
-   if(!list.length)option(catalog,'','请先拉取音色');
+   if(!list.length)option(catalog,'',placeholder||'请先拉取音色');
    option(catalog,'!custom','手动输入音色 ID');
    addVoices(catalog,site,list);
-   catalog.value=selected==='!custom'||list.some(([id])=>id===selected)?selected:list[0]?.[0]||'';
+   if(!placeholder)catalog.value=selected==='!custom'||list.some(([id])=>id===selected)?selected:list[0]?.[0]||'';
    customId.value=drafts[key]?.id||'';
    customName.value=drafts[key]?.name||'';
-   browsing[key]=catalog.value;
+   if(!placeholder)browsing[key]=catalog.value;
    updateCatalog();
  }
  function listen(provider,voice,label,example,button,role='dialogue'){
@@ -157,7 +178,9 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
  $('catalogListen').onclick=guard(()=>listen(site,catalogVoice(),catalog.selectedOptions[0]?.textContent,lines.narrator,$('catalogListen')));
  function setPulling(active){
    $('voiceFetch').disabled=$('voiceNext').disabled=active;
-   $('voiceFetch').textContent=active?'拉取中':'拉取音色';
+   const searching=site==='fish'&&query.value.trim();
+   $('voiceMatch').hidden=!searching;
+   $('voiceFetch').textContent=searching?(active?'搜索中':'搜索音色'):(active?'拉取中':'拉取音色');
  }
  function updateMore(){ $('voiceNext').hidden=site!=='fish'||!more }
  function show(provider){
@@ -180,35 +203,49 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
  async function fetchVoices(next=false){
    pull?.abort();pull=new AbortController();
    const {signal}=pull,key=channel(site),number=next?page+1:1;
+   const append=next&&!fishPlaceholder;
    setPulling(true);
    try{
-     const data=await voiceList(site,keyFor(site),signal,{page:number,scope:$('voiceScope').value,query:$('voiceQuery').value,
+     const data=await voiceList(site,keyFor(site),signal,{page:number,scope:$('voiceScope').value,query:query.value,match,
        model:modelFor(site),proxy:routeFor(site)==='proxy',headers});
      signal.throwIfAborted();
      if(key==='fish'){
-       page=number;more=data.more;updateMore();
+       page=data.page??number;more=data.more;updateMore();
+       const byName=query.value.trim()&&match!=='keyword';
+       if(!data.items.length&&byName){
+         if(!append){
+           fishPlaceholder=more?'暂无匹配音色':'未找到匹配音色';
+           renderCatalog();
+         }
+         say(more?'暂未匹配，可点「更多」继续':data.limited?'已到可浏览上限，请缩小搜索范围':
+           append?'没有更多匹配音色':match==='exact'?'未找到同名音色，可试「名称包含」':'名称中不含该词，可试「综合搜索」');
+         return;
+       }
        if(!data.items.length&&!more){
          say(data.limited?'已到可浏览上限，请缩小搜索范围':'没有匹配音色，已保留原选择');
          return;
        }
+       fishPlaceholder='';
        fishScope=$('voiceScope').value;
-       if(!next)fishGroups.clear();
+       if(!append){fishGroups.clear();fishAuthors.clear()}
        for(const [id,group] of data.groups)fishGroups.set(id,group);
+       for(const [id,author] of data.authors||[])fishAuthors.set(id,author);
      }
      // A partial public documentation response must not wipe the built-in choices.
-     const base=next?lists[key]:stock[key];
+     const base=append?lists[key]:stock[key];
      lists[key]=[...new Map([...base,...data.items])];
      if(key==='fish'){
-       const order=['Fish 官方女声','Fish 官方男声','Fish 官方','名称匹配','角色对白','旁白朗读','授权声线','其他音色'];
+       const order=['Fish 官方女声','Fish 官方男声','Fish 官方','精准匹配','名称匹配','角色对白','旁白朗读','授权声线','其他音色'];
        const rank=([id])=>order.indexOf(fishGroups.get(id));
        lists.fish.sort((a,b)=>rank(a)-rank(b));
-       if(!next&&data.items.length&&$('voiceQuery').value.trim())browsing.fish=lists.fish[0][0];
+       labelFishVoices();
+       if(!append&&data.items.length&&query.value.trim())browsing.fish=lists.fish[0][0];
      }
      renderCatalog();
      for(const role of Object.keys(roles))if(channel(serviceFor(role))===key&&(role!=='narrator'||$('narratorId').hidden))fill(role);
-     const count=next?lists[key].length-base.length:data.items.length;
+     const count=append?lists[key].length-base.length:data.items.length;
      say(!count&&more?'本页没有新增音色，可点「更多」继续':
-       labelOf(site)+' · 已拉取 '+count+' 个音色'+(data.partial?'，部分来源暂不可用':data.limited?'，更多请按名称搜索':''));
+       labelOf(site)+(key==='fish'&&query.value.trim()?' · 找到 ':' · 已拉取 ')+count+' 个音色'+(data.partial?'，部分来源暂不可用':data.limited?'，更多请按名称搜索':''));
      if(channel(site)===key&&!$('voices').hidden)$('voiceFetch').scrollIntoView?.({block:'nearest'});
    }catch(e){
      if(!signal.aborted){
@@ -255,7 +292,8 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
  $('voiceOn').onchange=()=>{settings.enabled=$('voiceOn').checked;changed();say(settings.enabled?'已开启配音，下次播放生效':'已关闭配音')};
  for(const b of root.querySelectorAll('[data-voice-site]'))b.onclick=()=>show(b.dataset.voiceSite);
  function resetFish(){
-   lists.fish=[];fishGroups.clear();more=false;fishScope=undefined;
+   lists.fish=[];fishGroups.clear();fishAuthors.clear();fishLabels.clear();more=false;fishScope=undefined;
+   fishPlaceholder=query.value.trim()?'请搜索音色':'';
    if(browsing.fish!=='!custom')delete browsing.fish;
    show(site);
    for(const r of Object.keys(roles))if(serviceFor(r)==='fish'&&(r!=='narrator'||narratorId.hidden))fill(r);
@@ -288,16 +326,29 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
  };
  $('voiceFetch').onclick=()=>fetchVoices();$('voiceNext').onclick=()=>fetchVoices(true);
  $('voiceScope').onchange=resetFish;
- $('voiceQuery').oninput=()=>{
-   const field=$('voiceQuery'),id=fishId(field.value);
-   more=false;show(site);
-   if(/^[a-f0-9]{32}$/.test(id)){
-     field.value='';catalog.value=browsing.fish='!custom';
-     customId.value=id;customName.value='';saveDraft();updateCatalog();
-     field.blur();say('已识别 Fish 音色 ID，可试听或加入音色表');
-   }
+ function selectMatch(value){
+   match=value;
+   for(const b of modeButtons)b.setAttribute('aria-pressed',String(b.dataset.match===match));
+ }
+ for(const b of modeButtons)b.onclick=()=>{
+   selectMatch(b.dataset.match);
+   editQuery();
+   if(query.value.trim())fetchVoices();
  };
- $('voiceQuery').onkeydown=e=>{
+ function editQuery(){
+   const id=fishId(query.value),manual=/^[a-f0-9]{32}$/.test(id);
+   if(manual)query.value='';
+   if(!query.value.trim())selectMatch('exact');
+   fishPlaceholder=query.value.trim()&&match!=='keyword'?'请搜索音色':'';
+   more=false;show(site);
+   if(manual){
+     catalog.value=browsing.fish='!custom';
+     customId.value=id;customName.value='';saveDraft();updateCatalog();
+     query.blur();say('已识别 Fish 音色 ID，可试听或加入音色表');
+   }
+ }
+ query.oninput=editQuery;
+ query.onkeydown=e=>{
    if(e.key==='Enter'&&!e.isComposing){e.preventDefault();$('voiceFetch').click()}
  };
  $('voiceStop').onclick=()=>{quiet();say('试听已停止')};
@@ -316,7 +367,7 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
  function voicePicker(item,valid){
    const select=document.createElement('select');
    select.setAttribute('aria-label','更换音色 · '+item.name);
-   option(select,item.voice,item.name);
+   voiceOption(select,item.provider,item.voice,item.name);
    function populate(){
      if(!valid())return;
      const items=activeCast();
@@ -329,7 +380,7 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
        group.label=labelOf(provider);group.dataset.provider=provider;
        const used=new Set(items.filter(v=>v.provider===provider&&v!==item).map(v=>v.voice));
        for(const [id,name] of voices){
-         const opt=option(group,id,name);
+         const opt=voiceOption(group,provider,id,name);
          opt.disabled=used.has(id);
          opt.selected=provider===item.provider&&id===item.voice;
        }

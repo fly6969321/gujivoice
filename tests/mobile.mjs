@@ -605,7 +605,7 @@ test('Fish 音色数量只统计已载入的不重复音色，错误和空结果
  await list.selectOption('a');await el('voiceNext').tap();
  await count.filter({hasText:'3 项'}).waitFor();
  assert.ok(await el('voiceNext').isHidden());assert.equal(await list.inputValue(),'a');
- await el('voiceQuery').fill('nohit');await el('voiceFetch').tap();
+ await el('voiceQuery').fill('nohit');await el('voiceMatch').locator('[data-match=keyword]').tap();
  await notice.filter({hasText:'没有匹配音色'}).waitFor();
  assert.equal(await count.textContent(),'3 项');assert.equal(await list.inputValue(),'a');
 }));
@@ -2457,7 +2457,7 @@ test('Fish 中文筛选与名称匹配分组，未训练页仍能加载下一页
  await el('orb').tap();await page.locator('[data-tab=voices]').tap();await page.locator('[data-voice-site=fish]').tap();
  await el('voiceKey').fill('fake-key');await el('voiceScope').selectOption('male');
  const query=el('voiceQuery'),list=el('voiceCatalog'),count=el('voiceCount');
- await query.fill('温柔');await query.press('Enter');await el('voiceNext').waitFor();
+ await query.fill('温柔');await el('voiceMatch').locator('[data-match=keyword]').tap();await el('voiceNext').waitFor();
  assert.equal(await count.textContent(),'0 项');
  await el('voiceNext').tap();await count.filter({hasText:'4 项'}).waitFor();
  assert.equal(await list.inputValue(),'match');
@@ -2477,4 +2477,49 @@ test('Fish 中文筛选与名称匹配分组，未训练页仍能加载下一页
  await el('catalogId').fill('another-voice');await el('addCast').tap();
  assert.equal(await cast.last().locator('option:checked').textContent(),'自定义音色 2');
  assert.equal(requests.length,2);
+}));
+
+test('Fish 搜索默认精准名称，同名按作者区分，未命中不误加，包含模式仍只看名称',()=>withPanel(async(page,el)=>{
+ await page.setViewportSize({width:320,height:710});
+ const pages=[];
+ await page.route('https://api.fish.audio/**',r=>{
+   const req=r.request(),headers={'access-control-allow-origin':'*','access-control-allow-headers':'authorization'};
+   if(req.method()==='OPTIONS')return r.fulfill({status:204,headers});
+   const p=new URL(req.url()).searchParams,n=Number(p.get('page_number'));
+   pages.push(n);
+   const items=n===1?[{_id:'noise',title:'轻柔',tags:['梓轩']},{_id:'long',title:'梓轩2.0'}]:
+     n===2?[{_id:'one',title:'梓轩',author:{nickname:'小明'}},{_id:'two',title:'梓轩',author:{nickname:'小云'}}]:
+     [{_id:'three',title:'梓轩',author:{nickname:'小云'}}];
+   return r.fulfill({headers,json:{items,has_more:n<3}});
+ });
+ await el('orb').tap();await page.locator('[data-tab=voices]').tap();await page.locator('[data-voice-site=fish]').tap();
+ await el('voiceKey').fill('test-fish');
+ const query=el('voiceQuery'),list=el('voiceCatalog'),mode=el('voiceMatch'),count=el('voiceCount');
+ assert.ok(await mode.isHidden());
+ await query.fill('梓轩');
+ assert.equal(await mode.locator('[aria-pressed=true]').textContent(),'精准名称');
+ assert.equal(await el('voiceFetch').textContent(),'搜索音色');
+ await query.press('Enter');await count.filter({hasText:'2 项'}).waitFor();
+ assert.equal(await list.inputValue(),'one');
+ assert.ok(await el('voiceInterface').evaluate(e=>e.scrollWidth<=e.clientWidth));
+ await list.selectOption('two');await el('voiceNext').tap();await count.filter({hasText:'3 项'}).waitFor();
+ assert.deepEqual(pages,[1,2,3]);
+ assert.deepEqual(await list.locator('optgroup option').evaluateAll(opts=>opts.map(o=>o.label)),['梓轩 · 小明','梓轩 · 小云','梓轩 · 小云 · 2']);
+ assert.equal(await list.inputValue(),'two');
+ await el('addCast').tap();
+ const cast=el('castList').locator('select');
+ assert.equal(await cast.inputValue(),'two');
+ assert.equal(await cast.locator('option:checked').textContent(),'梓轩');
+ assert.equal(await cast.locator('option:checked').evaluate(o=>o.label),'梓轩 · 小云');
+ await query.fill('梓');assert.ok(await el('addCast').isDisabled());
+ await el('voiceFetch').tap();await el('notice').filter({hasText:'未找到同名音色'}).waitFor();
+ assert.equal(await count.textContent(),'0 项');
+ assert.ok(await el('addCast').isDisabled());assert.ok(await el('catalogListen').isDisabled());
+ assert.equal(await cast.inputValue(),'two');
+ await mode.locator('[data-match=contains]').tap();await count.filter({hasText:'1 项'}).waitFor();
+ assert.equal(await list.inputValue(),'long');
+ await el('voiceNext').tap();await count.filter({hasText:'3 项'}).waitFor();
+ assert.deepEqual(await list.locator('optgroup option').evaluateAll(opts=>opts.map(o=>o.value)),['long','one','two']);
+ await query.fill('');assert.ok(await mode.isHidden());assert.ok(await el('voiceNext').isHidden());
+ assert.equal(await el('voiceFetch').textContent(),'拉取音色');
 }));

@@ -291,6 +291,9 @@ input[type=color]{height:34px;cursor:pointer!important;padding:3px!important}
 #voiceCount{position:absolute;right:28px;top:50%;transform:translateY(-50%);pointer-events:none;white-space:nowrap;font-size:12px;font-variant-numeric:tabular-nums}
 #voiceNext{flex:none;background:transparent;padding:7px 2px;font-size:13px;font-weight:600}
 #voiceFilters select{flex:0 0 max(38%,calc(4em + 40px))}
+#voiceMatch{display:flex;gap:3px;background:var(--faint);padding:3px;border-radius:10px}
+#voiceMatch button{flex:1;padding:6px 0;background:transparent;color:var(--hint);font-size:13px;border-radius:8px}
+#voiceMatch button[aria-pressed=true]{color:var(--head);font-weight:600;background:var(--card);box-shadow:0 1px 4px var(--shade),inset 0 0 0 1px var(--line)}
 #customVoice #catalogId{flex:1.25}
 #layer #customVoice input{font-size:13px;padding-inline:8px}
 #voices .voice-library{padding-top:7px;gap:8px}

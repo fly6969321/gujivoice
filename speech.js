@@ -55,9 +55,12 @@ function cleanKey(raw){
 const fishPageSize=100;
 const fishOfficial='d8b0991f96b44e489422ca2ddf0bd31d';
 const fishTags=['male','female','character-voice','narration'];
-function fishPage(data,page,query,selection){
+function cleanTitle(text){
+ return text.normalize('NFKC').replace(/[\u200b-\u200f\ufeff]/g,'').trim().replace(/\s+/g,' ');
+}
+function fishPage(data,page,query,match,selection){
  if(!Array.isArray(data?.items))throw Error('Fish 未返回音色列表');
- const names=new Map(),groups=new Map();
+ const names=new Map(),groups=new Map(),authors=new Map(),term=query.toLowerCase();
  for(const v of data.items){
    const id=String(v?._id||v?.id||'').trim();
    if(!id||id==='!custom'||names.has(id)||v.dmca_taken_down||
@@ -67,12 +70,20 @@ function fishPage(data,page,query,selection){
    // still include unconventional titles, personal names and numeric names.
    if(selection==='official'&&v.author?._id&&v.author._id!==fishOfficial)continue;
    if(selection==='licensed'&&(v.licensed===false||!/[男女]声|[男女妈御姐]音|旁白|叙述|讲述|有声书|朗读|广播剧|配音/.test(title)))continue;
+   // Fish's public title search also matches descriptions and tags.
+   // Official bilingual titles have two complete names, e.g. 语彤 Yutong.
+   const normalized=cleanTitle(title).toLowerCase();
+   const bilingual=term&&v.author?._id===fishOfficial&&normalized.match(/^(\p{Script=Han}+) ([a-z]+(?:[ -][a-z]+)*)$/u);
+   const exact=term&&(normalized===term||bilingual?.[1]===term||bilingual?.[2]===term);
+   const contains=term&&normalized.includes(term);
+   if(term&&match!=='keyword'&&!(match==='contains'?contains:exact))continue;
    const name=title&&title!==id?title:'未命名音色 '+((page-1)*fishPageSize+names.size+1);
    names.set(id,name);
+   if(v.author?.nickname)authors.set(id,String(v.author.nickname).trim());
    const tags=Array.isArray(v.tags)?v.tags.join(' '):'';
    const hint=name+' '+tags;
    const group=selection==='official'?(/\bfemale\b/i.test(tags)?'Fish 官方女声':/\bmale\b/i.test(tags)?'Fish 官方男声':'Fish 官方'):
-     query&&name.toLowerCase().includes(query.toLowerCase())?'名称匹配':
+     exact?'精准匹配':contains?'名称匹配':
      /角色|对话|对白|广播剧|日常|character[-_ ]?voice|conversational|dialogue/i.test(hint)?'角色对白':
      /旁白|有声书|有声小说|讲述|叙述|叙事|朗读|narration|audiobook|storytelling/i.test(hint)?'旁白朗读':
      selection==='licensed'?'授权声线':'其他音色';
@@ -84,10 +95,10 @@ function fishPage(data,page,query,selection){
  const fallback=data.total!=null&&data.total_is_exact!==false?
    data.items.length>0&&offset<data.total:data.items.length===fishPageSize;
  const more=inWindow&&(data.has_more??fallback);
- return {items:[...names],groups,more,limited:!more&&!!data.window_limited};
+ return {items:[...names],groups,authors,page,more,limited:!more&&!!data.window_limited};
 }
 export async function voiceList(provider,key,signal,config={}){
- const {page=1,scope='public',query=''}=config;
+ const {page=1,scope='public',match='exact'}=config;
  const options={signal:AbortSignal.any([signal,AbortSignal.timeout(18000)]),credentials:'omit',referrerPolicy:'no-referrer'};
  if(provider!=='fish'){
    if(!Object.hasOwn(docs,provider))throw Error('未知配音服务');
@@ -98,28 +109,42 @@ export async function voiceList(provider,key,signal,config={}){
  }
  key=cleanKey(key);
  if(!key)throw Error('请先填写 Fish Audio API Key');
- const params={page_size:String(fishPageSize),page_number:String(page),
-   ...(scope==='mine'?{self:'true'}:{sort_by:query.trim()?'score':'task_count',...(scope==='all'?{}:{language:'zh'})}),
+ const query=cleanTitle(config.query||'');
+ const params={page_size:String(fishPageSize),
+   ...(scope==='mine'?{self:'true'}:{sort_by:query?'score':'task_count',...(scope==='all'?{}:{language:'zh'})}),
    ...(fishTags.includes(scope)?{tag:scope}:{}),
-   ...(scope==='licensed'?{licensed:'true'}:{}),...(query.trim()?{title:query.trim()}:{})};
- async function load(filters,selection){
+   ...(scope==='licensed'?{licensed:'true'}:{}),...(query?{title:query}:{})};
+ async function load(filters,selection,number=page){
+   options.signal.throwIfAborted();
    const url=new URL('https://api.fish.audio/model');
-   url.search=new URLSearchParams({...params,...filters});
+   url.search=new URLSearchParams({...params,page_number:String(number),...filters});
    const res=await request(url,{...options,redirect:'error',headers:{Authorization:'Bearer '+key}},config);
    if(!res.ok)throw httpError(provider,res.status);
-   return fishPage(await res.json(),page,query.trim(),selection);
+   const data=await res.json();
+   options.signal.throwIfAborted();
+   return fishPage(data,number,query,match,selection);
  }
- if(scope!=='featured'||query.trim())return load();
+ if(query&&match!=='keyword'){
+   // Skip pages of tag-only matches within the same timeout. Leave the
+   // next page user-triggered after three requests, even for broad terms.
+   let result=await load();
+   while(!result.items.length&&result.more&&result.page-page<2){
+     result=await load({},undefined,result.page+1);
+   }
+   return result;
+ }
+ if(scope!=='featured'||query)return load();
  const results=await Promise.allSettled([load({author_id:fishOfficial},'official'),load({licensed:'true'},'licensed')]);
  options.signal.throwIfAborted();
  const pages=results.filter(r=>r.status==='fulfilled').map(r=>r.value);
  if(!pages.length)throw results[0].reason;
- const names=new Map(),groups=new Map();
+ const names=new Map(),groups=new Map(),authors=new Map();
  for(const part of pages)for(const [id,name] of part.items){
    if(names.has(id))continue;
    names.set(id,name);groups.set(id,part.groups.get(id));
+   if(part.authors.has(id))authors.set(id,part.authors.get(id));
  }
- return {items:[...names],groups,more:pages.some(p=>p.more),limited:pages.some(p=>p.limited),partial:pages.length<2};
+ return {items:[...names],groups,authors,page,more:pages.some(p=>p.more),limited:pages.some(p=>p.limited),partial:pages.length<2};
 }
 export function speechRequest({provider,key,voice,appId,model,tone},text){
  if(!Object.hasOwn(endpoints,provider))throw Error('请选择配音服务');

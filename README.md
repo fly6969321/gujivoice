@@ -1,4 +1,4 @@
-# 咕叽电台 0.5.27
+# 咕叽电台 0.5.28
 
 在 SillyTavern 的角色回复中逐字随读，自动播放纯音乐、环境音和动作音。可给旁白、不同人物分别选择语音服务与音色。
 
@@ -48,7 +48,9 @@
   - [豆包 2.0](https://docs.volcengine.com/docs/doubao-voice/unidirectional-streaming-text-to-speech-http?lang=zh) 为默认版本，支持 API Key 或 App ID 搭配 Access Token。手填过 1.0 音色的用户请重选 [2.0 音色](https://docs.volcengine.com/docs/doubao-voice/tone-list-3?lang=zh)。
   - [豆包 3.0](https://docs.volcengine.com/docs/doubao-voice/seed-tts-3-0-http-streaming?lang=zh) 内置 69 个[官方音色](https://docs.volcengine.com/docs/doubao-voice/voice-list-3-0-1?lang=zh)，使用有相应权限的 API Key。连接方式相同时可沿用 2.0 的 API Key，也可另填。旧版 App ID 和 Access Token 只用于 2.0。
 - 小米和豆包可从公开文档刷新音色，密钥不会发给文档站。刷新失败仍能使用内置列表，实际权限以账号为准。
-- [Fish Audio](https://docs.fish.audio/features/text-to-speech) 填写 API Key 后，默认「中文配音」会同时拉取 Fish 官方中文音色和授权中文音色，官方音色按男女声分组，授权列表优先展示名称明确标注声线或用途的音色。输入关键词后点「拉取音色」或按回车，可搜索整个公开中文库。
+- [Fish Audio](https://docs.fish.audio/features/text-to-speech) 填写 API Key 后，默认「中文配音」会同时拉取 Fish 官方中文音色和授权中文音色，官方音色按男女声分组，授权列表优先展示名称明确标注声线或用途的音色。输入音色名后点「搜索音色」或按回车，在选定范围内查找。默认搜索公开中文库。
+  - 「精准名称」匹配完整音色名，忽略大小写、全角半角和多余空格。官方双语名如「语彤 Yutong」也可单搜「语彤」或「Yutong」。同名音色在下拉列表里显示作者，重名时再加序号。
+  - 只记得部分名字可点「名称包含」，按描述或标签找声音可点「综合搜索」。切换方式会重新搜索，清空输入后恢复精准名称。按名称查找时，若当前页没有匹配项，插件会自动往后找，每次最多查 3 页。
   - 「中文热门」按使用量浏览，另可选中文男声、女声、角色、旁白、授权中文、全部语种或我的音色。每个来源每页最多 100 项，点「更多」继续。数量只统计已加载的不重复音色，达到[接口翻页上限](https://docs.fish.audio/api-reference/endpoint/model/list-models)后可缩小搜索范围。
   - 已有音色 ID 时，在「语音接口 → 音色库」选择「手动输入音色 ID」，填写 ID 和可选音色名，点「加入音色表」。也可以把 Fish 的 32 位 ID 或音色页链接直接粘贴到搜索框。添加无需先拉取或试听，合成时仍需可用的密钥和音色权限。
   - 手填音色随当前角色卡保存，同一音色再次添加会定位到已有条目。自定义音色名可以用于角色匹配规则，未命名且不在已加载列表里的音色会自动编号。副 API 通过音色名称和分角编号识别，合成用的原始 ID 保留在本机并用于对应的 TTS 请求。

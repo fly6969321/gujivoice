@@ -2,7 +2,7 @@
 import {art,icon,arm,tape,titleNotes,deckNotes} from './art.js';
 export {art,icon};
 export const title='咕叽电台';
-const version='0.5.27';
+const version='0.5.28';
 const button=(id,pic,text,cls='ico')=>`<button type="button" id="${id}" class="${cls}" title="${text}" aria-label="${text}">${icon(pic)}</button>`;
 const expand=(id,name)=>button(id,'expand','放大编辑'+name,'expand');
 const toggle=(id,label)=>`<label class="row setting">${label}<input type="checkbox" id="${id}"></label>`;
@@ -93,7 +93,9 @@ export function mount(){
  <option value="featured">中文配音</option><option value="public">中文热门</option><option value="male">中文男声</option><option value="female">中文女声</option>
  <option value="character-voice">中文角色</option><option value="narration">中文旁白</option>
  <option value="licensed">授权中文</option><option value="all">全部语种</option><option value="mine">我的音色</option></select>
- <input id="voiceQuery" aria-label="搜索 Fish 音色" placeholder="名称或标签" enterkeyhint="search" autocomplete="off"><button id="voiceNext" aria-label="加载更多音色" hidden>更多</button></div>
+ <input id="voiceQuery" aria-label="搜索 Fish 音色" placeholder="音色名称或 ID" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false"><button id="voiceNext" aria-label="加载更多音色" hidden>更多</button></div>
+ <div id="voiceMatch" role="group" aria-label="Fish 搜索方式" hidden>
+ <button data-match="exact" aria-pressed="true">精准名称</button><button data-match="contains" aria-pressed="false">名称包含</button><button data-match="keyword" aria-pressed="false">综合搜索</button></div>
  <div class="row voice-field"><label for="voiceCatalog">音色库</label>
  <div class="catalog-picker"><select id="voiceCatalog" aria-describedby="voiceCount"></select><small id="voiceCount"></small></div></div>
  <div class="row duo" id="customVoice" hidden>
