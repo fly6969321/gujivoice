@@ -52,7 +52,14 @@ export class Player{
    return volume/100*((this.cfg.master??100)/100)*(['music','ambient'].includes(kind)?this.duck:1);
  }
  levels(duration=.12){
-   for(const [kind,bus] of Object.entries(this.buses))fade(bus.gain,this.level(kind),this.ac.currentTime,duration);
+   for(const [kind,bus] of Object.entries(this.buses)){
+     const level=this.level(kind);
+     if(duration===0){
+       // Imported levels must apply even while the speech buses are idle.
+       bus.gain.cancelScheduledValues(0);
+       bus.gain.value=level;
+     }else fade(bus.gain,level,this.ac.currentTime,duration);
+   }
  }
  source(c,clip,loop){
    const a=this.ac,src=a.createBufferSource(),bus=c.kind;

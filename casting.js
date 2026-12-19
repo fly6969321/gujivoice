@@ -154,7 +154,7 @@ export function assignLines(book,cast,entries=[]){
      if(character)known.set(character,voice);
    }
    if(character)range.character=character;
-   const tone=toneOf(entry.tone??entry.emotion);
+   const tone=toneOf(entry.tone)||toneOf(entry.emotion);
    if(tone)range.tone=tone;
    if(Array.isArray(entry.tones))range.tones=entry.tones.slice(0,range.end-range.start).map(toneOf);
    if(range.turn)turns.set(range.turn,{voice,character});
@@ -179,20 +179,24 @@ export function splitSpeech(book){
  for(const row of book.rows){
    const chars=Array.from(row.text);
    const emit=(from,to,span)=>{
-     let sentence=0;
-     function flush(end){
+     let sentence=0,spoken=false;
+     function flush(end,sentenceEnd=false){
        const text=actual(chars.slice(from,end).join(''));
        if(/[\p{L}\p{N}]/u.test(text)){
-         const tone=span?.tones?.[sentence++]||span?.tone;
+         const tone=span?.tones?.[sentence]||span?.tone;
+         spoken=true;
          out.push({...(tone?{tone}:{}),role:span?'dialogue':'narrator',text,start:row.start+from,end:row.start+end,
           ...(span?.speaker?{speaker:span.speaker}:{}),...(span?.character?{character:span.character}:{})});
        }
+       // Length limits split audio requests, not the director's sentence.
+       if(sentenceEnd&&spoken){sentence++;spoken=false}
        from=end;
      }
      for(let i=from;i<to;i++){
        const ch=chars[i];
        if(i+2===to&&/[”」』’"]/.test(chars[i+1]))continue;
-       if(/[。！？!?；]/.test(ch)||i-from>=90&&/[，、,：]/.test(ch)||i-from>=219)flush(i+1);
+       if(/[。！？!?；]/.test(ch))flush(i+1,true);
+       else if(i-from>=90&&/[，、,：]/.test(ch)||i-from>=219)flush(i+1);
      }
      flush(to);
    };

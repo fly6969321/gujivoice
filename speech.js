@@ -86,7 +86,7 @@ export function speechRequest({provider,key,voice,appId,model,tone},text){
  if(!text?.trim())throw Error('朗读内容为空');
  const headers={'Content-Type':'application/json'};
  const style=toneOf(tone);
- const instruction=style?'请用'+style+'的语气自然地说这句话。':'';
+ const instruction=style?'说这句话时，'+style+'。':'';
  let data;
  if(provider==='mimo'){
    headers['api-key']=key;

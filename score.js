@@ -1,4 +1,3 @@
-import {toneNames} from './tone.js';
 import {apiRequest} from './deadline.js';
 import {narration} from './casting.js';
 import {sceneCue,bestLocal} from './fit.js';
@@ -274,8 +273,11 @@ export async function request(cfg,signal,payload){
 }
 const voiceTask='同一次输出的 JSON 另含 voices 数组。结合上下文判断每句话的说话人，包含主角、用户和其他人物。'+
  '按 cast.rules、speakers 中指定的角色和别称、previous 已分配音色，匹配最合适的 speaker。仅从 cast.speakers 选择 id，同人同音，尽量区分不同人物。已指定角色的音色优先保留给本人。character 填稳定称呼，不要用他、她代替姓名。'+
- '引号内每段对话一项，例如 {"line":1,"quote":2,"character":"林舟","speaker":"v2","tone":"低声，克制"}，quote 是该段从 1 起的第几组外层对话引号，不计动作拟声。'+
- '按每句对白的情境、说话方式和潜台词选 tone，选 1~3 个词，用中文逗号隔开。可选 '+toneNames+'。没有明显情绪可省略。情绪属于这句话，不绑定角色。同一组引号有多句且情绪变化时，另用 tones 数组按句号、问号、叹号、分号分句依次给出每句语气。'+
+ '引号内每段对话一项，quote 是该段从 1 起的第几组外层对话引号，不计动作拟声。'+
+ '每组对白必须填写 tone。读完整段正文，结合台词前后的神态、动作、呼吸、说话方式和潜台词，给出符合当下情境的语气。明确描写优先，同一角色的语气随剧情变化。'+
+ '用简短自然的中文描述怎么说，建议 8 到 32 字。把情绪落实到轻重、气息、语速、停顿或尾音，选最贴切的细节。日常对白也要贴合交流目的，避免夸张和每句套用同一模板。只写演播指导，勿带人名、原文、剧情解释、括号或标签。'+
+ '同一组引号内有多句时，另填 tones 数组，按句号、问号、叹号、分号逐句对齐，语气转折要体现在对应句子里。'+
+ '例如前一句强装轻松，下一句已忍不住委屈时，返回 {"line":1,"quote":2,"character":"林舟","speaker":"v2","tone":"强忍委屈，努力把声音稳住","tones":["勉强带笑，语速略快","声音压低，尾音微微发颤"]}。以实际正文为准。'+
  '无引号的明确台词改用 text 字段逐字引用原句，不含说话人提示语，同段重复需给 occurrence（从 1 起）。'+
  '书名、内心引用等误作对话时用 speaker="narrator"。旁白不用输出。未绑定角色或说话人不明确时也按 cast.rules 选音色，没有特别要求时按上下文自动分配。确实无法分配时用 default。不要改写原文。';
 export async function analyze(cfg,book,assets,previous,signal){

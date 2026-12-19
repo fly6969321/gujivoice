@@ -108,3 +108,28 @@ test('同一人物按句改变语气，角色表仍优先，不朗读模型附�
    [undefined,'林舟说：',undefined],['v1','好。',undefined]
  ]);
 });
+
+test('自由演播短句逐句对应，坏标签仍占原位置，同一角色的下一句不继承情绪',()=>{
+ const book=story(['林舟低着头：“没事。我还好。你别走！”','林舟说：“早。”','林舟说：“嗯。”']);
+ const first='勉强笑着，故作轻松，尾音很短',last='带着几分委屈，压低声音，尾音微微发颤';
+ const clips=perform(book,[
+   {line:1,quote:1,character:'林舟',speaker:'v2',tone:'强忍着哽咽',tones:[first,'[越界]改读其他内容',last]},
+   {line:2,quote:1,emotion:'睡意未散，含混地拖长尾音'}
+ ]);
+ assert.deepEqual(clips.filter(s=>s.role==='dialogue').map(s=>[s.text,s.speaker,s.tone]),[
+   ['没事。','v1',first],['我还好。','v1','强忍着哽咽'],['你别走！','v1',last],
+   ['早。','v1','睡意未散，含混地拖长尾音'],['嗯。','v1',undefined]
+ ]);
+ assert.ok(clips.filter(s=>s.role==='narrator').every(s=>!s.tone));
+});
+
+test('长台词中途切块沿用本句语气，直到真正换句才使用下一个演播提示',()=>{
+ const tones=['压着火气，一字一顿','语气缓下来，轻声安慰'];
+ for(const first of ['长'.repeat(92)+'，我还没说完。','长'.repeat(220)+'。','长'.repeat(230)+'！']){
+   const book=story(['林舟说：“'+first+'别怕。”']);
+   const clips=perform(book,[{line:1,quote:1,tones}]).filter(s=>s.role==='dialogue');
+   assert.ok(clips.slice(0,-1).every(s=>s.tone===tones[0]));
+   assert.equal(clips.at(-1).text,'别怕。');
+   assert.equal(clips.at(-1).tone,tones[1]);
+ }
+});

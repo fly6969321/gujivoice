@@ -2289,6 +2289,7 @@ test('已建音频通道导入静音偏好后，五路增益同步归零',()=>wi
  const buffer=Buffer.from(JSON.stringify({format:'guji-audio-1',settings:{master:0}}));
  await el('prefsFile').setInputFiles({name:'静音.json',mimeType:'application/json',buffer});
  await el('notice').filter({hasText:'已导入偏好'}).waitFor();
+ assert.deepEqual(await levels(),[0,0,0,0,0]);
  await page.locator('[data-tab=player]').tap();await el('play').tap();
  await page.waitForFunction(()=>started.length>3);
  assert.equal(await el('master').inputValue(),'0');
@@ -2349,4 +2350,40 @@ test('关闭旁白后跨段发言不多读一句，排除片段不会发到副 A
  await page.waitForFunction(()=>GujiGramophone.getProgress().state==='ended',null,{timeout:7500});
  assert.deepEqual(plans[0].paragraphs.map(r=>r.text),['“早安！','“明天见！”她转身离开。','夜色渐深。']);
  assert.deepEqual(voices,[['白桦','早安！'],['白桦','明天见！']]);
+}));
+
+test('副 API 根据正文逐句给出自由语气，配音、显示、缓存重播使用相同指导',()=>withPanel(async(page,el)=>{
+ await startVoiceSession(page,el,{initial:false,auto:false});
+ const tones=['勉强笑着装出轻松，语速略快','突然压低声音，尾音带着一点哭腔'];
+ const speech=[],prompts=[];
+ await page.evaluate(()=>reply('叶申勉强挤出笑，话说到一半，声音却发起了颤。“我没事。再陪我一会儿，好吗？”'));
+ await page.route(/^https:\/\/(?:api\.xiaomimimo\.com|relay\.test)\//,async r=>{
+   const req=r.request(),headers={'access-control-allow-origin':'*'};
+   if(req.method()==='OPTIONS')return r.fallback();
+   const body=req.postDataJSON();
+   if(req.url().includes('relay.test')){
+     prompts.push(body.messages);
+     const output={cues:[],voices:[{line:1,quote:1,character:'叶申',speaker:'v1',tone:'强装镇定',tones}]};
+     return r.fulfill({headers,json:{choices:[{message:{content:JSON.stringify(output)}}]}});
+   }
+   speech.push(body.messages);
+   return r.fulfill({headers,contentType:'audio/wav',body:wav()});
+ });
+ await menuAction(page,el,'menuStart',1);
+ await page.waitForFunction(()=>started.length>=3);
+ const prompt=prompts[0][0].content;
+ assert.match(prompt,/每组对白.*tone/);assert.match(prompt,/正文.*动作.*语气/);
+ assert.doesNotMatch(prompt,/选 1~3 个词|可选 平静、温柔/);
+ assert.match(prompts[0][1].content,/勉强挤出笑/);
+ assert.equal(speech[0].length,1);
+ await el('orb').tap();
+ for(const [i,text] of ['我没事。','再陪我一会儿，好吗？'].entries()){
+   const messages=speech[i+1];
+   assert.equal(messages[0].role,'user');assert.ok(messages[0].content.includes(tones[i]));
+   assert.deepEqual(messages[1],{role:'assistant',content:text});
+   assert.ok((await el('speechList').textContent()).includes(tones[i]));
+ }
+ await el('redo').tap();await page.waitForFunction(()=>started.length>=6);
+ assert.equal(prompts.length,1);
+ assert.deepEqual(speech.slice(3),speech.slice(0,3));
 }));
