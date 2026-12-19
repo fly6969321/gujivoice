@@ -292,6 +292,10 @@ test('双文件入库、分组与单条开关、编辑、重载、试听和删�
  await el('packLink').tap();
  await el('packStatus').filter({hasText:'新增 1'}).waitFor();
  assert.match(await library.textContent(),/门窗/);
+ assert.ok(await library.locator('.sound-group').evaluate(v=>{
+   const css=getComputedStyle(v);
+   return css.borderTopWidth==='1px'&&css.borderInlineStartWidth==='0px'&&css.borderInlineEndWidth==='0px';
+ }));
  await group.uncheck();await page.reload();await show();
  assert.equal(await group.isChecked(),false);assert.match(await el('libraryCount').textContent(),/启用 0/);
  await library.getByText('试听',{exact:true}).tap();
@@ -1635,11 +1639,15 @@ test('四页使用系统字体且不下载字库，展开配音、素材库、�
      const family=getComputedStyle(article).fontFamily;
      return {
        same:family.startsWith('system-ui')&&[...article.querySelectorAll('input,select,textarea,button,summary,small,label,h3,pre')].every(v=>getComputedStyle(v).fontFamily===family),
-       boxed:[...article.querySelectorAll('.cluster,.subfold,.voice-row')].filter(v=>getComputedStyle(v).borderTopWidth==='1px').length,
+       cards:[...article.querySelectorAll(':scope > .card')].every(v=>getComputedStyle(v).borderLeftWidth==='1px'),
+       flat:[...article.querySelectorAll('.cluster,.subfold,.voice-row,.voice-tabs')].every(v=>{
+         const css=getComputedStyle(v);
+         return css.borderLeftWidth==='0px'&&css.borderRightWidth==='0px'&&css.borderRadius==='0px';
+       }),
        fit:article.scrollWidth<=article.clientWidth,
      };
    });
-   assert.ok(layout.same&&(tab==='player'||layout.boxed>0)&&layout.fit,tab+' '+JSON.stringify(layout));
+   assert.ok(layout.same&&layout.cards&&layout.flat&&layout.fit,tab+' '+JSON.stringify(layout));
  }
  assert.equal(await page.evaluate(()=>document.fonts.size),0);
 }));
@@ -1775,7 +1783,8 @@ test('配音、素材库、设置统一标题配色，窄屏角色名与音色�
      heading??=heads[0];
      for(const head of heads)assert.deepEqual(head,heading,tab);
    }
-   assert.notEqual(heading.background,'none');
+   assert.match(heading.background,/radial-gradient/);
+   assert.match(heading.background,/linear-gradient/);
    assert.notEqual(heading.icon,heading.ink);
    assert.notEqual(await el('mixer').locator(':scope > summary').evaluate(v=>getComputedStyle(v).backgroundImage),heading.background);
    const colors=id=>el(id).evaluate(v=>[getComputedStyle(v).backgroundColor,getComputedStyle(v).color]);
@@ -1790,6 +1799,30 @@ test('配音、素材库、设置统一标题配色，窄屏角色名与音色�
  assert.ok(name.x<top.x+top.width/3);
  assert.ok(await el('castCard').evaluate(v=>v.nextElementSibling.id==='castRuleCard'));
  assert.ok(await el('pages').evaluate(v=>v.scrollWidth<=v.clientWidth));
+}));
+
+test('旁白关闭、台词选 Fish Audio 时按行分隔，切换接口保留音色归属',()=>withPanel(async(page,el)=>{
+ await page.setViewportSize({width:320,height:720});
+ await el('orb').tap();await page.locator('[data-tab=voices]').tap();
+ await el('narratorService').selectOption('');
+ await el('dialogueService').selectOption('fish');
+ assert.ok(await el('narratorControls').isHidden());
+ assert.ok(await el('dialogueControls').isVisible());
+ assert.ok(await el('narratorListen').isDisabled());
+ const rows=el('voices').locator('.card > .voice-row');
+ assert.equal(await rows.count(),2);
+ assert.equal(await rows.nth(1).evaluate(v=>getComputedStyle(v).borderTopWidth),'1px');
+ assert.ok(await rows.nth(1).locator('#dialogueVoice').isVisible());
+ assert.ok(await el('settings').locator('.cluster + .field-group').first().evaluate(v=>getComputedStyle(v).borderTopWidth==='1px'));
+ for(const site of ['fish','doubao','mimo']){
+   const button=page.locator('[data-voice-site='+site+']');
+   await button.tap();
+   assert.equal(await button.getAttribute('aria-pressed'),'true');
+   assert.equal(await button.evaluate(v=>getComputedStyle(v,'::after').height),'3px');
+   assert.equal(await el('dialogueService').inputValue(),'fish');
+   assert.equal(await el('narratorService').inputValue(),'');
+   assert.ok(await el('pages').evaluate(v=>v.scrollWidth<=v.clientWidth));
+ }
 }));
 
 test('角色匹配规则放大后可取消、保存、清空，刷新保留且换卡不串写',()=>withPanel(async(page,el)=>{

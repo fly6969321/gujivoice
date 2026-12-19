@@ -3,7 +3,12 @@
  --bg:#f4f8f6;--card:#fffefa;--field:#f6f9f7;--line:#dbe7e3;--edge:#cededb;
  --soft:#e1f0ec;--track:#d8e8e4;--tint:#d2ebe6;--bar:#5d9f98;--faint:#eff6f2;
  --cream:#fff0d9;--gold:#8e562f;--gold-line:#eed6b7;--shade:#2249470a;
- --section:linear-gradient(115deg,#fff4e2,#faf9ef 24%,#e8f5ef);
+ --ribbon:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 340 42%22 preserveAspectRatio=%22none%22 fill=%22none%22 stroke=%22white%22%3E%3Cpath fill=%22white%22 stroke=%22none%22 opacity=%22.15%22 d=%22M92 42C155 42 185 0 221 9S303 50 340 19V42Z%22/%3E%3Cpath opacity=%22.72%22 d=%22M119 44C170 45 183 6 213 19S259 42 329 -4%22/%3E%3Cpath opacity=%22.54%22 d=%22M111 43C166 45 183 17 209 23S258 42 315 -4%22/%3E%3Cpath opacity=%22.37%22 d=%22M135 44C166 42 183 -5 220 13S267 43 340 5%22/%3E%3C/svg%3E");
+ --section:radial-gradient(ellipse 54% 125% at 28% 130%,#ffe5aa,transparent 80%),
+   radial-gradient(ellipse 52% 170% at 87% 112%,#82d0be,transparent 78%),
+   linear-gradient(108deg,#ffc18c 4%,#ffdbac 20%,#bce8d7 58%,#87d8cb);
+ --section-line:#b3d5ca;--section-ink:#25474b;--section-icon:#77442e;
+ --section-off:#809c9a;--section-on:#307c78;
  --deck:linear-gradient(114deg,#e1f1e9,#c7e5e2 82%,#c2e0df);--grille:#548d8969;
  --veil:#162f3d54;--glass:#fff9;--top:linear-gradient(154deg,#fff4df 0%,#e1f1eb 54%,#d6edeb);
  color-scheme:light
@@ -13,7 +18,12 @@
  --bg:#13272d;--card:#1e363c;--field:#162e34;--line:#324c52;--edge:#415e63;
  --soft:#2b4b50;--track:#38555b;--tint:#35575d;--bar:#81c6bc;--faint:#254146;
  --cream:#4a4034;--gold:#ffd49f;--gold-line:#6c5845;--shade:#081a1e31;
- --section:linear-gradient(115deg,#3d3931,#293b3c 24%,#244449);
+ --section:radial-gradient(ellipse 58% 135% at 24% 145%,#896435,transparent 82%),
+   radial-gradient(ellipse 64% 150% at 91% 115%,#276960,transparent 84%),
+   linear-gradient(108deg,#754636,#644836 21%,#325052 60%,#234b55);
+ --ribbon-blend:soft-light;
+ --section-line:#486866;--section-ink:#fff2d9;--section-icon:#ffd7a1;
+ --section-off:#486a70;--section-on:var(--bar);
  --deck:linear-gradient(114deg,#39565b,#29484f 80%,#2c4f55);--grille:#95c9c280;
  --veil:#08171e8c;--glass:#ffffff0a;--top:linear-gradient(152deg,#334b4c,#1d3d42 65%,#17333c);
  color-scheme:dark
@@ -63,7 +73,7 @@ header .ico svg{width:17px;height:17px}
 nav{margin:0 var(--pad) 11px;padding:4px;gap:3px;background:var(--tint);border-radius:15px}
 nav button{display:flex;align-items:center;justify-content:center;gap:5px;flex:1;min-height:35px;padding:6px 0;background:transparent;color:var(--hint);font-size:14px;white-space:nowrap}
 nav svg{width:16px;height:16px}
-nav .on,.voice-tabs button[aria-pressed=true]{color:var(--head);background:var(--card);box-shadow:0 2px 4px #173a4214,0 1px 1px #173a4210;font-weight:650}
+nav .on{color:var(--head);background:var(--card);box-shadow:0 2px 4px #173a4214,0 1px 1px #173a4210;font-weight:650}
 #pages{overflow:auto;overscroll-behavior:contain;flex:1;min-height:0}
 p,small{ text-wrap:pretty }
 article{padding:1px var(--pad) 14px;display:grid;grid-template-columns:minmax(0,1fr);gap:11px}
@@ -237,13 +247,12 @@ input[type=color]{height:34px;cursor:pointer!important;padding:3px!important}
 #pending{max-height:36dvh;overflow:auto}
 #commitImport{width:100%;margin-block:8px}
 #libraryCount{color:var(--head)}
-#mine{display:grid;min-width:0;gap:7px;font-size:13px;color:var(--hint)}
-.sound-group{border-radius:13px;overflow:hidden;min-width:0;border:1px solid var(--line)}
-.group-head{padding:1px 12px 1px 0;background:var(--soft)}
-.group-head button{width:0;flex:1;text-align:left;overflow-wrap:anywhere;padding:10px;font-size:14px;font-weight:600}
+#mine{display:grid;min-width:0;font-size:13px;color:var(--hint)}
+.sound-group{min-width:0;border-top:1px solid var(--line)}
+.group-head button{width:0;flex:1;text-align:left;overflow-wrap:anywhere;padding:11px 0;font-weight:600;background:transparent}
 .group-head button:before{content:"\203A";display:inline-block;margin-right:8px;font-size:16px;line-height:1}
 .group-head button[aria-expanded=true]:before{transform:rotate(90deg)}
-.group-body{max-height:42dvh;overflow:auto;padding:0 11px}
+.group-body{max-height:42dvh;overflow:auto;padding-left:12px}
 #mine .library-item{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;padding:10px 0;color:var(--ink);overflow-wrap:anywhere}
 .library-item strong{font-weight:500;font-size:14px}
 .library-item .clip-ops{gap:6px;justify-content:flex-start}
@@ -255,15 +264,17 @@ input[type=color]{height:34px;cursor:pointer!important;padding:3px!important}
 .library-find .file-pick{min-width:88px;padding-inline:12px}
 #packItems{max-height:17dvh;display:grid;gap:4px}
 #packItems>div{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
-.voice-row,.voice-picker{display:grid;grid-template-columns:minmax(0,1fr);gap:7px}
+.voice-picker{display:grid;grid-template-columns:minmax(0,1fr);gap:7px}
 #voiceFish .duo{flex-wrap:wrap}
 #voiceModel{flex-basis:152px}
 #voiceScope{flex-basis:122px}
 .voice-row strong{display:flex;align-items:center;gap:5px;font-size:13px;color:var(--head);font-weight:600;flex:none}
 .voice-row strong svg{width:16px;height:16px}
 .voice-row .row select{flex:1}
-.voice-tabs{display:flex;padding:3px;gap:3px;background:var(--soft);border-radius:12px}
-.voice-tabs button{flex:1;padding-inline:2px;font-size:13px;color:var(--hint)}
+.voice-tabs{display:flex;border-bottom:1px solid var(--line);margin-top:-6px}
+.voice-tabs button{flex:1;position:relative;padding:9px 2px;font-size:13px;color:var(--hint);background:transparent}
+.voice-tabs button[aria-pressed=true]{color:var(--head);font-weight:650}
+.voice-tabs button[aria-pressed=true]::after{content:"";position:absolute;inset:auto 19% -1px;height:3px;background:var(--bar);border-radius:3px}
 #voiceStatus{min-width:0;overflow-wrap:anywhere}
 .voice-catalog label{flex:none;color:var(--head);font-size:13px;font-weight:600}
 .voice-catalog select{flex:1;text-overflow:ellipsis}
@@ -272,36 +283,44 @@ input[type=color]{height:34px;cursor:pointer!important;padding:3px!important}
 #voices .voice-assign button:disabled,#voices #catalogListen:disabled{opacity:.5}
 #voices button:disabled{cursor:default}
 
-/* The same warm-to-mint wash under each heading echoes the station header. */
+/* A single header treatment for the three configuration tabs. */
 :is(#voices,#settings,#sounds)>.card{--inset:12px;padding:0 var(--inset) 12px;gap:10px}
 :is(#settings,#sounds)>details.card{padding:0}
 .section-head,:is(#settings,#sounds)>details.card>summary{
- min-height:42px;padding:7px var(--inset);color:var(--ink);font-size:14px;
- background:var(--section);border-radius:16px 16px 0 0;border-bottom:1px solid var(--line)
+ min-height:42px;padding:7px var(--inset);color:var(--section-ink);font-size:14px;
+ background:var(--ribbon) center/100% 100% no-repeat,var(--section);
+ background-blend-mode:var(--ribbon-blend,normal),normal,normal,normal;
+ border-radius:16px 16px 0 0;border-bottom:1px solid var(--section-line)
 }
 .section-head{margin-inline:calc(-1 * var(--inset))}
+.section-head input[type=checkbox]{background:var(--section-off)}
+.section-head input[type=checkbox]:checked{background:var(--section-on)}
 .section-head .setting,.section-head h3{font-size:14px;font-weight:600;min-height:24px}
 .section-head .setting span{display:flex;gap:7px;align-items:center}
-.section-head svg,:is(#settings,#sounds)>details.card>summary svg{width:17px;height:17px;color:var(--gold)}
+.section-head svg,:is(#settings,#sounds)>details.card>summary svg{width:17px;height:17px;color:var(--section-icon)}
 .section-head :is(button,select){padding:4px 10px;font-size:13px;min-height:31px}
 .section-head :is(button,select),#voiceStop{background-color:var(--card);border:1px solid var(--edge)}
+.section-head select{color:var(--ink)}
 .section-head h3{flex:none}
 :is(#settings,#sounds)>details.card:not([open])>summary{border-radius:16px;border-bottom:0}
 :is(#settings,#sounds)>details.card>.fold{padding:10px var(--inset) 12px}
 .cluster,.field-group,.voice-row{display:grid;gap:8px;grid-template-columns:minmax(0,1fr);min-width:0}
-.cluster,.voice-row,.subfold,.cut-editor,#logs,#cleanResult{
- padding:9px;border:1px solid var(--edge);border-radius:12px;background:var(--field)
+/* One frame per section. Subgroups share the card and use inset rules. */
+.voice-row+.voice-row,.voice-row+.row,.cluster+:is(.cluster,.field-group,label),.field-group+.cluster,
+#staging,#packReview,#logs,#cleanResult,#found:not(:empty),#cached:not(:empty){
+ border-top:1px solid var(--line);padding-top:10px
 }
-.cluster :is(input:not([type=range],[type=checkbox]),select,textarea),.voice-row :is(input,select),.subfold :is(textarea,select){background-color:var(--card)}
 #layer :is(#voices,#sounds,#settings,#editor) :is(input:not([type=range],[type=checkbox],[type=file]),select,textarea){border-color:var(--edge)}
 .field-group{gap:4px}
 .field-group textarea{margin-top:0}
 .field-group>label[for]{color:var(--head);font-weight:600}
-.subfold{padding:0}
-.subfold>summary{padding:9px 10px;font-size:13px}
-.subfold>.fold{margin:0;padding:9px;border-top:1px solid var(--line)}
-.switches{gap:0;padding-block:3px}
-.switches .setting{padding-block:7px}
+.subfold{border-top:1px solid var(--line)}
+.subfold>summary{padding:10px 0 5px;font-size:13px}
+.subfold>.fold{margin-top:5px}
+.switches{gap:0}
+.switches .setting{padding-block:8px}
+.switches .setting:first-child{padding-top:0}
+.switches .setting:last-child{padding-bottom:0}
 .switches .setting+.setting{border-top:1px solid var(--line)}
 .switches .setting:first-child{color:var(--head);font-weight:600}
 #voiceFish .row{gap:6px}
@@ -310,9 +329,6 @@ input[type=color]{height:34px;cursor:pointer!important;padding:3px!important}
 #voiceStatus+button,#voiceNext,.voice-row button{padding-inline:10px}
 #voices .voice-row .row{gap:6px}
 #voices .voice-row .row select{padding-left:7px}
-.voice-tabs{border:1px solid var(--edge)}
-.voice-tabs button{background:transparent}
-.voice-tabs button[aria-pressed=true]{background:var(--card)}
 #voices :is(#narratorListen,#dialogueListen,#catalogListen,.listen,#voiceStop),#sounds :is(.group-head button,#pastePack),
 #settings :is(#testRead,#buzzTest,#apiTest,#testSound){font-size:13px}
 #voices :is(#narratorListen,#dialogueListen,#catalogListen){min-height:34px}
@@ -321,16 +337,15 @@ input[type=color]{height:34px;cursor:pointer!important;padding:3px!important}
 /* A roster belongs to a card or a group, never to the first voice in its list. */
 #castCard .cast-context{align-items:center;gap:10px}
 .cast-owner{
- display:inline-flex;align-items:center;gap:5px;min-width:0;padding:4px 9px;border-radius:9px;
- background:var(--soft);color:var(--head);font-size:13px;font-weight:600
+ display:inline-flex;align-items:center;gap:5px;min-width:0;
+ color:var(--head);font-size:13px;font-weight:600
 }
 .cast-owner svg{width:14px;height:14px}
 #castScope{min-width:0;overflow-wrap:anywhere}
 #castCount{flex:none;font-size:12px;font-variant-numeric:tabular-nums}
-#castList{display:grid;gap:9px;grid-template-columns:minmax(0,1fr)}
+#castList{display:grid;gap:12px;grid-template-columns:minmax(0,1fr);border-top:1px solid var(--line);padding-top:10px}
 #castList:empty{display:none}
 #castList .voice-row{gap:7px}
-#castList .row{padding-bottom:8px;border-bottom:1px solid var(--line)}
 .cast-voice{display:grid;min-width:0;gap:2px;margin-right:auto;overflow-wrap:anywhere}
 #castList strong{display:block;min-width:0;line-height:1.4}
 .cast-voice small{font-size:12px;line-height:1.3}
@@ -340,10 +355,7 @@ input[type=color]{height:34px;cursor:pointer!important;padding:3px!important}
 #castList label input{margin:0;font-size:13px;padding:7px 8px;color:var(--ink)}
 #castHint{font-size:12px}
 #castRuleCard h3 label{font:inherit;cursor:text}
-#mine:not(:has(.sound-group)),#found:not(:empty),#cached:not(:empty),#importNotes:not(:empty),#packStatus:not(:empty),#soundTest:not(:empty){
- border:1px solid var(--edge);background:var(--field);border-radius:12px;padding:9px
-}
-#mine:not(:has(.sound-group)){text-align:center;padding:19px 8px;border-style:dashed;background:var(--faint)}
+#mine:not(:has(.sound-group)){text-align:center;padding:14px 0 4px;border-top:1px solid var(--line)}
 #source:empty,#found:empty,#cached:empty,#siteNote:empty{display:none}
 #source{padding-left:2px}
 #libraryCount{font-variant-numeric:tabular-nums}
@@ -354,7 +366,6 @@ input[type=color]{height:34px;cursor:pointer!important;padding:3px!important}
 #settings>.save{min-height:40px;border-radius:12px}
 @media(max-width:360px){
  :is(#voices,#settings,#sounds) .card{--inset:9px}
- .cluster,.voice-row{padding-inline:7px}
  .voice-row strong{gap:3px}
  #voices .voice-assign button{padding-inline:1px}
  #voices .voice-row button{padding-inline:7px}
@@ -435,7 +446,7 @@ input[type=color]{height:34px;cursor:pointer!important;padding:3px!important}
 :is(#cached,#found) .grow:has(+a){padding-right:38px}
 :is(#cached,#found) a{grid-area:1/4/2/5;align-self:start;justify-self:end;padding:0}
 :is(#cached,#found) button{padding:6px 1px}
-.cut-editor{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;background:var(--bg);padding:10px;border-radius:13px;margin-bottom:10px;font-variant-numeric:tabular-nums}
+.cut-editor{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;background:var(--bg);padding:10px;border-radius:13px;font-variant-numeric:tabular-nums}
 .cut-editor .row{gap:6px}
 .cut-editor output{font-weight:600}
 .cut-editor label{font-size:12px;color:var(--hint)}
