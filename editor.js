@@ -107,9 +107,8 @@ export function bindEditors({$,getPlan,assets,savePlan,saveRules,editCastRules})
    dialog.style.setProperty('--edit-y',viewport.offsetTop+viewport.height/2+'px');
    dialog.style.setProperty('--edit-x',viewport.offsetLeft+viewport.width/2+'px');
  }
- function open(title,pic,hint,submit){
+ function open(title,pic,submit){
    $('editorTitle').innerHTML=icon(pic)+title;
-   $('editorHint').textContent=hint;
    error.hidden=true;save.disabled=false;save.hidden=!submit;
    save.onclick=async()=>{
      if(!submit||save.disabled)return;
@@ -130,29 +129,29 @@ export function bindEditors({$,getPlan,assets,savePlan,saveRules,editCastRules})
  };
  dialog.oncancel=e=>{if(save.disabled)e.preventDefault()};
  $('editorClose').onclick=$('editorCancel').onclick=()=>{if(!save.disabled)dialog.close()};
- function openText(field,title,hint,value,submit){
+ function openText(field,title,value,submit){
    const draft=control('textarea',title+'草稿',value);
    draft.id=field+'Draft';draft.className='rule-draft';draft.placeholder=$(field).placeholder;
    body.replaceChildren(draft);
-   open(title,'marker',hint,()=>submit(draft.value));
+   open(title,'marker',()=>submit(draft.value));
  }
- $('expandRules').onclick=()=>openText('rules','提取提示词','下次提取生效。留空保存可恢复默认提示词。',
-   $('rules').value,value=>saveRules(value.trim()||rules));
+ $('expandRules').onclick=()=>openText('rules','提取提示词',$('rules').value,value=>saveRules(value.trim()||rules));
  $('expandCastRules').onclick=()=>{
    const {value,save}=editCastRules();
-   openText('castRules','角色匹配规则','规则仅用于当前角色卡或群聊。留空保存可清除规则。',value,save);
+   openText('castRules','角色匹配规则',value,save);
  };
  $('expandQueue').onclick=()=>{
    const view=getPlan();
    body.replaceChildren();
    if(!view||!view.lines.length&&!view.sounds.length){
-     open('本轮声音','music',view?'本楼没有可编辑的配音、配乐或音效。':'提取后可在这里修改配音稿、配乐和音效。');
+     body.append(element('p',view?'暂无可编辑的声音':'尚未提取'));
+     open('本轮声音','music');
      return;
    }
    const entries=assets();
    const lines=view.lines.map(s=>editLine(body,s));
    const sounds=new Map(view.sounds.map(s=>[s.cue,editSound(body,s,entries,s.report)]));
-   open('本轮声音 · '+view.id+' 楼','music','只改本楼的声音，保留聊天原文。下次播放生效，重新提取会覆盖修改。',()=>{
+   open('本轮声音 · '+view.id+' 楼','music',()=>{
      if(!view.current())throw Error('楼层或声音已变化，请重新打开放大框');
      const speechEdits={...view.speechEdits};
      for(const read of lines)read(speechEdits);

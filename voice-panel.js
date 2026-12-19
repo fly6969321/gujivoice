@@ -1,4 +1,5 @@
 import {hash} from './score.js';
+import {narratorFor} from './casting.js';
 import {stock,providers,providerName,voiceList,synthesize,fishFreeModel,legacyDoubaoVoice,doubao2,doubao3} from './speech.js';
 
 const roles={narrator:'旁白',dialogue:'台词'};
@@ -7,7 +8,7 @@ const initial={mimo:{narrator:'茉莉',dialogue:'白桦'},doubao:{narrator:'zh_f
 const lines={narrator:'夜色渐深，窗外的雨慢慢停了。',dialogue:'你来啦，我还以为你会晚一点到。'};
 function option(parent,value,label){
  const opt=document.createElement('option');
- opt.value=value;opt.textContent=label;parent.append(opt);
+ opt.value=value;opt.textContent=label;parent.append(opt);return opt;
 }
 export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ctx}){
  const slot='gujiAudio.voice.'+scope;
@@ -25,12 +26,14 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
  const keys={...oldKeys,...read('localStorage','.keys')};
  const lists={...stock,fish:[]},browsing={};
  const catalog=$('voiceCatalog'),assign={narrator:$('setNarrator'),dialogue:$('setDialogue')};
- let site='mimo',fishScope,pull,more=false,page=1;
+ let site='mimo',fishScope,pull,more=false,page=1,cardNarrator;
  // Keep the original 2.0 keys intact. Both models share the Doubao tab.
  const channel=provider=>provider==='doubao'&&settings.doubaoModel===doubao3?'doubao3':provider;
  const modelFor=provider=>provider==='doubao'?settings.doubaoModel:provider==='fish'?settings.model:undefined;
  const labelOf=provider=>providerName(provider,modelFor(provider));
- const current=role=>settings.voices[role][channel(settings[role])]||'';
+ const binding=role=>role==='narrator'&&settings.narrator?cardNarrator:null;
+ const serviceFor=role=>binding(role)?.provider||settings[role];
+ const current=role=>binding(role)?.voice||settings.voices[role][channel(settings[role])]||'';
  const routeFor=provider=>{
    const route=settings.routes[channel(provider)];
    if(channel(provider)!=='doubao3')return route||'direct';
@@ -69,7 +72,8 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
    }
  }
  function fill(role){
-   const service=settings[role],listenButton=$(role+'Listen');
+   const service=serviceFor(role),listenButton=$(role+'Listen');
+   $(role+'Service').value=service;
    listenButton.disabled=!service;
    if(role==='dialogue'){
      const key=channel(service),id=current(role);
@@ -82,7 +86,12 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
    select.replaceChildren();
    $('narratorControls').hidden=!service;
    custom.hidden=true;
+   select.disabled=!!binding(role);
    if(!service)return;
+   if(cardNarrator){
+     option(select,cardNarrator.voice,cardNarrator.name+' · 本卡');
+     return;
+   }
    const key=channel(service),list=lists[key],id=current(role);
    if(!id)option(select,'',list.length?'请选择音色':'请先拉取音色');
    addVoices(select,service,list);
@@ -104,7 +113,7 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
    $('addCast').disabled=manual||!catalog.value;
  }
  function renderCatalog(){
-   const key=channel(site),list=lists[key],selected=browsing[key]||Object.keys(roles).filter(r=>settings[r]===site).map(current).find(Boolean);
+   const key=channel(site),list=lists[key],selected=browsing[key]||Object.keys(roles).filter(r=>serviceFor(r)===site).map(current).find(Boolean);
    catalog.replaceChildren();
    if(!list.length)option(catalog,'','请先拉取音色');
    addVoices(catalog,site,list);
@@ -139,6 +148,7 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
    const voice=catalogVoice(),name=customId.hidden?catalog.selectedOptions[0]?.textContent:'';
    if(!voice)return;
    choose(role,site,voice,name);
+   if(binding(role)){say('已设置默认旁白，本卡使用'+cardNarrator.name);return}
    say((role==='dialogue'?'台词备用':'旁白')+' · '+labelOf(site)+' · '+(name||'自定义音色'));
  };
  function updateMore(){ $('voiceNext').hidden=site!=='fish'||!more }
@@ -174,7 +184,7 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
      lists[key]=[...new Map([...(next?lists[key]:stock[key]),...data.items])];
      if(key==='fish'){fishScope=$('voiceScope').value;page=number;more=!!data.more;updateMore()}
      renderCatalog();
-     for(const role of Object.keys(roles))if(channel(settings[role])===key&&(role!=='narrator'||$('narratorId').hidden))fill(role);
+     for(const role of Object.keys(roles))if(channel(serviceFor(role))===key&&(role!=='narrator'||$('narratorId').hidden))fill(role);
      $('voiceStatus').textContent='已拉取 '+data.items.length+(data.items.length!==lists[key].length?' · 共 '+lists[key].length:'');
      if(channel(site)===key&&!$('voices').hidden)assign.dialogue.scrollIntoView?.({block:'nearest'});
    }catch(e){
@@ -193,14 +203,16 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
    service.value=settings[role];fill(role);
    service.onchange=()=>{
      settings[role]=service.value;
-     changed();show(settings[role]);fill(role);
+     changed();show(serviceFor(role));fill(role);
      if(!service.value)say(label+'已关闭'+(role==='dialogue'?'，角色音色表已保留':''));
+     else if(binding(role))say('本卡旁白 · '+cardNarrator.name);
    };
    $(role+'Listen').onclick=guard(()=>{
-     show(settings[role]);
+     refresh();
+     show(serviceFor(role));
      const voice=current(role)||(role==='dialogue'?catalogVoice():'');
      if(!voice&&role==='dialogue')throw Error('请先在「语音接口」拉取音色或手填音色 ID');
-     return listen(settings[role],voice,label,lines[role],$(role+'Listen'),role);
+     return listen(serviceFor(role),voice,label,lines[role],$(role+'Listen'),role);
    });
  }
  const choice=$('narratorVoice'),narratorId=$('narratorId');
@@ -220,7 +232,7 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
  for(const b of root.querySelectorAll('[data-voice-site]'))b.onclick=()=>show(b.dataset.voiceSite);
  $('voiceKey').oninput=()=>{
    pull?.abort();keys[channel(site)]=$('voiceKey').value.trim();changed(true);
-   if(site==='fish'){lists.fish=[];more=false;delete browsing.fish;show(site);for(const r of Object.keys(roles))if(settings[r]==='fish')fill(r)}
+   if(site==='fish'){lists.fish=[];more=false;delete browsing.fish;show(site);for(const r of Object.keys(roles))if(serviceFor(r)==='fish')fill(r)}
    $('voiceFetch').disabled=$('voiceNext').disabled=false;updateMore();
  };
  $('voiceAppId').value=keys.appId||'';
@@ -241,7 +253,7 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
      $(role+'Service').querySelector('option[value="doubao"]').textContent=labelOf('doubao');
      if(settings[role]==='doubao')fill(role);
    }
-   show('doubao');refresh();renderCast();
+   show('doubao');refresh();syncNarrator();renderCast();
    say('已切换到'+labelOf('doubao')+'，音色按版本保留');
  };
  $('voiceFetch').onclick=()=>fetchVoices();$('voiceNext').onclick=()=>fetchVoices(true);
@@ -251,53 +263,105 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
  // and authentication stay in the local configuration used for synthesis.
  let cardKey,roster,rules;
  const activeCast=()=>roster.filter(v=>v.provider!=='doubao'||(v.model||doubao2)===settings.doubaoModel);
+ function syncNarrator(){
+   const next=narratorFor(activeCast(),rules);
+   if(next===cardNarrator&&(!next||$('narratorVoice').value===next.voice))return;
+   cardNarrator=next;
+   fill('narrator');
+ }
+ // Only build the full catalog for the row being edited. A saved Fish
+ // voice remains selectable before the online list is loaded again.
+ function voicePicker(item,valid){
+   const select=document.createElement('select');
+   select.setAttribute('aria-label','更换音色 · '+item.name);
+   option(select,item.voice,item.name);
+   function populate(){
+     if(!valid())return;
+     const items=activeCast();
+     select.replaceChildren();
+     for(const provider of Object.keys(providers)){
+       const voices=new Map(lists[channel(provider)]);
+       if(provider===item.provider)voices.set(item.voice,item.name);
+       if(!voices.size)continue;
+       const group=document.createElement('optgroup');
+       group.label=labelOf(provider);group.dataset.provider=provider;
+       const used=new Set(items.filter(v=>v.provider===provider&&v!==item).map(v=>v.voice));
+       for(const [id,name] of voices){
+         const opt=option(group,id,name);
+         opt.disabled=used.has(id);
+         opt.selected=provider===item.provider&&id===item.voice;
+       }
+       select.append(group);
+     }
+   }
+   select.onpointerdown=populate;
+   select.onfocus=()=>{if(!select.querySelector('optgroup'))populate()};
+   select.onchange=()=>{
+     if(!valid())return;
+     const opt=select.selectedOptions[0],provider=opt?.parentElement.dataset.provider;
+     if(!provider||opt.disabled||(provider===item.provider&&opt.value===item.voice))return;
+     Object.assign(item,{provider,voice:opt.value,name:opt.textContent});
+     if(provider==='doubao')item.model=settings.doubaoModel;
+     else delete item.model;
+     saveCast();renderCast();
+   };
+   return select;
+ }
  function renderCast(){
    const box=$('castList'),items=activeCast();
    box.replaceChildren();
    $('castCount').textContent=items.length+' 个音色';
-   $('castHint').hidden=!items.length;
    for(const item of items){
-     const block=document.createElement('div'),row=document.createElement('div'),title=document.createElement('strong');
+     const block=document.createElement('div'),row=document.createElement('div');
+     const valid=()=>!refresh()&&block.isConnected;
      block.className='voice-row';row.className='row';
      const info=document.createElement('div'),service=document.createElement('small');
      info.className='cast-voice';
-     title.textContent=item.name;service.textContent=labelOf(item.provider);
-     info.append(title,service);row.append(info);block.append(row);
+     service.textContent=labelOf(item.provider);
+     info.append(voicePicker(item,valid),service);row.append(info);block.append(row);
      const play=document.createElement('button'),remove=document.createElement('button');
      play.textContent='试听';play.className='listen';
      remove.textContent='移除';remove.className='remove';
-     play.onclick=guard(()=>listen(item.provider,item.voice,item.name,lines.dialogue,play));
-     remove.onclick=()=>{roster=roster.filter(v=>v!==item);saveCast();renderCast()};
+     play.onclick=guard(()=>valid()&&listen(item.provider,item.voice,item.name,lines.dialogue,play));
+     remove.onclick=()=>{if(!valid())return;roster=roster.filter(v=>v!==item);saveCast();renderCast()};
      row.append(play,remove);
      for(const [field,name,tip] of [['characters','角色名','名字、别称用顿号分隔'],['description','音色特点','可选，如温柔、低沉']]){
        const label=document.createElement('label'),el=document.createElement('input');
        label.textContent=name;
        el.placeholder=tip;el.value=item[field]||'';
        el.setAttribute('aria-label',item.name+' · '+name);
-       el.oninput=()=>{item[field]=el.value;saveCast()};
+       el.oninput=()=>{if(!valid())return;item[field]=el.value;saveCast()};
        label.append(el);block.append(label);
      }
      box.append(block);
    }
  }
  function refresh(){
-   const c=ctx(),avatar=c.characters?.[c.characterId]?.avatar;
-   const id=c.groupId!=null?['group',c.groupId]:avatar?['card',avatar]:['character',c.characterId??c.chatId??c.getCurrentChatId?.()];
+   const c=ctx(),card=c.characters?.[c.characterId],group=c.groupId!=null&&c.groupId!=='';
+   const id=group?['group',c.groupId]:card?.avatar?['card',card.avatar]:['character',c.characterId??c.chatId??c.getCurrentChatId?.()];
    const key='.cast.'+hash(JSON.stringify(id));
-   $('castScope').textContent=c.groupId!=null?'当前群聊':c.name2||c.characters?.[c.characterId]?.name||'当前角色卡';
-   if(cardKey===key)return;
+   const name=group?c.groups?.find?.(g=>String(g.id)===String(c.groupId))?.name||'当前群聊':card?.name||c.name2||'当前角色卡';
+   if($('castScope').textContent!==name)$('castScope').textContent=name;
+   if(cardKey===key)return false;
    cardKey=key;
    const data=read('localStorage',cardKey);
    roster=Array.isArray(data.items)?data.items.filter(v=>v?.voice&&Object.hasOwn(providers,v.provider)):[];
    rules=$('castRules').value=data.rules||'';
+   syncNarrator();
    renderCast();
+   return true;
  }
- function saveCast(){
-   changed();
-   try{localStorage.setItem(slot+cardKey,JSON.stringify({items:roster,rules}))}
-   catch{say('无法保存角色音色表，本次打开期间仍可使用')}
+ function saveCast(manual=false){
+   syncNarrator();
+   if(!manual)changed();
+   try{
+     localStorage.setItem(slot+cardKey,JSON.stringify({items:roster,rules}));
+     if(manual)say('已保存 · '+$('castScope').textContent);
+     return true;
+   }catch{say('无法保存角色音色表，本次打开期间仍可使用');return false}
  }
- $('castRules').oninput=()=>{rules=$('castRules').value;saveCast()};
+ $('saveCast').onclick=()=>{if(!refresh())saveCast(true)};
+ $('castRules').oninput=()=>{if(!refresh()){rules=$('castRules').value;saveCast()}};
  function editCastRules(){
    refresh();
    const owner=cardKey,original=rules;
@@ -320,7 +384,8 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
      const item={provider:site,voice,name:catalog.selectedOptions[0].textContent,characters:'',description:''};
      if(site==='doubao')item.model=settings.doubaoModel;
      roster.push(item);items.push(item);
-     saveCast();renderCast();
+     const saved=saveCast();renderCast();
+     if(!saved)return;
    }
    $('castList').children[i].scrollIntoView({block:'center'});
    say('已在角色音色表中 · '+items[i].name);
@@ -332,16 +397,16 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
    const c=ctx(),provider=settings.dialogue,list=lists[channel(provider)];
    // The fallback voice is optional. Only a public catalog or explicitly
    // assigned cast may provide names to the model, never a private ID.
-   let items=activeCast();
+   let items=activeCast().filter(v=>v!==cardNarrator||(v.characters?.trim()&&v.characters.trim()!=='旁白'));
    if(!items.length&&provider&&keyFor(provider)&&(provider!=='fish'||fishScope!=='mine')){
-     items=list.map(([voice,name])=>({provider,voice,name}));
+     items=list.filter(([voice])=>provider!==cardNarrator?.provider||voice!==cardNarrator.voice).map(([voice,name])=>({provider,voice,name}));
    }
    // Fish has no built-in fallback. Keep named roles reserved and never
    // choose from a private catalog unless a voice was added to the cast.
    if(provider==='fish'&&keyFor(provider)&&!opts.dialogue){
      const fish=items.filter(v=>v.provider===provider);
      const free=fish.find(v=>!v.characters?.trim());
-     const fallback=free?[free.voice,free.name]:fishScope!=='mine'&&list.find(([id])=>!fish.some(v=>v.voice===id));
+     const fallback=free?[free.voice,free.name]:fishScope!=='mine'&&list.find(([id])=>!fish.some(v=>v.voice===id)&&(cardNarrator?.provider!=='fish'||cardNarrator.voice!==id));
      if(fallback)opts.dialogue={...config(provider,fallback[0]),name:fallback[1]};
    }
    if(!items.length&&!opts.dialogue)return;
@@ -392,22 +457,23 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
  }
  const migrateKeys=Object.keys(oldKeys).length>0;
  if(migrateKeys||legacyRoster||Object.hasOwn(saved,'remember'))save(migrateKeys);
- show(settings.narrator||settings.dialogue||'mimo');
+ show(serviceFor('narrator')||settings.dialogue||'mimo');
  const enabled=()=>settings.enabled&&$('voiceOn').checked&&!!(settings.narrator||settings.dialogue);
  return {refresh,enabled,editCastRules,
    options(floor){
+     refresh();
      if(!enabled())return null;
      const opts={};
      const missing=[];
      for(const [role,label] of Object.entries(roles)){
-       const conf=config(settings[role],current(role));
+       const conf=config(serviceFor(role),current(role));
        if(!conf)continue;
        if(!conf.key)missing.push(label+'缺少密钥');
        else if(!conf.voice){
          if(role==='narrator')missing.push('旁白缺少音色');
        }else{
          const key=channel(conf.provider);
-         opts[role]={...conf,name:lists[key].find(([v])=>v===conf.voice)?.[1]||settings.voices[role][key+'Name']};
+         opts[role]={...conf,name:binding(role)?.name||lists[key].find(([v])=>v===conf.voice)?.[1]||settings.voices[role][key+'Name']};
        }
      }
      opts.cast=castOptions(opts,missing,floor);

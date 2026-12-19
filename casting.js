@@ -43,6 +43,28 @@ function unique(list,fn){
  const hits=list.filter(fn);
  if(hits.length===1)return hits[0];
 }
+// Resolve explicit bindings locally, including when dialogue or the secondary
+// API is off. Voice names are data, never regular expressions.
+export function narratorFor(items,rules){
+ const pinned=items.filter(item=>names(item.characters).includes('旁白'));
+ if(pinned.length)return pinned.length===1?pinned[0]:undefined;
+ const clean=s=>label(s).toLowerCase().replace(/[\s「」『』“”"'【】《》]/gu,'');
+ for(const line of label(rules).split(/[\n，,。；;！!？?]/)){
+   const text=clean(line);
+   const target=text.match(/^(?:请|让)?旁白(?:的)?(?:音色|声音|配音)?(?:[:：=]|->)?(?:固定|默认|统一|优先)?(?:使用|选用|采用|指定为|设为|选择|用|为|由|是|选)?[:：=]?(.+)$/)?.[1]
+     ||text.match(/^(?:用|使用|由)?(.+?)(?:负责|担任|作为|配|做)旁白$/)?.[1];
+   if(!target||/不要|不使用|不用|禁止|不能/.test(target))continue;
+   const voice=target.replace(/(?:的音色|音色|配音|来读|朗读|负责)$/,'');
+   const hit=unique(items,v=>clean(v.name)===voice);
+   if(hit)return hit;
+   const qualified=voice.match(/^(小米(?:mimo)?|豆包(?:[23]\.0)?|fish(?:audio)?)[·:：/-]?(?:的)?(.+)$/);
+   if(qualified){
+     const provider=qualified[1].startsWith('小米')?'mimo':qualified[1].startsWith('豆包')?'doubao':'fish';
+     const version=qualified[1].match(/[23]\.0/)?.[0];
+     return unique(items,v=>v.provider===provider&&(!version||(v.model||'seed-tts-2.0').endsWith(version))&&clean(v.name)===qualified[2]);
+   }
+ }
+}
 // A literal line match also works without a model. Never interpret user names as regexes.
 function attribution(row,range,bindings){
  if(!bindings.length)return null;

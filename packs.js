@@ -205,14 +205,14 @@ export function bindPacks({$,ctx,guard,say,materials}){
    $('packLink').disabled=$('packFetch').disabled=!source.length;
    const status=name+' · 可导入 '+source.length+' 条'+(skipped.length?'，跳过 '+skipped.length+' 条':'');
    note([status,...skipped.slice(0,3)].join('\n'));
-   say('已识别 '+source.length+' 条，点「按需入库」即可保存');
+   say('已识别 '+source.length+' 条');
  }
  function show(list,errors=[],tags=new Map()){
    reset();labels=tags;
    if(!list.length&&tags.size){
      $('packReview').hidden=$('groupApply').hidden=false;
      $('packLink').hidden=$('packFetch').hidden=true;
-     note('已识别 '+tags.size+' 个素材名，可将原分组应用到已入库素材。');
+     note('已识别 '+tags.size+' 个素材名');
      return;
    }
    if(!list.length){const msg=errors[0]||'请导入带音频链接的资源列表';note(msg);say(msg);return}
@@ -248,8 +248,7 @@ export function bindPacks({$,ctx,guard,say,materials}){
  // is ignored. Android document providers may not supply the right MIME type.
  {
    const input=$('packInput');
-   input.onclick=()=>{if(!profiles.length)note('选择文件后会自动识别。未弹出文件窗口时，可用「粘贴列表」。')};
-   input.oncancel=()=>{if(!profiles.length)note('已取消选择，可重新选择文件或粘贴列表。')};
+   input.oncancel=()=>{if(!profiles.length)note('已取消选择')};
    input.onchange=guard(async()=>{
      const files=Array.from(input.files||[]);
      if(!files.length){note('未读到文件，可重新选择或粘贴列表。');return}
@@ -271,7 +270,7 @@ export function bindPacks({$,ctx,guard,say,materials}){
    if(!paste.hidden)$('packText').focus();
  };
  $('packLoad').onclick=()=>load($('packText').value);
- $('packText').oninput=()=>{reset();note('粘贴后点「检查列表」，不会自动下载。')};
+ $('packText').oninput=()=>{reset();$('packStatus').hidden=true};
  $('fromST').onclick=()=>{
    const data=ctx().extensionSettings?.['st-immersive-sound']?.audio_asset_profiles;
    if(!data){show([],['未找到声临其境的音频资源，请点「导入预设」选择 JSON 或 TXT。']);return}

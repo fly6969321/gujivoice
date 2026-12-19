@@ -1,10 +1,26 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {story,offline,parsePlan} from '../score.js';
-import {assignLines,splitSpeech,narration} from '../casting.js';
+import {assignLines,splitSpeech,narration,narratorFor} from '../casting.js';
 const speakers=[{id:'v1',name:'云舟',characters:'林舟、林先生'},{id:'v2',name:'茉莉',characters:'徐宁、阿宁'}];
 const cast={speakers},open={speakers:speakers.map(({id,name})=>({id,name}))};
 const perform=(book,entries,roles=cast)=>splitSpeech({...book,dialogues:assignLines(book,roles,entries)});
+
+test('旁白只按当前音色表中的明确指派切换，同名需区分接口，明确绑定优先',()=>{
+ const db={provider:'doubao',name:'云舟'},mi={provider:'mimo',name:'茉莉'},fish={provider:'fish',name:'云舟'};
+ const items=[db,mi];
+ for(const rule of ['旁白用茉莉','旁白：茉莉','阿宁用云舟，旁白固定使用「茉莉」音色','小米 · 茉莉负责旁白','旁白音色=茉莉']){
+   assert.equal(narratorFor(items,rule),mi,rule);
+ }
+ for(const rule of ['阿宁用茉莉','旁白不要用云舟','旁白用茉莉花','旁白用未知音色','旁白用豆包 3.0 云舟']){
+   assert.equal(narratorFor(items,rule),undefined,rule);
+ }
+ assert.equal(narratorFor([...items,fish],'旁白用云舟'),undefined);
+ assert.equal(narratorFor([...items,fish],'旁白用 Fish Audio 的云舟'),fish);
+ assert.equal(narratorFor([...items,fish],'旁白用豆包 2.0 云舟'),db);
+ const explicit={...fish,characters:'旁白'};
+ assert.equal(narratorFor([...items,explicit],'旁白用茉莉'),explicit);
+});
 
 test('同段相同台词按顺序分角，角色名与别称优先于模型猜测，台词不混进旁白',()=>{
  const book=story(['🌧️林先生说：“好。”阿宁说：“好。”']);

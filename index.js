@@ -324,7 +324,7 @@ function init(){
    $('queue').classList.toggle('empty',!view);
    $('castNames').hidden=$('speechPlan').hidden=true;
    $('castNames').textContent=$('cast').textContent=$('floorPlan').textContent='';
-   if(!view){l.textContent='提取后显示本楼声音安排';return}
+   if(!view)return;
    const {id,lines,sounds,total,result}=view;
    const live=player.cues===result.plan;
    if(live){
@@ -607,7 +607,7 @@ function init(){
  }
  const togglePlay=guard(async()=>{
    if($('play').disabled)return;
-   if(player.state==='playing'){player.pause();say('已暂停，轻点播放继续');return}
+   if(player.state==='playing'){player.pause();say('已暂停');return}
    if(player.state==='paused'){
      endPreview();browsingChat=false;if(active?.floor)close();await player.resume();say('继续随读');return;
    }
@@ -757,6 +757,7 @@ function init(){
      }catch(e){if(!signal.aborted)reset();throw e}
    }
  });
+ entry.addEventListener('click',voices.refresh);
  root.querySelector('[data-tab="voices"]').addEventListener('click',voices.refresh);
  player.onVoiceError=msg=>warn(msg);
  player.onError=e=>{
@@ -1118,7 +1119,7 @@ function init(){
  const events=c.eventTypes||c.event_types;
  const on=(key,cb)=>{if(events?.[key])c.eventSource?.on(events[key],cb)};
  on('CONNECTION_PROFILE_LOADED',siteControls.refresh);
- on('CHAT_CHANGED',()=>{voices.refresh();previousFloor=null;streaming=false;beforeGeneration=pending=undefined;$('cleanResult').textContent='';$('cleanResult').hidden=true;stop();stoppedFloor=undefined;scan();say(cfg.auto?'已切换聊天，等待新回复':'已切换聊天，点播放开始新故事')});
+ on('CHAT_CHANGED',()=>{voices.refresh();previousFloor=null;streaming=false;beforeGeneration=pending=undefined;$('cleanResult').textContent='';$('cleanResult').hidden=true;stop();stoppedFloor=undefined;scan();say(cfg.auto?'已切换聊天，等待新回复':'已切换聊天')});
  on('CHARACTER_DELETED',()=>stop());
  const invalidated=()=>{
    resetGestures();

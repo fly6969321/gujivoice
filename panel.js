@@ -2,7 +2,7 @@
 import {art,icon,arm,tape,titleNotes,deckNotes} from './art.js';
 export {art,icon};
 export const title='咕叽电台';
-const version='0.5.21';
+const version='0.5.22';
 const button=(id,pic,text,cls='ico')=>`<button type="button" id="${id}" class="${cls}" title="${text}" aria-label="${text}">${icon(pic)}</button>`;
 const expand=(id,name)=>button(id,'expand','放大编辑'+name,'expand');
 const toggle=(id,label)=>`<label class="row setting">${label}<input type="checkbox" id="${id}"></label>`;
@@ -37,7 +37,8 @@ export function mount(){
  </div>
  <div id="layer" hidden>
  <section id="main" tabindex="-1" role="dialog" aria-modal="true" aria-label="${title}">
- <header class="row"><div class="brand">${art}</div><h1>${title}</h1>${titleNotes}
+ <header class="row"><div class="brand">${art}</div>
+ <div class="brand-title"><h1>${title}</h1><small>v${version}</small></div>${titleNotes}
  <button type="button" class="ico" id="orbToggle" aria-label="显示悬浮小鸡" aria-pressed="false">${art}</button>
  ${button('theme','moon','切换日夜')}${button('close','close','收起')}</header>
  <nav><button data-tab="player" class="on" aria-pressed="true">${icon('book')}随读</button><button data-tab="voices" aria-pressed="false">${icon('mic')}配音</button><button data-tab="sounds" aria-pressed="false">${icon('library')}素材库</button><button data-tab="settings" aria-pressed="false">${icon('settings')}设置</button></nav>
@@ -76,7 +77,6 @@ export function mount(){
  <div class="row"><strong>${icon('mic')}台词</strong><select id="dialogueService" aria-label="台词服务"></select><button id="dialogueListen">试听</button></div>
  </div>
  <div class="row"><input id="voiceLine" placeholder="自定义试听句（可选）" aria-label="自定义试听句"><button id="voiceStop">停止试听</button></div>
- <small>关闭配音后仍可提取配乐和音效。台词选「关闭」也会停用角色音色表。分句配音和试听可能计费。</small>
  </div>
  <div class="card" id="voiceInterface">
  <div class="row section-head"><h3>${icon('waves')}语音接口</h3><select id="voiceRoute" aria-label="配音连接方式"><option value="direct">直连官方接口</option><option value="proxy">酒馆内置代理</option><option id="voiceRelay" value="relay">咕叽服务端</option></select></div>
@@ -99,13 +99,12 @@ export function mount(){
  </div>
  </div>
  <div class="card" id="castCard">
- <h3 class="section-head">${icon('people')}角色音色表</h3>
+ <div class="row section-head"><h3>${icon('people')}角色音色表</h3><button id="saveCast" aria-label="保存角色音色表">保存</button></div>
  <div class="row cast-context"><span class="cast-owner">${icon('person')}<span id="castScope"></span></span><small id="castCount"></small></div>
  <div id="castList"></div>
- <small id="castHint" hidden>填角色名可固定音色，留空由副 API 分配。</small>
  <div class="field-group cast-rules">
  <label for="castRules">${icon('marker')}角色匹配规则</label>
- <div class="text-box"><textarea id="castRules" rows="3" placeholder="例：阿宁用茉莉，其他人按性格和语气分配。"></textarea>${expand('expandCastRules','角色匹配规则')}</div>
+ <div class="text-box"><textarea id="castRules" rows="3" placeholder="选填"></textarea>${expand('expandCastRules','角色匹配规则')}</div>
  </div>
  </div>
  </article>
@@ -119,9 +118,8 @@ export function mount(){
  <div class="row duo import-tools">
  <label class="file-pick" id="folder">导入文件夹<input type="file" webkitdirectory multiple id="folderFiles" aria-label="导入文件夹"></label>
  <button id="fromST">读取已装插件</button><button id="pastePack" aria-expanded="false" aria-controls="packPaste">粘贴列表</button></div>
- <small>「导入素材」支持音频、ZIP、JSON 和 TXT。单独选音效设定可为已有素材更新分组。</small>
  <div id="packPaste" class="fold" hidden>
- <textarea id="packText" rows="4" aria-label="粘贴预设或链接" placeholder="粘贴预设 JSON，或每行一条 HTTPS 链接、名称=链接"></textarea>
+ <textarea id="packText" rows="4" aria-label="粘贴预设或链接" placeholder="预设 JSON 或每行一条链接（名称=链接）"></textarea>
  <button id="packLoad">检查列表</button></div>
  </div></details>
  <small id="packStatus" role="status" hidden></small>
@@ -137,11 +135,11 @@ export function mount(){
  </div>
  <div id="mine"></div></div>
  <div class="card"><div class="row section-head"><h3>${icon('search')}在线搜索</h3><select id="kind" aria-label="素材类型"><option value="fx">动作音</option><option value="intimate">亲密音效</option><option value="ambient">环境音</option><option value="music">纯音乐</option></select></div>
- <div class="row"><input id="query" placeholder="如 开门、轻柔钢琴" aria-label="搜索词"><button id="search">在线搜索</button></div>
+ <div class="row"><input id="query" placeholder="搜索音效或音乐" aria-label="搜索词"><button id="search">在线搜索</button></div>
  <p id="source"></p><div id="found"></div></div>
 
  <details id="cacheFold" class="card"><summary>${icon('cache')}在线缓存</summary><div class="fold"><div class="row"><small id="usage"></small><button id="clear">清空临时音频</button></div>
- ${range('mb','缓存上限',500,0,25)}<p>按需暂存七天，优先清理旧音频。手动收录与导入的素材会保留。</p>
+ ${range('mb','缓存上限',500,0,25)}
  <div id="cached"></div><button id="unhide">解除全部屏蔽</button></div></details>
  </article>
  <article id="settings" hidden>
@@ -158,14 +156,13 @@ export function mount(){
  <div class="cluster"><div class="row duo"><label>高亮底色<input id="hiBg" type="color"></label><label>字色<input id="hiInk" type="color"></label></div>
  ${range('hiAlpha','不透明度',100)}</div>
  <label>只读起止标记之间的内容<div class="row duo"><input id="readFrom" placeholder="开始标记"><input id="readTo" placeholder="结束标记"></div></label>
- <label>排除片段<textarea id="omitLines" rows="3" placeholder="每行一个词或起止标记，如【状态】…【结束】"></textarea></label>
- <p>也可写简单正则，如 /^状态栏.*$/gm。预览仅在本地处理。</p>
+ <label>排除片段<textarea id="omitLines" rows="3" placeholder="每行一个关键词、起止标记或正则"></textarea></label>
  <button id="testRead">预览过滤结果</button><pre id="cleanResult" hidden></pre>
  </div></details>
  <details class="card"><summary>${icon('headphones')}空间音效与震动</summary><div class="fold">
  <div class="cluster switches">${toggle('spatial','空间定位')}${toggle('musicSpace','配乐方位')}${toggle('ambientSpace','环境方位')}${toggle('fxSpace','动作方位')}${toggle('reverb','房间混响')}</div>
  <div class="cluster">${toggle('vibration','动作震动')}${range('buzzMs','震动时长',250,10,5)}<button id="buzzTest">测试震动</button></div>
- <p>建议戴耳机。震动需要浏览器和设备支持。</p></div></details>
+ </div></details>
  <div class="card"><h3 class="section-head">${icon('cloud')}独立副 API</h3><div class="field-group">${toggle('ai','由副 API 提取本轮声音')}
  </div>
  <div class="cluster"><label>中转站<select id="site"></select></label>
@@ -184,14 +181,13 @@ export function mount(){
  </div>
  <details class="card"><summary>${icon('history')}设置备份与运行记录</summary><div class="fold">
  <div class="row duo"><button id="prefsOut">导出偏好</button><button id="prefsIn">导入偏好</button></div>
- <input id="prefsFile" type="file" accept=".json" hidden><p>仅备份阅读、声音设置与提示词。导入保留原有站点、模型及密钥。</p>
+ <input id="prefsFile" type="file" accept=".json" hidden>
  <pre id="logs">暂无记录</pre><button id="clearLogs">清空记录</button></div></details>
  </article></div>
- <footer>${icon('waves')}<div id="notice" role="status">双击正文选择播放位置</div></footer>
+ <footer>${icon('waves')}<div id="notice" role="status">待播放</div></footer>
  </section>
- <dialog id="editor" aria-labelledby="editorTitle" aria-describedby="editorHint">
+ <dialog id="editor" aria-labelledby="editorTitle">
  <div class="row editor-head"><h2 id="editorTitle"></h2>${button('editorClose','close','关闭编辑')}</div>
- <p id="editorHint"></p>
  <div id="editorBody"></div>
  <p id="editorError" role="alert" hidden></p>
  <div class="row duo editor-actions"><button id="editorCancel">取消</button><button id="editorSave" class="save">保存</button></div>

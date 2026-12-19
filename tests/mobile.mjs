@@ -1577,6 +1577,29 @@ test('顶栏小鸡与设置双向同步，刷新后保留位置，播放中切�
  await page.evaluate(()=>GujiGramophone.stop());assert.ok(await el('orbBadge').isHidden());
 }));
 
+test('面板上下各收 20px，版本号紧贴顶栏名称下方',()=>withPanel(async(page,el)=>{
+ const {version}=createRequire(import.meta.url)('../manifest.json');
+ await el('orb').tap();
+ const main=el('main'),title=main.locator('header h1'),label=main.locator('header small');
+ assert.equal(await label.textContent(),'v'+version);
+ assert.doesNotMatch(await main.textContent(),/关闭配音后仍可|支持音频、ZIP|按需暂存七天|建议戴耳机|仅备份阅读|也可写简单正则/);
+ await el('expandQueue').tap();
+ assert.equal(await el('editorBody').textContent(),'尚未提取');
+ assert.ok(await el('editorSave').isHidden());
+ await el('editorCancel').tap();
+ for(const [width,height] of [[320,710],[367,735],[430,930],[1024,900]]){
+   await page.setViewportSize({width,height});
+   const box=await main.boundingBox(),gap=(height-Math.min(740,height*.89))/2+20;
+   assert.ok(Math.abs(box.y-gap)<1&&Math.abs(height-box.y-box.height-gap)<1);
+   assert.ok(Math.abs(box.width-Math.min(430,width*.94))<1);
+   const queue=await el('queue').boundingBox(),footer=await main.locator('footer').boundingBox();
+   assert.ok(queue.y+queue.height<=footer.y+1);
+   const name=await title.boundingBox(),v=await label.boundingBox();
+   assert.ok(v.y>=name.y+name.height&&v.y+v.height<=(await el('main').locator('nav').boundingBox()).y);
+   assert.ok(Math.abs(v.x-name.x)<1&&v.height<name.height);
+ }
+}));
+
 test('小鸡图标统一，日夜配色下各分页可用，缩小播放图标仍保留点按范围',()=>withPanel(async(page,el)=>{
  const name='咕叽电台';
  assert.equal(await page.locator('#guji-gramophone-open strong').textContent(),name);
@@ -1906,6 +1929,97 @@ test('旁白关闭、台词选 Fish Audio 时按行分隔，切换接口保留�
  }
 }));
 
+test('跨卡按规则切换旁白，试听和实际合成一致，关闭优先，原默认音色不串写',()=>withPanel(async(page,el)=>{
+ const calls=[],headers={'access-control-allow-origin':'*'};
+ await page.route(/^https:\/\/(?:api\.xiaomimimo\.com|openspeech\.bytedance\.com)\//,r=>{
+   const req=r.request();
+   if(req.method()==='OPTIONS')return r.fulfill({status:204,headers:{...headers,'access-control-allow-methods':'GET, POST','access-control-allow-headers':req.headers()['access-control-request-headers']}});
+   const body=req.postDataJSON();
+   calls.push([body.req_params?.speaker||body.audio.voice,body.req_params?.text||body.messages[0].content]);
+   return r.fulfill({headers,contentType:'audio/wav',body:wav()});
+ });
+ const setCard=id=>page.evaluate(id=>{
+   const c=SillyTavern.getContext(),t='已经天黑了。';
+   c.characters=[{avatar:'one.png',name:'甲'},{avatar:'two.png',name:'乙'}];c.characterId=id;
+   c.chat[0].mes=t;document.querySelector('.mes_text').textContent=t;hooks.CHAT_CHANGED();
+ },id);
+ const tab=name=>page.locator('[data-tab='+name+']').tap();
+ const open=async()=>{await el('orb').tap();await tab('voices')};
+ const voice=el('narratorVoice'),service=el('narratorService'),db='zh_male_m191_uranus_bigtts';
+ const verify=async(provider,id)=>{
+   assert.equal(await service.inputValue(),provider);assert.equal(await voice.inputValue(),id);
+ };
+ await setCard(0);await open();
+ await el('voiceOn').check();await el('voiceKey').fill('demo-xiaomi');
+ await voice.selectOption('苏打');await el('dialogueService').selectOption('');
+ await page.locator('[data-voice-site=doubao]').tap();await el('voiceKey').fill('demo-db');
+ await el('voiceCatalog').selectOption(db);await el('addCast').tap();
+ await el('castRules').fill('旁白用云舟。');await el('saveCast').tap();
+ await verify('doubao',db);
+ await el('doubaoModel').selectOption('doubao-seed-tts-3.0');await verify('mimo','苏打');
+ await el('doubaoModel').selectOption('seed-tts-2.0');await verify('doubao',db);
+ await el('voiceLine').fill('试听旁白');await el('narratorListen').tap();
+ await page.waitForFunction(()=>played.length===1);await el('voiceStop').tap();
+ await tab('player');await el('play').tap();await page.waitForFunction(()=>played.length===2);
+ assert.deepEqual(calls,[[db,'试听旁白'],[db,'已经天黑了。']]);
+ await setCard(1);await open();await verify('mimo','苏打');
+ await page.locator('[data-voice-site=mimo]').tap();
+ await el('voiceCatalog').selectOption('白桦');await el('addCast').tap();
+ await el('castList').locator('input').first().fill('旁白');await verify('mimo','白桦');
+ await page.reload();await setCard(0);await open();await verify('doubao',db);
+ await setCard(1);await verify('mimo','白桦');
+ await tab('player');await el('play').tap();await page.waitForFunction(()=>played.length===1);
+ assert.deepEqual(calls.at(-1),['白桦','已经天黑了。']);
+ await open();await service.selectOption('');await setCard(0);assert.equal(await service.inputValue(),'');
+ await tab('player');await el('play').tap();
+ await page.waitForFunction(()=>GujiGramophone.getProgress().state==='playing');
+ assert.equal(calls.length,3);
+}));
+
+test('按角色卡切换音色表，跨聊天沿用，换音色保留别名和特点，同名卡和群聊隔离',()=>withPanel(async(page,el)=>{
+ await page.setViewportSize({width:320,height:710});
+ const change=(id,chatId,signal=true,groupId=null)=>page.evaluate(({id,chatId,signal,groupId})=>{
+   Object.assign(SillyTavern.getContext(),{characterId:id,chatId,groupId,
+     characters:[{name:'同名',avatar:'a.png'},{name:'同名',avatar:'b.png'}],
+     groups:[{id:'g',name:'同名群'}]});
+   if(signal)hooks.CHAT_CHANGED();
+ },{id,chatId,signal,groupId});
+ const open=async()=>{await el('orb').tap();await page.locator('[data-tab=voices]').tap()};
+ const row=el('castList').locator('.voice-row').first(),fields=row.locator('input'),voice=row.locator('select');
+ const add=async(name,person)=>{
+   await el('voiceCatalog').selectOption(name);await el('addCast').tap();
+   await fields.first().fill(person);
+ };
+ const expectA=async()=>{
+   assert.equal(await el('castCount').textContent(),'1 个音色');
+   assert.equal(await voice.inputValue(),'zh_male_m191_uranus_bigtts');
+   assert.match(await row.locator('.cast-voice small').textContent(),/豆包 2/);
+   assert.equal(await fields.first().inputValue(),'林舟、阿舟');
+   assert.equal(await fields.last().inputValue(),'平静温和');
+   assert.equal(await el('castRules').inputValue(),'沿用别名');
+ };
+ await change(0,'first');await open();
+ await add('白桦','林舟、阿舟');await fields.last().fill('平静温和');
+ await el('castRules').fill('沿用别名');
+ await voice.focus();await voice.selectOption('zh_male_m191_uranus_bigtts');
+ await el('saveCast').tap();assert.match(await el('notice').textContent(),/已保存 · 同名/);
+ await expectA();assert.ok(await el('pages').evaluate(v=>v.scrollWidth<=v.clientWidth));
+ await change(0,'other');await expectA();
+ await change(1,'first');assert.equal(await el('castCount').textContent(),'0 个音色');
+ assert.equal(await el('castRules').inputValue(),'');
+ await add('苏打','新人物');await el('castRules').fill('独立规则');
+ await change(1,'room',true,'g');
+ assert.equal(await el('castScope').textContent(),'同名群');assert.equal(await row.count(),0);
+ await add('冰糖','群成员');
+ await change(1,'second');assert.equal(await voice.inputValue(),'苏打');
+ assert.equal(await el('castRules').inputValue(),'独立规则');
+ await el('close').tap();await change(0,'first',false);
+ await el('orb').tap();await expectA();
+ await page.reload();await change(0,'third',false);await open();await expectA();
+ await voice.focus();assert.equal(await voice.inputValue(),'zh_male_m191_uranus_bigtts');
+ await change(1,'room',true,'g');assert.equal(await voice.inputValue(),'冰糖');
+}));
+
 test('角色匹配规则放大后可取消、保存、清空，刷新保留且换卡不串写',()=>withPanel(async(page,el)=>{
  const open=async()=>{await el('orb').tap();await page.locator('[data-tab=voices]').tap()};
  const change=id=>page.evaluate(id=>{SillyTavern.getContext().characterId=id;hooks.CHAT_CHANGED()},id);
@@ -2028,9 +2142,9 @@ test('悬浮小鸡大小、数值与开关同排，滑动独立保存，精简�
  assert.equal(await size.inputValue(),'56');
  await page.locator('[data-tab=voices]').tap();
  assert.doesNotMatch(await el('voices').textContent(),/未勾选时密钥|在上方选好音色/);
- assert.ok(await el('castHint').isHidden());assert.ok(await el('castRules').isVisible());
- await el('addCast').tap();assert.ok(await el('castHint').isVisible());
- await el('castList').getByText('移除').tap();assert.ok(await el('castHint').isHidden());
+ assert.equal(await el('castHint').count(),0);assert.ok(await el('castRules').isVisible());
+ await el('addCast').tap();assert.equal(await el('castList').locator('input').count(),2);
+ await el('castList').getByText('移除').tap();assert.equal(await el('castCount').textContent(),'0 个音色');
 }));
 
 test('Fish 不指定备用音色也能分角色，个人列表和手填 ID 不进入自动选角',()=>withPanel(async(page,el)=>{
