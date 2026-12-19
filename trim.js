@@ -43,7 +43,7 @@ function waveform(canvas,buffer){
    }
  }
  const ctx=canvas.getContext('2d'),max=Math.max(.001,...peaks);
- ctx.fillStyle='#9179ce';
+ ctx.fillStyle=getComputedStyle(canvas).getPropertyValue('--accent').trim()||'#428581';
  peaks.forEach((v,i)=>{
    const h=Math.max(2,42*Math.sqrt(v/max));
    ctx.fillRect(i*4,48-h,2.7,h*2);

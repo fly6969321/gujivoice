@@ -44,7 +44,7 @@ test('只提取一次完整正文，编辑、重摇、切卡时清理旧分支',
  };
  await import('../index.js');
  const el=k=>fields.get(k);
- assert.match(html,/咕叽留声机/);
+ assert.match(html,/咕叽电台/);
  await el('play').onclick();assert.deepEqual(played,['雨夜。']);
  await el('redo').onclick();assert.deepEqual(payloads,['雨夜。']);
  hooks.GENERATION_STARTED('normal');c.chat.push({mes:'未完成'});

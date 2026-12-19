@@ -1,8 +1,9 @@
 import {buzz,fadeDefaults,timing} from './acoustics.js';
 import {clamp} from './score.js';
+import {title} from './panel.js';
 
 export const extras={...fadeDefaults,enabled:true,spatial:true,musicSpace:true,ambientSpace:true,fxSpace:true,
- reverb:true,vibration:false,buzzMs:55,master:90,narratorVolume:85,dialogueVolume:85,doubleTap:true,hiBg:'#7653b2',hiInk:'#ffffff',hiAlpha:100,
+ reverb:true,vibration:false,buzzMs:55,master:90,narratorVolume:85,dialogueVolume:85,doubleTap:true,hiBg:'#357773',hiInk:'#ffffff',hiAlpha:100,
  orbEnabled:true,orbSize:38,orbX:1,orbY:.68,readFrom:'',readTo:'',omitLines:''};
 export const flags=['enabled','doubleTap','spatial','musicSpace','ambientSpace','fxSpace','reverb','vibration','orbEnabled'];
 export const texts=['hiBg','hiInk','readFrom','readTo','omitLines'];
@@ -13,7 +14,7 @@ export function portable(cfg){
  return Object.fromEntries(keys.map(k=>[k,cfg[k]]));
 }
 export function readPrefs(obj,cfg){
- if(obj?.format!=='guji-audio-1'||!obj.settings)throw Error('请选择咕叽留声机的设置备份');
+ if(obj?.format!=='guji-audio-1'||!obj.settings)throw Error('请选择'+title+'的设置备份');
  const data=portable(cfg);
  for(const k of keys){
    const v=obj.settings[k];
@@ -43,8 +44,17 @@ export function bindPreferences({$,cfg,persist,entry,guard,say,apply}){
    orb.style.left=(x+dx*clamp(cfg.orbX,0,1,1))+'px';
    orb.style.top=(y+dy*clamp(cfg.orbY,0,1,.68))+'px';
  }
+ function syncOrb(){
+   orb.hidden=!cfg.enabled||!cfg.orbEnabled;
+   $('orbEnabled').checked=cfg.orbEnabled;
+   const toggle=$('orbToggle');
+   toggle.disabled=!cfg.enabled;
+   toggle.setAttribute('aria-pressed',String(!orb.hidden));
+   toggle.title=!cfg.enabled?'请先启用'+title:orb.hidden?'显示悬浮小鸡':'隐藏悬浮小鸡';
+   place();
+ }
  function refresh(){
-   orb.hidden=!cfg.enabled||!cfg.orbEnabled;place();
+   syncOrb();
    const chat=document.getElementById('chat');
    chat?.classList.toggle('guji-double-tap',cfg.enabled&&cfg.doubleTap);
    chat?.style.setProperty('--guji-hi',cfg.hiBg+Math.round(cfg.hiAlpha*2.55).toString(16).padStart(2,'0'));
@@ -101,7 +111,7 @@ export function bindPreferences({$,cfg,persist,entry,guard,say,apply}){
  $('buzzTest').onclick=()=>say(buzz({vibration:true},cfg.buzzMs)?'已发送测试震动':'浏览器或设备不支持震动');
  $('prefsOut').onclick=()=>{
    const file=new Blob([JSON.stringify({format:'guji-audio-1',settings:portable(cfg)},null,2)],{type:'application/json'});
-   const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download='咕叽留声机-偏好.json';a.click();
+   const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=title+'-偏好.json';a.click();
    setTimeout(()=>URL.revokeObjectURL(a.href),2000);
  };
  $('prefsIn').onclick=()=>$('prefsFile').click();
@@ -115,5 +125,5 @@ export function bindPreferences({$,cfg,persist,entry,guard,say,apply}){
    delete data.rules;
    apply(data);refresh();persist();say('已导入偏好，确认提示词后请保存设置');
  });
- refresh();return {refresh};
+ refresh();return {refresh,syncOrb};
 }

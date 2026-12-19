@@ -5,7 +5,7 @@ import {assignLines} from './casting.js';
 import {channels,story,hash,rules,previousRules,finalBeds,completePlan,analyze,requestPlan,parsePlan,request,clamp} from './score.js';
 import {bindMaterials} from './materials.js';
 import {trimEditor} from './trim.js';
-import {mount,icon,placeReadMenu} from './panel.js';
+import {mount,icon,placeReadMenu,title} from './panel.js';
 import {Bank,search,measure,providers,sourceLabel,searchProvider,audioKey} from './library.js';
 import {sites,chosenSite,bindSites,siteKey,rateLimited} from './sites.js';
 import {route} from './acoustics.js';
@@ -150,7 +150,7 @@ function init(){
  }
  function warn(text){
    say(text);
-   if($('layer').hidden)globalThis.toastr?.warning?.(text,'咕叽留声机');
+   if($('layer').hidden)globalThis.toastr?.warning?.(text,title);
  }
  const guard=fn=>async(...args)=>{try{await fn(...args)}catch(e){if(e.name!=='AbortError')warn(message(e))}};
  function message(e){
@@ -174,14 +174,15 @@ function init(){
    const orb=$('orb'),state=player.state,waiting=[...queued.values()].find(v=>v.job);
    const busy=state==='loading'||state==='idle'&&active||state==='playing'&&player.buffering;
    const fetching=waiting&&!waiting.data;
-   const mode=busy||fetching?'working':state==='playing'||state==='paused'?state:waiting?'ready':'idle';
+   // Preparing the next floor should not replace the current playback light.
+   const mode=busy?'working':state==='playing'?'playing':fetching?'working':state==='paused'?'paused':waiting?'ready':'idle';
    const fresh=$('fresh'),extracting=work?.timed;
    const label=extracting?'停止提取':'重新提取本楼';
-   if(fresh.textContent!==label)fresh.textContent=label;
+   if(fresh.textContent!==label)fresh.innerHTML=icon(extracting?'stop':'again')+label;
    fresh.disabled=!extracting&&!!(busy||fetching);
-   const status={working:'正在准备声音',ready:'已提取',idle:'',playing:'播放中',paused:'已暂停'}[mode];
+   const status={working:'正在准备声音',ready:'已备好',idle:'',playing:'播放中',paused:'已暂停'}[mode];
    orb.setAttribute('data-state',mode);
-   orb.title='打开咕叽留声机'+(status?' · '+status:'');
+   orb.title='打开'+title+(status?' · '+status:'');
    orb.setAttribute('aria-label',orb.title);
    if(selection)refreshReadMenu();
  }
@@ -261,6 +262,7 @@ function init(){
  function timeline(){
    const l=$('list'),speech=$('speechList');
    l.replaceChildren();speech.replaceChildren();
+   $('queue').classList.toggle('empty',!view);
    $('castNames').hidden=$('speechPlan').hidden=true;
    $('castNames').textContent=$('cast').textContent=$('floorPlan').textContent='';
    if(!view){l.textContent='提取后显示本楼声音安排';return}
@@ -311,7 +313,8 @@ function init(){
    if(why){
      const pic=playing?'pause':'play';
      $('play').innerHTML=icon(pic);updateButtons();
-     $('play').setAttribute('aria-label',playing?'暂停':p.state==='paused'?'继续':'播放');
+     $('play').title=playing?'暂停':p.state==='paused'?'继续':'播放';
+     $('play').setAttribute('aria-label',$('play').title);
      $('disc').classList.toggle('spin',playing);
      if(why!=='buffer')timeline();
    }
@@ -390,7 +393,7 @@ function init(){
    return active?.id>=0?active.id:undefined;
  }
  function requireEnabled(){
-   if(!cfg.enabled)throw Error('请先在设置中启用咕叽留声机');
+   if(!cfg.enabled)throw Error('请先在设置中启用'+title);
  }
  async function preparePlan(goal,beds,signal,force,voice){
    const cast=voice?.cast;
@@ -601,6 +604,15 @@ function init(){
    for(const k of texts)$(k).value=cfg[k];
    scan();
  }});
+ function setOrbEnabled(enabled){
+   cfg.orbEnabled=enabled;
+   prefs.syncOrb();scan();persist();
+ }
+ $('orbEnabled').onchange=()=>setOrbEnabled($('orbEnabled').checked);
+ $('orbToggle').onclick=()=>{
+   setOrbEnabled(!cfg.orbEnabled);
+   say(cfg.orbEnabled?'已显示悬浮小鸡':'已隐藏悬浮小鸡，可从酒馆扩展打开'+title);
+ };
  // Model tests and real floor requests must use the same selection, even
  // when the settings panel is closed without pressing its general Save button.
  const siteControls=bindSites({$,ctx:context,cfg,say,guard,request,onChoice:saveRoute});

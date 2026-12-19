@@ -1002,6 +1002,7 @@ test('自动关闭时小鸡、双击、取消均不请求，菜单播放只提�
  await menuAction(page,el,'menuStart',1);await page.waitForFunction(()=>started.length===1);
  assert.equal(await el('orb').getAttribute('data-state'),'playing');
  await menuAction(page,el,'menuToggle',1);assert.equal(await el('orb').getAttribute('data-state'),'paused');
+ assert.ok(await el('orbBadge').isHidden());
  await menuAction(page,el,'menuToggle',1);await page.waitForFunction(()=>GujiGramophone.getProgress().state==='ended');
  assert.equal(await el('layer').isVisible(),false);
  assert.equal(plans.length,1);assert.deepEqual(voices,[['白桦','手动。']]);
@@ -1056,10 +1057,19 @@ test('浏览器阻止出声仍自动提取和合成首句，从菜单解锁不�
    reply('“收到。”');
  });
  await page.waitForFunction(()=>document.querySelector('#guji-gramophone').shadowRoot.querySelector('#orb').dataset.state==='ready');
+ const badge=el('orbBadge');
+ const ready=await badge.evaluate(b=>[getComputedStyle(b).backgroundColor,getComputedStyle(b).animationName]);
+ assert.deepEqual(ready,['rgb(237, 146, 57)','none']);
  await page.waitForTimeout(380);
  assert.equal(await page.evaluate(()=>started.length),0);assert.equal(voices.length,1);
  await page.evaluate(()=>window.okToPlay=true);
  await menuAction(page,el,'menuStart',1);await page.waitForFunction(()=>started.length===1);
+ const pulse=await badge.evaluate(b=>{
+   const animation=b.getAnimations()[0];
+   return {name:getComputedStyle(b).animationName,colors:animation.effect.getKeyframes().map(k=>k.backgroundColor)};
+ });
+ assert.equal(pulse.name,'broadcast');
+ assert.ok(new Set(pulse.colors).size>1);assert.ok(!pulse.colors.includes(ready[0]));
  assert.equal(plans.length,1);assert.deepEqual(voices,[['白桦','收到。']]);
 }));
 
@@ -1472,6 +1482,75 @@ test('副 API 结束立即列出整楼配音方案，首句未合成也能看到
      assert.equal(await el('queue').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
    }
  }finally{release()}
+}));
+
+test('顶栏小鸡与设置双向同步，刷新后保留位置，播放中切换不中断',()=>withPanel(async(page,el)=>{
+ const pref=()=>page.evaluate(()=>JSON.parse(localStorage.preferences));
+ const toggle=el('orbToggle'),entry=page.locator('#guji-gramophone-open');
+ await el('orb').tap();
+ assert.equal(await toggle.getAttribute('aria-pressed'),'true');
+ await toggle.tap();assert.ok(await el('orb').isHidden());assert.ok(!await el('orbEnabled').isChecked());
+ assert.equal((await pref()).orbEnabled,false);assert.equal(await page.locator('.guji-floor').count(),1);
+ await page.reload();await entry.tap();assert.equal(await toggle.getAttribute('aria-pressed'),'false');
+ await page.locator('[data-tab=settings]').tap();await el('orbEnabled').check();
+ assert.equal(await toggle.getAttribute('aria-pressed'),'true');assert.equal((await pref()).orbEnabled,true);
+ assert.equal(await page.locator('.guji-floor').count(),0);
+ await page.locator('[data-tab=player]').tap();await el('play').tap();
+ await page.waitForFunction(()=>GujiGramophone.getProgress().state==='playing');
+ const pos=await el('orb').boundingBox();
+ await el('orb').tap();await toggle.tap();await toggle.tap();await el('close').tap();
+ assert.deepEqual(await el('orb').boundingBox(),pos);
+ assert.equal(await el('orb').getAttribute('data-state'),'playing');
+ assert.equal(await page.evaluate(()=>GujiGramophone.getProgress().state),'playing');
+ await page.emulateMedia({reducedMotion:'reduce'});
+ assert.equal(await el('orbBadge').evaluate(b=>getComputedStyle(b).animationName),'none');
+ assert.ok(await el('orbBadge').isVisible());
+ await page.evaluate(()=>GujiGramophone.stop());assert.ok(await el('orbBadge').isHidden());
+}));
+
+test('小鸡图标统一，日夜配色下各分页可用，缩小播放图标仍保留点按范围',()=>withPanel(async(page,el)=>{
+ const name='咕叽电台';
+ assert.equal(await page.locator('#guji-gramophone-open strong').textContent(),name);
+ assert.equal(await el('orb').getAttribute('aria-label'),'打开'+name);
+ assert.equal(await el('main').locator('h1').textContent(),name);
+ assert.equal(await el('enabled').locator('..').textContent(),'启用'+name);
+ const art=await el('orb').locator('svg').evaluate(v=>v.outerHTML);
+ assert.equal(art,await page.locator('#guji-gramophone-open svg').evaluate(v=>v.outerHTML));
+ await el('orb').tap();
+ assert.equal(art,await page.locator('#guji-gramophone .brand svg').evaluate(v=>v.outerHTML));
+ assert.ok(await el('queue').locator('.tape').isVisible());
+ const tone=()=>el('main').evaluate(v=>getComputedStyle(v).backgroundColor);
+ const day=await tone();
+ for(const night of [false,true]){
+   if(night)await el('theme').tap();
+   assert.equal((await tone())===day,!night);
+   for(const width of [320,360,366,390,430]){
+     await page.setViewportSize({width,height:780});
+     for(const tab of ['voices','sounds','settings','player']){
+       const btn=page.locator('[data-tab='+tab+']');
+       await btn.tap();
+       assert.equal(await btn.getAttribute('aria-pressed'),'true');
+       assert.ok(await el(tab).isVisible());
+       assert.ok(await el('pages').evaluate(v=>v.scrollWidth<=v.clientWidth),tab+' '+width);
+     }
+     assert.ok(await el('main').locator('header').evaluate(v=>v.scrollWidth<=v.clientWidth));
+     for(const selector of ['.title-notes','.deck-notes']){
+       const notes=el('main').locator(selector);
+       assert.ok(await notes.isVisible());
+       assert.equal(await notes.evaluate(v=>getComputedStyle(v).pointerEvents),'none');
+     }
+     for(const id of ['redo','play','stop']){
+       const box=await el(id).boundingBox(),svg=await el(id).locator('svg').boundingBox();
+       assert.ok(box.height>=40&&box.width>=40);
+       assert.ok(svg.width<=(id==='play'?19:16));
+     }
+   }
+ }
+ await el('play').tap({position:{x:4,y:24}});
+ await page.waitForFunction(()=>GujiGramophone.getProgress().state==='playing');
+ await el('orb').tap();assert.ok(await el('queue').locator('.tape').isHidden());
+ await el('stop').tap({position:{x:3,y:21}});
+ assert.equal(await page.evaluate(()=>GujiGramophone.getProgress().state),'idle');
 }));
 
 test('唱片与三个按钮在同一行，空闲无说明，混音默认收起且可展开',()=>withPanel(async(page,el)=>{
