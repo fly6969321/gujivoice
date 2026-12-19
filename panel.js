@@ -2,7 +2,7 @@
 import {art,icon,arm,tape,titleNotes,deckNotes} from './art.js';
 export {art,icon};
 export const title='咕叽电台';
-const version='0.5.23';
+const version='0.5.24';
 const button=(id,pic,text,cls='ico')=>`<button type="button" id="${id}" class="${cls}" title="${text}" aria-label="${text}">${icon(pic)}</button>`;
 const expand=(id,name)=>button(id,'expand','放大编辑'+name,'expand');
 const toggle=(id,label)=>`<label class="row setting">${label}<input type="checkbox" id="${id}"></label>`;
@@ -89,13 +89,12 @@ export function mount(){
  <div id="voiceApp" class="row voice-field" hidden><label for="voiceAppId">App ID</label><input id="voiceAppId" aria-label="豆包 App ID" placeholder="使用 API Key 时留空"></div>
  </div>
  <div class="cluster voice-library">
- <div class="row catalog-head"><strong>音色库</strong><small id="voiceStatus" role="status"></small>
- <button id="voiceNext" hidden>更多</button></div>
  <div id="voiceFilters" class="row duo" hidden><select id="voiceScope" aria-label="Fish 音色范围"><option value="licensed">授权中文音色</option><option value="public">公开中文音色</option><option value="mine">我的音色</option></select>
- <input id="voiceQuery" aria-label="搜索 Fish 音色" placeholder="按名称搜索"></div>
- <div class="row voice-field"><label for="voiceCatalog">音色</label><select id="voiceCatalog"></select></div>
+ <input id="voiceQuery" aria-label="搜索 Fish 音色" placeholder="按名称搜索"><button id="voiceNext" aria-label="加载更多音色" hidden>更多</button></div>
+ <div class="row voice-field"><label for="voiceCatalog">音色库</label>
+ <div class="catalog-picker"><select id="voiceCatalog" aria-describedby="voiceCount"></select><small id="voiceCount"></small></div></div>
  <input id="catalogId" aria-label="手动输入音色 ID" placeholder="音色 ID" autocomplete="off" hidden>
- <div class="row duo voice-assign"><button id="voiceFetch">${icon('reroll')}拉取音色</button><button id="catalogListen">试听</button><button id="addCast" class="save">加入音色表</button></div>
+ <div class="row duo voice-assign"><button id="voiceFetch">拉取音色</button><button id="catalogListen">试听</button><button id="addCast" class="save">加入音色表</button></div>
  </div>
  </div>
  <div class="card" id="castCard">

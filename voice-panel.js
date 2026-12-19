@@ -112,6 +112,7 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
  }
  function renderCatalog(){
    const key=channel(site),list=lists[key],selected=browsing[key]||(serviceFor('narrator')===site?narratorVoice():'');
+   $('voiceCount').textContent=list.length+' 项';
    catalog.replaceChildren();
    if(!list.length)option(catalog,'','请先拉取音色');
    addVoices(catalog,site,list);
@@ -135,6 +136,10 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
  };
  customId.oninput=()=>{quiet();drafts[channel(site)]=customId.value;updateCatalog()};
  $('catalogListen').onclick=guard(()=>listen(site,catalogVoice(),catalog.selectedOptions[0]?.textContent,lines.narrator,$('catalogListen')));
+ function setPulling(active){
+   $('voiceFetch').disabled=$('voiceNext').disabled=active;
+   $('voiceFetch').textContent=active?'拉取中':'拉取音色';
+ }
  function updateMore(){ $('voiceNext').hidden=site!=='fish'||!more }
  function show(provider){
    if(!provider)return;
@@ -149,34 +154,32 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
    $('voiceApp').hidden=key!=='doubao';
    $('voiceFish').hidden=$('voiceFilters').hidden=site!=='fish';
    $('voiceKey').placeholder=key==='doubao'&&keys.appId?'Access Token':labelOf(site)+' API Key';
-   $('voiceStatus').textContent=site==='fish'&&!lists.fish.length?'待拉取':lists[key].length+' 项';
    renderCatalog();
-   $('voiceFetch').disabled=$('voiceNext').disabled=false;
+   setPulling(false);
    updateMore();
  }
  async function fetchVoices(next=false){
    pull?.abort();pull=new AbortController();
    const {signal}=pull,key=channel(site),number=next?page+1:1;
-   $('voiceFetch').disabled=$('voiceNext').disabled=true;
-   $('voiceStatus').textContent='正在拉取…';
+   setPulling(true);
    try{
      const data=await voiceList(site,keyFor(site),signal,{page:number,scope:$('voiceScope').value,query:$('voiceQuery').value,
        model:modelFor(site),proxy:routeFor(site)==='proxy',headers});
      signal.throwIfAborted();
-     if(!data.items.length){$('voiceStatus').textContent='没有匹配音色，已保留原选择';more=false;updateMore();return}
+     if(!data.items.length){say('没有匹配音色，已保留原选择');more=false;updateMore();return}
      // A partial public documentation response must not wipe the built-in choices.
      lists[key]=[...new Map([...(next?lists[key]:stock[key]),...data.items])];
      if(key==='fish'){fishScope=$('voiceScope').value;page=number;more=!!data.more;updateMore()}
      renderCatalog();
      for(const role of Object.keys(roles))if(channel(serviceFor(role))===key&&(role!=='narrator'||$('narratorId').hidden))fill(role);
-     $('voiceStatus').textContent='已拉取 '+data.items.length+(data.items.length!==lists[key].length?' · 共 '+lists[key].length:'');
+     say(labelOf(site)+' · 已拉取 '+data.items.length+' 个音色');
      if(channel(site)===key&&!$('voices').hidden)$('voiceFetch').scrollIntoView?.({block:'nearest'});
    }catch(e){
      if(!signal.aborted){
        const msg=e.name==='TypeError'?'连接或跨域受限，可检查酒馆代理':e.message;
-       $('voiceStatus').textContent=msg+(key!=='fish'?'，仍可用内置音色':'');
+       say(msg+(key!=='fish'?'，仍可用内置音色':''));
      }
-   }finally{if(!signal.aborted)$('voiceFetch').disabled=$('voiceNext').disabled=false}
+   }finally{if(!signal.aborted)setPulling(false)}
  }
  for(const [role,label] of Object.entries(roles)){
    const service=$(role+'Service');
@@ -218,7 +221,7 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
  $('voiceKey').oninput=()=>{
    pull?.abort();keys[channel(site)]=$('voiceKey').value.trim();changed(true);
    if(site==='fish'){lists.fish=[];more=false;delete browsing.fish;show(site);for(const r of Object.keys(roles))if(serviceFor(r)==='fish')fill(r)}
-   $('voiceFetch').disabled=$('voiceNext').disabled=false;updateMore();
+   setPulling(false);updateMore();
  };
  $('voiceAppId').value=keys.appId||'';
  $('voiceAppId').oninput=()=>{keys.appId=$('voiceAppId').value.trim();changed(true);show(site)};
