@@ -1515,7 +1515,7 @@ test('小鸡图标统一，日夜配色下各分页可用，缩小播放图标�
  assert.equal(await el('main').locator('h1').textContent(),name);
  assert.equal(await el('enabled').locator('..').textContent(),'启用'+name);
  const art=await el('orb').locator('svg').evaluate(v=>v.outerHTML);
- assert.equal(art,await page.locator('#guji-gramophone-open svg').evaluate(v=>v.outerHTML));
+ assert.equal(art,await page.locator('#guji-gramophone-open .radio-mark svg').evaluate(v=>v.outerHTML));
  await el('orb').tap();
  assert.equal(art,await page.locator('#guji-gramophone .brand svg').evaluate(v=>v.outerHTML));
  assert.ok(await el('queue').locator('.tape').isVisible());
@@ -1742,4 +1742,67 @@ test('本轮声音替换同类素材，刷新仍用新素材，素材库条目�
  assert.match(await el('list').textContent(),/风铃/);
  await page.locator('[data-tab=sounds]').tap();
  assert.match(await el('libraryCount').textContent(),/共 2 条/);
+}));
+
+test('扩展入口与咕叽系列统一，展示版本、图标圆底，键盘也能打开',()=>withPanel(async(page,el)=>{
+ const entry=page.locator('#extensions_settings2 > .guji-entry > .inline-drawer > #guji-gramophone-open');
+ const {version}=createRequire(import.meta.url)('../manifest.json');
+ assert.equal(await entry.locator('small').textContent(),'v'+version);
+ assert.equal((await entry.boundingBox()).height,48);
+ const mark=entry.locator('.radio-mark');
+ assert.equal((await mark.boundingBox()).width,42);
+ assert.equal(await mark.evaluate(v=>getComputedStyle(v).borderRadius),'50%');
+ for(const key of ['Enter','Space']){
+   await entry.press(key);await el('layer').waitFor({state:'visible'});
+   await el('close').tap();await el('layer').waitFor({state:'hidden'});
+ }
+}));
+
+test('浅杏色仅点缀配音、素材库、设置，窄屏角色名与音色分行，规则另设一栏',()=>withPanel(async(page,el)=>{
+ await page.setViewportSize({width:320,height:720});
+ await page.evaluate(()=>{SillyTavern.getContext().name2='超长的角色名字'.repeat(4)});
+ await el('orb').tap();
+ for(const night of [false,true]){
+   if(night)await el('theme').tap();
+   assert.equal(await el('player').locator('.apricot').count(),0);
+   for(const tab of ['settings','sounds','voices']){
+     await page.locator('[data-tab='+tab+']').tap();
+     const heads=await el(tab).evaluate(v=>[...v.querySelectorAll('.card > .section-head,.card > summary')].map(h=>{
+       const css=getComputedStyle(h);
+       return [css.backgroundImage,parseFloat(css.fontSize)];
+     }));
+     assert.ok(new Set(heads.map(([color])=>color)).size>=2,tab);
+     assert.ok(heads.every(([,size])=>size<=14),tab);
+   }
+ }
+ await el('voiceCatalog').selectOption('白桦');await el('addCast').tap();
+ assert.equal(await el('castCount').textContent(),'1 个音色');
+ assert.equal(await el('castList').locator('label input').count(),2);
+ const name=await el('castScope').boundingBox(),top=await el('castCard').locator('h3').boundingBox();
+ assert.ok(name.y>=top.y+top.height&&name.y+name.height<=(await el('castList').boundingBox()).y);
+ assert.ok(name.x<top.x+top.width/3);
+ assert.ok(await el('castCard').evaluate(v=>v.nextElementSibling.id==='castRuleCard'));
+ assert.ok(await el('pages').evaluate(v=>v.scrollWidth<=v.clientWidth));
+}));
+
+test('角色匹配规则放大后可取消、保存、清空，刷新保留且换卡不串写',()=>withPanel(async(page,el)=>{
+ const open=async()=>{await el('orb').tap();await page.locator('[data-tab=voices]').tap()};
+ const change=id=>page.evaluate(id=>{SillyTavern.getContext().characterId=id;hooks.CHAT_CHANGED()},id);
+ const rules=el('castRules'),more=el('expandCastRules'),draft=el('castRulesDraft');
+ const text='阿宁用茉莉。\n其他人按语气分配。';
+ await open();await rules.fill('原规则');
+ await more.tap();assert.equal(await draft.inputValue(),'原规则');
+ await draft.fill('临时修改');await el('editorCancel').tap();
+ assert.equal(await rules.inputValue(),'原规则');
+ await more.tap();await draft.fill(text);await el('editorSave').tap();
+ assert.equal(await rules.inputValue(),text);
+ await page.reload();await open();
+ assert.equal(await rules.inputValue(),text);
+ await more.tap();await draft.fill('不应写入新角色');
+ await change(2);await el('editorSave').tap();
+ assert.match(await el('editorError').textContent(),/角色或规则已变化/);
+ await el('editorCancel').tap();assert.equal(await rules.inputValue(),'');
+ await change(1);assert.equal(await rules.inputValue(),text);
+ await more.tap();await draft.fill('');await el('editorSave').tap();
+ await page.reload();await open();assert.equal(await rules.inputValue(),'');
 }));

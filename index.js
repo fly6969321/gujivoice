@@ -261,7 +261,7 @@ function init(){
    view={id:goal.id,valid:goal.valid,result,book:goal.book,lines,sounds,total:goal.book.total,reports:new Map(),durations:new Map()};
    timeline();
  }
- bindEditors({$,assets:()=>bank.assets,
+ bindEditors({$,assets:()=>bank.assets,editCastRules:()=>voices.editCastRules(),
    getPlan(){
      const snapshot=view;
      if(!snapshot)return;

@@ -42,6 +42,7 @@ export const deckNotes=`<svg class="deck-notes" viewBox="0 0 28 23" aria-hidden=
 </svg>`;
 
 const paths={
+ person:'M15.5 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0ZM5 20a7 6 0 0 1 14 0',
  expand:'M4 10V4h6M14 20h6v-6M4 4l6.4 6.4M20 20l-6.4-6.4',
  play:'M7 5.8Q7 3.8 8.8 4.9L19.2 11Q21 12 19.2 13L8.8 19.1Q7 20.2 7 18.2Z',
  pause:'M8.5 5.5v13m7-13v13',stop:'M7 5.8h10q1.2 0 1.2 1.2v10q0 1.2-1.2 1.2H7q-1.2 0-1.2-1.2V7q0-1.2 1.2-1.2Z',

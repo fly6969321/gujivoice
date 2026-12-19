@@ -233,23 +233,28 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
  function renderCast(){
    const box=$('castList'),items=activeCast();
    box.replaceChildren();
-   $('castHint').textContent=items.length?'填角色名可固定音色，留空由副 API 分配。选「仅音色表」会跳过未匹配的台词。':'在上方选音色加入。空表时副 API 可从默认台词服务的可用列表选角。';
+   $('castCount').textContent=items.length+' 个音色';
+   $('castHint').textContent=items.length?'填角色名可固定音色，留空由副 API 分配。选「仅音色表」会跳过未匹配的台词。':'在上方选好音色，点「加入音色表」。空表时副 API 可从默认台词音色中选角。';
    for(const item of items){
      const block=document.createElement('div'),row=document.createElement('div'),title=document.createElement('strong');
      block.className='voice-row';row.className='row';
-     title.textContent=item.name+' · '+labelOf(item.provider);
-     row.append(title);block.append(row);
+     const info=document.createElement('div'),service=document.createElement('small');
+     info.className='cast-voice';
+     title.textContent=item.name;service.textContent=labelOf(item.provider);
+     info.append(title,service);row.append(info);block.append(row);
      const play=document.createElement('button'),remove=document.createElement('button');
-     play.textContent='试听';remove.textContent='移除';
+     play.textContent='试听';play.className='listen';
+     remove.textContent='移除';remove.className='remove';
      play.onclick=guard(()=>listen(item.provider,item.voice,item.name,lines.dialogue,play));
      remove.onclick=()=>{roster=roster.filter(v=>v!==item);saveCast();renderCast()};
      row.append(play,remove);
-     for(const [field,tip] of [['characters','角色名、别称（用顿号分隔）'],['description','音色特点（可选）']]){
-       const el=document.createElement('input');
+     for(const [field,name,tip] of [['characters','角色名','名字、别称用顿号分隔'],['description','音色特点','可选，如温柔、低沉']]){
+       const label=document.createElement('label'),el=document.createElement('input');
+       label.textContent=name;
        el.placeholder=tip;el.value=item[field]||'';
-       el.setAttribute('aria-label',item.name+' · '+tip);
+       el.setAttribute('aria-label',item.name+' · '+name);
        el.oninput=()=>{item[field]=el.value;saveCast()};
-       block.append(el);
+       label.append(el);block.append(label);
      }
      box.append(block);
    }
@@ -258,12 +263,12 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
    const c=ctx(),avatar=c.characters?.[c.characterId]?.avatar;
    const id=c.groupId!=null?['group',c.groupId]:avatar?['card',avatar]:['character',c.characterId??c.chatId??c.getCurrentChatId?.()];
    const key='.cast.'+hash(JSON.stringify(id));
+   $('castScope').textContent=c.groupId!=null?'当前群聊':c.name2||c.characters?.[c.characterId]?.name||'当前角色卡';
    if(cardKey===key)return;
    cardKey=key;
    const data=read('localStorage',cardKey);
    roster=Array.isArray(data.items)?data.items.filter(v=>v?.voice&&Object.hasOwn(providers,v.provider)):[];
    rules=$('castRules').value=data.rules||'';
-   $('castScope').textContent=c.groupId!=null?'当前群聊':c.name2||'当前角色卡';
    renderCast();
  }
  function saveCast(){
@@ -272,6 +277,17 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
    catch{say('无法保存角色音色表，本次打开期间仍可使用')}
  }
  $('castRules').oninput=()=>{rules=$('castRules').value;saveCast()};
+ function editCastRules(){
+   refresh();
+   const owner=cardKey,original=rules;
+   return {value:original,save(value){
+     refresh();
+     if(owner!==cardKey||rules!==original)throw Error('角色或规则已变化，请重新打开编辑框');
+     if(value===original)return;
+     $('castRules').value=rules=value;
+     saveCast();
+   }};
+ }
  $('addCast').onclick=()=>{
    refresh();
    const voice=catalog.value;
@@ -340,7 +356,7 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
  refresh();
  show(settings.narrator||settings.dialogue||'mimo');
  const enabled=()=>settings.enabled&&$('voiceOn').checked&&!!(settings.narrator||settings.dialogue||settings.rosterOnly);
- return {refresh,enabled,
+ return {refresh,enabled,editCastRules,
    options(floor){
      if(!enabled())return null;
      const opts={};

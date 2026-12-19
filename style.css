@@ -1,8 +1,31 @@
-#guji-gramophone-open { display:flex!important;align-items:center!important;gap:8px!important;padding:5px 9px!important;width:100%!important;min-height:38px!important;border:0!important;background:transparent!important;color:inherit!important;cursor:pointer!important;font-size:1em!important;text-align:left!important; }
-#guji-gramophone-open svg{width:28px!important;height:28px!important}
-#guji-gramophone-open,#guji-gramophone{--guji-radio-font:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
-#guji-gramophone-open strong{flex:1;font-family:var(--guji-radio-font)!important}
-#guji-gramophone-open span{font-size:21px;line-height:1}
+/* Use the series drawer layout. The player itself keeps the device UI font. */
+#guji-gramophone-entry{margin-bottom:6px!important}
+#guji-gramophone-entry .inline-drawer-header{
+ position:relative;display:flex;align-items:center;justify-content:space-between;box-sizing:border-box;
+ gap:6px;padding:2px 5px;border:1px solid #9e837448;border-bottom-color:#9e83745c;border-radius:10px;
+ background:#fffcf5ec;color:#50413e;text-shadow:none;cursor:pointer;touch-action:manipulation;
+ font-family:"DrawGen Round","DrawGen Common","DrawGen Extended",system-ui,sans-serif
+}
+@media(prefers-color-scheme:dark){
+ html:not([data-sdg-theme="day"]) #guji-gramophone-entry .inline-drawer-header{background:#413c43ed;color:#fff7f1;border-color:#ebd4cb52}
+}
+html[data-sdg-theme="night"] #guji-gramophone-entry .inline-drawer-header{background:#413c43ed;color:#fff7f1;border-color:#ebd4cb52}
+#guji-gramophone-open:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+#guji-gramophone-open>b{
+ display:flex;align-items:center;flex:1;min-width:0;gap:7px;white-space:nowrap;text-shadow:none;
+ color:inherit;font-family:inherit;font-size:15px;font-weight:700;line-height:1.25
+}
+#guji-gramophone-open strong{color:inherit;font:inherit}
+#guji-gramophone-open small{font:400 11px/1 "DrawGen Round",system-ui,sans-serif;color:inherit;opacity:.85;overflow:hidden;text-overflow:ellipsis}
+#guji-gramophone-open .radio-mark{
+ display:inline-grid!important;place-items:center;flex:none;box-sizing:border-box!important;
+ width:42px!important;height:42px!important;padding:2px!important;background:#fffaf0!important;
+ border:1px solid #e5ddd1!important;border-radius:50%!important
+}
+#guji-gramophone-open .radio-mark svg{display:block;width:36px!important;height:36px!important;pointer-events:none}
+#guji-gramophone-open .radio-arrow{display:inline-grid;place-items:center;flex:0 0 24px;height:24px;color:inherit}
+#guji-gramophone-open .radio-arrow svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+#guji-gramophone{--guji-radio-font:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
 #guji-gramophone{position:fixed!important;inset:0!important;z-index:2147482000!important;pointer-events:none!important;display:block!important;background:none!important;}
 #chat.guji-double-tap .mes_text{touch-action:manipulation}
 /* Native text ranges preserve the layout and leave the message DOM intact. */
