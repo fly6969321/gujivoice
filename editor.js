@@ -79,7 +79,7 @@ function editSound(parent,{cue,anchor,end},assets,report){
  const level=element('label','音量','slider'),out=element('output');
  const gain=control('input',label+'音量');
  gain.type='range';gain.min=0;gain.max=100;
- gain.value=Math.round((cue.gain??.8)*100);
+ gain.value=Math.round((cue.gain??1)*100);
  const initial=gain.value;
  gain.oninput=()=>{out.textContent=gain.value+'%';gain.style.setProperty('--value',out.textContent)};
  gain.oninput();level.append(gain,out);box.append(level);

@@ -6,6 +6,8 @@ import assert from 'node:assert/strict';
 import {Player} from '../player.js';
 import {Narration} from '../narration.js';
 import {measure} from '../library.js';
+import {mixOutput} from '../acoustics.js';
+import {story} from '../score.js';
 const {OfflineAudioContext}=createRequire(import.meta.url)('node-web-audio-api');
 const rate=44100;
 function rms(a,start=0,end=a.length/rate){
@@ -60,4 +62,52 @@ test('只有台词压低底声，连读不回弹，结束后恢复当前设置�
  check(1,1.35,.7);check(2,1.35,.8*.35);
  check(2,1.96,.5*.35);check(2,2.01,.5*.35);check(2,2.99,.5*.35);
  check(0,3.6,.3);check(2,3.6,.5);
+});
+
+// Decode a known fixture through the same preparation path as a TTS response.
+// Render one channel at a time so dialogue ducking is never mixed into the comparison.
+async function channelLevel(kind,input,channels=1,volume=100,manual=1){
+ const ac=new OfflineAudioContext(2,rate,rate),buffer=ac.createBuffer(channels,rate,rate);
+ for(let i=0;i<channels;i++){
+   const data=buffer.getChannelData(i);
+   for(let k=0;k<data.length;k++)data[k]=input*Math.SQRT2*Math.sin(2*Math.PI*440*k/rate);
+ }
+ const speech=['narrator','dialogue'].includes(kind);
+ const cfg={master:100,[speech?kind+'Volume':kind]:volume,[kind+'In']:.05,[kind+'Out']:.05};
+ const player=new Player(cfg,null,()=>{});
+ const bus=ac.createGain();
+ player.ac=ac;player.buses[kind]=bus;
+ bus.gain.value=player.level(kind);bus.connect(mixOutput(ac));
+ if(speech){
+   const book=story([kind==='dialogue'?'“嗨。”':'嗨。']);
+   ac.decodeAudioData=async()=>buffer;
+   const track=new Narration(book,{[kind]:{},buses:player.buses,mix:cfg,byParagraph:true,
+     first:{start:0,text:'嗨。',ready:Promise.resolve(new ArrayBuffer(1))}},ac,new AbortController().signal,0,assert.fail);
+   await track.prepareRange(0,book.total,()=>{});
+   track.schedule(track.pending.get(0),0);
+ }else{
+   player.source({kind,gain:manual},{...measure(buffer,kind),item:{preset:true,volume:20}},kind!=='fx');
+ }
+ return rms((await ac.startRendering()).getChannelData(0),.3,.8);
+}
+test('相同滑杆时五路输出一致，不受单声道、录音电平、素材包默认音量影响',async t=>{
+ const kinds=['music','ambient','fx','narrator','dialogue'];
+ let reference;
+ for(const input of [.04,.2]){
+   const levels=[];
+   for(const kind of kinds)for(const n of [1,2])levels.push(await channelLevel(kind,input,n));
+   t.diagnostic('input '+input+' '+levels.map(x=>x.toFixed(5)).join(' '));
+   assert.ok(levels[0]>.05);
+   assert.ok(Math.max(...levels)-Math.min(...levels)<.0001);
+   if(input===.04)reference=levels[0];
+   else assert.ok(Math.abs(reference-levels[0])<.0001);
+ }
+});
+test('单条音量和滑杆在校准之后生效，音量为零保持静音',async()=>{
+ const manual=await channelLevel('music',.2,2,100,.5);
+ const slider=await channelLevel('music',.2,2,50);
+ assert.ok(Math.abs(manual-slider)<.0001);
+ assert.ok(slider>0&&slider<await channelLevel('music',.2,2));
+ assert.equal(await channelLevel('fx',.2,1,100,0),0);
+ assert.equal(await channelLevel('dialogue',.2,1,0),0);
 });

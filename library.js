@@ -1,3 +1,4 @@
+import {analyzeLevel} from './levels.js';
 import {excerpt,checkTransient} from './excerpt.js';
 import {selection,selectedBuffer,waveBytes} from './trim.js';
 import {fitScore,bestLocal,soundKey,oneClap} from './fit.js';
@@ -303,19 +304,10 @@ export async function search(kind,query,cfg,signal,manual=false,onStatus){
  return result;
 }
 export function measure(buffer,kind) {
- const data=buffer.getChannelData(0);
- let sq=0,count=0,clip=0,peak=0,first=-1;
- const stride=Math.max(1,Math.floor(data.length/450000));
- for(let k=0;k<data.length;k+=stride){
-  const a=Math.abs(data[k]);
-  peak=Math.max(peak,a);sq+=a*a;count++;
-  if(a>=.9999)clip++;
-  if(first===-1&&a>.005)first=k;
- }
- const rms=Math.sqrt(sq/count);
+ const {scale,rms,peak,clipped,first}=analyzeLevel(buffer);
  if(!Number.isFinite(rms)||rms<.00012||peak<.002)throw Error('接近静音');
- if(clip/count>.012)throw Error('削波过多');
- return {buffer,scale:Math.min(3,.87/peak,(kind==='fx'?.12:.093)/rms),offset:kind==='fx'?Math.max(0,first/buffer.sampleRate-.025):0};
+ if(clipped>.012)throw Error('削波过多');
+ return {buffer,scale,offset:kind==='fx'?Math.max(0,first/buffer.sampleRate-.025):0};
 }
 export class Bank{
  constructor(cfg){
@@ -403,7 +395,7 @@ export class Bank{
    const same=this.visible.find(i=>i.trim&&audioKey(i)===audioKey(item)&&i.trim.start===start&&i.trim.end===end);
    if(same)throw Error('已收录相同选段 · '+same.name);
    const wave=waveBytes(buffer,bounds);
-   const trim={start,end,fromSource:!wave,scale:clip.scale};
+   const trim={start,end,fromSource:!wave};
    const keys=[...new Set([...(item.keys||[]),item.name])];
    return this.add({...item,name,keys,duration,trim},wave||bytes);
  }
@@ -514,8 +506,8 @@ export class Bank{
      buffer=selectedBuffer(buffer,selection(buffer,start,Math.min(end,buffer.duration)),ac);
    }
    checkLength(item.kind,buffer.duration);
-   // A hand-picked quiet passage must retain its preview level and lead-in.
-   const clip=item.trim?{buffer,scale:item.trim.scale,offset:0}:measure(buffer,item.kind);
+   // Measure the actual selection, retaining the chosen lead-in. Older trim.scale values referred to the entire file.
+   const clip=item.trim?{buffer,scale:analyzeLevel(buffer).scale,offset:0}:measure(buffer,item.kind);
    return {...clip,item,...(keep?{bytes}:{})};
  }
  // Canceled stories must not use up future request slots.

@@ -1693,6 +1693,7 @@ test('唱片与三个按钮在同一行，空闲无说明，混音默认收起�
  assert.equal(await el('playInfo').isVisible(),false);
  assert.doesNotMatch(await el('player').textContent(),/等你翻开故事|随正文播放纯音乐|尚未开始|实时调节/);
  const fold=el('mixer').locator(':scope > summary');
+ for(const id of ['narratorVolume','dialogueVolume','music','ambient','fx'])assert.equal(await el(id).inputValue(),'85');
  for(const width of [320,375,430]){
    await page.setViewportSize({width,height:780});
    const boxes=await Promise.all(['disc','redo','play','stop'].map(id=>el(id).boundingBox()));
@@ -1853,6 +1854,7 @@ test('放大本轮声音可调整音量和联网搜索词，楼层变化后旧�
  await menuAction(page,el,'menuStart',1);await page.waitForFunction(()=>started.length>0);
  await el('orb').tap();await el('expandQueue').tap();
  const body=el('editorBody'),term=body.locator('input[aria-label="环境音英文搜索词"]'),gain=body.locator('input[type=range]');
+ assert.equal(await gain.inputValue(),'100');
  await term.fill('light drizzle');await gain.fill('31');await el('editorSave').tap();
  await el('editor').waitFor({state:'hidden'});
  await el('redo').tap();await page.waitForFunction(()=>started.length>1);
@@ -2616,4 +2618,38 @@ test('手机斜体心声保留格式线索，和说出口的同一句用同一�
  await page.locator('[data-tab=player]').tap();await el('fresh').tap();await ended(10);
  assert.deepEqual(speech.slice(8),[speech[0],speech[2]]);
  assert.equal(prompts.at(-1).plan.cast,undefined);assert.equal(prompts.at(-1).plan.paragraphs[0].italics,undefined);
+}));
+
+test('旧自动方案取消额外衰减，手动单条音量和五路滑杆重播后保留',()=>withPanel(async(page,el)=>{
+ await el('orb').tap();
+ const sliders={music:79,ambient:61,fx:48,narratorVolume:0,dialogueVolume:72};
+ await el('mixer').locator(':scope > summary').tap();
+ for(const [id,value] of Object.entries(sliders)){
+   await el(id).fill(String(value));await el(id).dispatchEvent('change');
+ }
+ await page.locator('[data-tab=sounds]').tap();
+ const content='SFX_敲门=https://guji.test/audio/knock.mp3';
+ await el('packInput').setInputFiles({name:'声音.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({content}))});
+ await el('packLink').tap();await el('packStatus').filter({hasText:'新增 1'}).waitFor();
+ const play=async()=>{
+   await page.locator('[data-tab=player]').tap();await el('play').tap();
+   await page.waitForFunction(()=>GujiGramophone.getProgress().state==='playing');
+   await el('orb').tap();await el('expandQueue').tap();
+ };
+ await play();
+ const gain=el('editorBody').getByLabel('动作音音量').first();
+ assert.equal(await gain.inputValue(),'100');
+ await page.evaluate(async()=>{
+   const {Bank}=await import('/library.js');
+   const bank=new Bank({scope:JSON.parse(localStorage.preferences).scope,mb:10});
+   await bank.init();
+   const [key]=await bank.planKeys(),stored=await bank.getScore(key);
+   stored.plan[0].gain=.15;await bank.saveScore(key,stored);
+ });
+ await page.reload();await el('orb').tap();await play();
+ assert.equal(await gain.inputValue(),'100');
+ await gain.fill('28');await el('editorSave').tap();await el('editor').waitFor({state:'hidden'});
+ await page.reload();await el('orb').tap();await play();
+ assert.equal(await gain.inputValue(),'28');
+ for(const [id,value] of Object.entries(sliders))assert.equal(await el(id).inputValue(),String(value));
 }));

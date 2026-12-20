@@ -1,7 +1,7 @@
 import {within} from './deadline.js';
 import {Narration} from './narration.js';
 import {soundKey} from './fit.js';
-import {route,timing,buzz} from './acoustics.js';
+import {route,timing,buzz,mixOutput} from './acoustics.js';
 import {finalBeds,clamp} from './score.js';
 export const keyOf=c=>{
  const key=c.id==='net'?soundKey(c):c.id;
@@ -33,8 +33,7 @@ export class Player{
  async unlock(signal){
    if(!this.ac){
     const a=this.ac=new AudioContext();
-    const comp=a.createDynamicsCompressor();
-    comp.threshold.value=-12;comp.ratio.value=5;comp.connect(a.destination);
+    const comp=mixOutput(a);
     // Independent of the user's mix, so moving a slider during dialogue
     // also sets the level that returns once the line has finished.
     const bed=this.bed=a.createGain();
@@ -72,7 +71,7 @@ export class Player{
    if(src.loop&&!loop)src.loopStart=clip.offset;
    const start=a.currentTime+(loop?0:c.delay||0);
    const {vol,pan,disconnect}=route(a,src,this.buses[bus],c,this.cfg,start,len);
-   const level=clip.scale*c.gain*(clip.item?.volume??100)/100;
+   const level=clip.scale*(c.gain??1);
    vol.gain.value=0;
    fade(vol.gain,level,start,Math.min(timing(this.cfg,bus+'In'),loop?8:len*.4));
    if(!loop&&vol.gain.setValueAtTime){
@@ -105,7 +104,7 @@ export class Player{
      const prev=this.loops[kind],c=wanted[kind],key=c&&keyOf(c);
      if(prev&&key&&keyOf(prev.c)===key&&['spatial','room','filter','pan'].every(k=>prev.c[k]===c[k])){
        if(prev.c!==c){
-         fade(prev.vol.gain,prev.clip.scale*c.gain*(prev.clip.item?.volume??100)/100,this.ac.currentTime,.5);
+         fade(prev.vol.gain,prev.clip.scale*(c.gain??1),this.ac.currentTime,.5);
          prev.c=c;
        }
        continue;

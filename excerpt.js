@@ -1,3 +1,4 @@
+import {analyzeLevel} from './levels.js';
 import {oneClap} from './fit.js';
 
 // Per-event edit decisions never modify a recording in the library.
@@ -109,13 +110,10 @@ export function excerpt(cue,clip,ac){
  const length=Math.min(buffer.length-from,Math.ceil(seconds*rate));
  if(!ac.createBuffer||!(length>0))return clip;
  const slice=ac.createBuffer(buffer.numberOfChannels,length,rate);
- let peak=0,sq=0;
  for(let ch=0;ch<buffer.numberOfChannels;ch++){
-   const samples=buffer.getChannelData(ch).subarray(from,from+length);
-   slice.getChannelData(ch).set(samples);
-   for(let k=0;k<length;k++){const n=samples[k];peak=Math.max(peak,Math.abs(n));sq+=n*n}
+   slice.getChannelData(ch).set(buffer.getChannelData(ch).subarray(from,from+length));
  }
+ const {scale,peak}=analyzeLevel(slice);
  if(peak<.0002&&!explicit)throw Error('片段接近静音');
- const rms=Math.sqrt(sq/(buffer.numberOfChannels*length));
- return {...clip,buffer:slice,scale:Math.min(3,.87/peak,.12/rms),offset:0,startSec:from/rate};
+ return {...clip,buffer:slice,scale,offset:0,startSec:from/rate};
 }

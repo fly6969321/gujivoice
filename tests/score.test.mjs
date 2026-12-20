@@ -32,3 +32,18 @@ test('正文清洗和接口路径',()=>{
 test('拒绝静音或高削波样本',()=>{
  for(const volume of [0,1])assert.throws(()=>measure({getChannelData:()=>new Float32Array(3000).fill(volume),sampleRate:24000},'fx'));
 });
+
+test('副 API 和本地安排音轨都不代调音量，保留字位、远近与时长',()=>{
+ const book=story(['有人敲门，雨声没停。']);
+ const cues=parsePlan({cues:[
+   {line:1,kind:'music',id:'still',gain:.11},
+   {line:1,kind:'ambient',id:'rain',gain:.35,volume:12},
+   {line:1,kind:'fx',word:'敲门',id:'knock',gain:.2,pan:-.4,seconds:1.5,spatial:'far'}
+ ]},book,catalogue,false);
+ for(const plan of [cues,offline(book,{},catalogue)]){
+   assert.equal(plan.length,3);
+   assert.ok(plan.every(c=>c.gain===1));
+ }
+ const effect=cues.find(c=>c.kind==='fx');
+ assert.deepEqual([effect.at,effect.pan,effect.seconds,effect.spatial],[2,-.4,1.5,'far']);
+});

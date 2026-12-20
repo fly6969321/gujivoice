@@ -33,7 +33,7 @@ test('超大 WAV 改为保存本地源数据与范围，播放只解出选段，
  const item={name:'轻拍',id:'test',kind:'fx',trim:{start:2,end:8,fromSource:true,scale:1.24}};
  const bank=Object.assign(Object.create(Bank.prototype),{db:async()=>new ArrayBuffer(32)});
  const clip=await bank.read(item,ac,new AbortController().signal);
- assert.equal(clip.buffer.duration,6);assert.equal(clip.offset,0);assert.equal(clip.scale,1.24);
+ assert.equal(clip.buffer.duration,6);assert.equal(clip.offset,0);assert.ok(Math.abs(clip.scale-.6)<1e-6); // Re-measure the cut, not the old full-file scale.
  assert.deepEqual(clip.buffer.getChannelData(0),selectedBuffer(buffer,range,ac).getChannelData(0));
  assert.equal(excerpt({id:'test',kind:'fx',seconds:1},clip,ac),clip);
 });

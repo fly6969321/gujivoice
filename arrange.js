@@ -44,7 +44,7 @@ function readTags(raw,book){
      const end=literal(fields.regex_end);
      list.push({kind,id:fields.src,at,until:end?anchor(book,end,0,at+1):undefined,
        wait:block[1].toLowerCase()==='sfx_wait',spatial:preset(fields.spatial,directions),
-       room:preset(fields.ir_description,rooms),gain:fields.volume===undefined?.8:Number(fields.volume)/100});
+       room:preset(fields.ir_description,rooms),gain:fields.volume===undefined?1:Number(fields.volume)/100});
    }
  }
  if(!list.length)throw Error('未识别到 Music、Ambiance、SFX 或 SFX_WAIT 标签');
@@ -66,7 +66,7 @@ export function normalizeCue(raw,book,assets,online){
    if(!item)throw Error('素材库中没有匹配的「'+String(id||'未选素材')+'」');
    id=item.id;
  }
- const cue={kind,id,line,at,q,gain:clamp(raw.gain,0,1,.8),pan:clamp(raw.pan,-1,1,0),...attributes(raw)};
+ const cue={kind,id,line,at,q,gain:clamp(raw.gain,0,1,1),pan:clamp(raw.pan,-1,1,0),...attributes(raw)};
  if(Number.isInteger(raw.anchorLength)&&raw.anchorLength>0)cue.anchorLength=Math.min(raw.anchorLength,book.total-at);
  if(net&&validTraits(raw.traits))cue.traits=validTraits(raw.traits);
  if(!stop&&kind!=='fx'&&(raw.until!=null||raw.endLine!=null)){

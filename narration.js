@@ -1,3 +1,4 @@
+import {analyzeLevel} from './levels.js';
 import {timing} from './acoustics.js';
 import {within} from './deadline.js';
 import {synthesize} from './speech.js';
@@ -85,6 +86,8 @@ export class Narration{
      try{buffer=await within(signal,10000,'语音解码超时',()=>this.ac.decodeAudioData(bytes))}catch{throw Error('浏览器无法解码返回的语音')}
      signal.throwIfAborted();
      if(!buffer?.duration)throw Error('返回的语音为空');
+     // Measure before scheduling, so a run of queued sentences stays gapless.
+     state.scale=buffer.getChannelData?analyzeLevel(buffer).scale:1;
      state.buffer=buffer;
      if(start===s.start)this.durations.set(start,buffer.duration);
    }).catch(e=>{
@@ -121,12 +124,14 @@ export class Narration{
    const duration=src.buffer.duration;
    const fadeIn=mix&&Math.min(duration*.48,timing(mix,role+'In'));
    const fadeOut=mix&&Math.min(duration*.48,timing(mix,role+'Out'));
-   if(fadeIn||fadeOut){
+   const scale=state.scale??1;
+   if(fadeIn||fadeOut||scale!==1){
      // Each queued sentence gets its own envelope. The shared role bus stays live.
      const envelope=this.ac.createGain(),gain=envelope.gain;
+     gain.value=scale;
      src.connect(envelope);envelope.connect(bus);
-     if(fadeIn){gain.setValueAtTime(0,at);gain.linearRampToValueAtTime(1,at+fadeIn)}
-     if(fadeOut){gain.setValueAtTime(1,at+duration-fadeOut);gain.linearRampToValueAtTime(0,at+duration)}
+     if(fadeIn){gain.setValueAtTime(0,at);gain.linearRampToValueAtTime(scale,at+fadeIn)}
+     if(fadeOut){gain.setValueAtTime(scale,at+duration-fadeOut);gain.linearRampToValueAtTime(0,at+duration)}
      src.onended=()=>envelope.disconnect();
    }else src.connect(bus);
    state.at=at;src.start(at);

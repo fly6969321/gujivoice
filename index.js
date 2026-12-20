@@ -9,7 +9,8 @@ import {trimEditor} from './trim.js';
 import {mount,icon,placeReadMenu,title} from './panel.js';
 import {Bank,search,measure,providers,sourceLabel,searchProvider,audioKey} from './library.js';
 import {sites,chosenSite,bindSites,siteKey,rateLimited} from './sites.js';
-import {route} from './acoustics.js';
+import {route,mixOutput} from './acoustics.js';
+import {analyzeLevel} from './levels.js';
 import {bindVoices} from './voice-panel.js';
 import {bindPacks,groupsOf} from './packs.js';
 import {extras,flags,texts,bindPreferences} from './preferences.js';
@@ -20,7 +21,7 @@ import {Player,keyOf,clipReport} from './player.js';
 
 const context=()=>globalThis.SillyTavern?.getContext?.();
 const moduleName='gujiGramophone';
-const defaults={...extras,controlsVersion:1,speed:60,readMode:'highlight',site:'',siteModels:{},music:34,ambient:29,fx:55,mb:100,auto:false,night:false,
+const defaults={...extras,controlsVersion:1,speed:60,readMode:'highlight',site:'',siteModels:{},music:85,ambient:85,fx:85,mb:100,auto:false,night:false,
  ai:false,net:false,useFs:true,useOv:true,disabledGroups:[],base:'',model:'',rules,hidden:[]};
 function messageNode(id){return document.querySelector('#chat .mes[mesid="'+id+'"] .mes_text')}
 function room(){
@@ -475,7 +476,10 @@ function init(){
      });
      signal.throwIfAborted();
      if(previous){
-       const result={replayKey,plan:previous.plan,speechEdits:previous.speechEdits,dialogues:cast?previous.dialogues:undefined,status:'已使用本楼记录（未发请求）'};
+       // Old automatic gains must not survive via the cache. Legacy edited
+       // records only have a floor-wide flag, so preserve their entire mix.
+       const plan=previous.edited?previous.plan:previous.plan.map(c=>({...c,gain:1}));
+       const result={replayKey,plan,speechEdits:previous.speechEdits,dialogues:cast?previous.dialogues:undefined,status:'已使用本楼记录（未发请求）'};
        present(goal,result,voice,beds);
        return result;
      }
@@ -663,7 +667,10 @@ function init(){
    el.oninput=()=>{
      cfg[k]=Number(el.value);setRange();
      if(['orbSize','hiAlpha'].includes(k))prefs.refresh();
-     if(['music','ambient','master','fx','narratorVolume','dialogueVolume'].includes(k))player.levels();
+     if(['music','ambient','master','fx','narratorVolume','dialogueVolume'].includes(k)){
+       player.levels();
+       if(preview&&previewBus)previewBus.gain.setTargetAtTime(player.level(previewKind),previewCtx.currentTime,.025);
+     }
    };
    el.onchange=guard(async()=>{persist();if(k==='mb'){await bank.prune();renderLibrary()}});
  }
@@ -740,6 +747,17 @@ function init(){
    renderLibrary();
    if(relaySaved&&soundSaved)say('已保存 · '+librarySource());
  });
+ let previewBus,previewKind;
+ function previewOutput(kind){
+   if(!previewBus){
+     previewBus=previewCtx.createGain();
+     previewBus.connect(mixOutput(previewCtx));
+   }
+   previewKind=kind;
+   previewBus.gain.cancelScheduledValues(0);
+   previewBus.gain.value=player.level(kind);
+   return previewBus;
+ }
  function endPreview(){
    preCtl?.abort();
    if(preview){preview.stop();preview=null}
@@ -762,8 +780,8 @@ function init(){
        const bytes=await fetchAudio(signal);signal.throwIfAborted();
        const buffer=await previewCtx.decodeAudioData(bytes);signal.throwIfAborted();
        const src=previewCtx.createBufferSource(),level=previewCtx.createGain();
-       src.buffer=buffer;level.gain.value=player.level(role);
-       src.connect(level).connect(previewCtx.destination);
+       src.buffer=buffer;level.gain.value=analyzeLevel(buffer).scale;
+       src.connect(level).connect(previewOutput(role));
        src.onended=()=>{if(preview===src){preview=null;reset();say('试听结束')}};
        preview=src;src.start();say('正在试听音色');
      }catch(e){if(!signal.aborted)reset();throw e}
@@ -781,7 +799,7 @@ function init(){
    const signal=audition();say('正在准备试听…');
    const clip=await bank.read(item,previewCtx,signal,true);signal.throwIfAborted();
    const src=previewCtx.createBufferSource(),gain=previewCtx.createGain();
-   src.buffer=clip.buffer;gain.gain.value=clip.scale*.48*cfg.master/100*(item.volume??100)/100;src.connect(gain).connect(previewCtx.destination);
+   src.buffer=clip.buffer;gain.gain.value=clip.scale;src.connect(gain).connect(previewOutput(item.kind));
    preview=src;
    if(item.preset){
      const duration=clip.buffer.duration-clip.offset;
@@ -808,11 +826,11 @@ function init(){
    }
    const ac=previewCtx,src=ac.createBufferSource(),start=ac.currentTime+(cue.delay||0);
    const seconds=Math.min(cue.seconds||12,clip.buffer.duration-clip.offset);
-   const graph=route(ac,src,ac.destination,cue,cfg,start,seconds);
+   const graph=route(ac,src,previewOutput(cue.kind),cue,cfg,start,seconds);
    src.buffer=clip.buffer;preview=src;
    const gain=graph.vol.gain;
    gain.value=0;
-   gain.linearRampToValueAtTime(clip.scale*cue.gain*(clip.item.volume??100)/100*player.level(cue.kind),start+.01);
+   gain.linearRampToValueAtTime(clip.scale*(cue.gain??1),start+.01);
    gain.setTargetAtTime(0,start+Math.max(.02,seconds-.12),.04);
    src.onended=()=>{graph.disconnect(preview!==src);if(preview===src){preview=null;say('试听结束')}};
    src.start(start,clip.offset,seconds);say('效果试听 · '+clip.item.name);
@@ -902,8 +920,8 @@ function init(){
    const signal=audition(),ac=previewCtx;
    const src=ac.createBufferSource(),gain=ac.createGain();
    src.buffer=clip.buffer;
-   gain.gain.value=clip.scale*.48*cfg.master/100*(clip.item.volume??100)/100;
-   src.connect(gain).connect(ac.destination);
+   gain.gain.value=analyzeLevel(clip.buffer,range).scale;
+   src.connect(gain).connect(previewOutput(clip.item.kind));
    src.onended=()=>{if(preview===src){preview=null;say('选段试听结束')}};
    src.start(0,range.start,range.duration);preview=src;
    watch(signal,ac,src);say('正在试听选段');

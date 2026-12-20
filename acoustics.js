@@ -52,6 +52,11 @@ const ramp=(p,a,b,t,d)=>{
    p.setValueAtTime(a,t);p.linearRampToValueAtTime(b,t+d);
  }else p.value=b;
 };
+export function mixOutput(ac){
+ const comp=ac.createDynamicsCompressor();
+ comp.threshold.value=-12;comp.ratio.value=5;comp.connect(ac.destination);
+ return comp;
+}
 export function route(ac,src,dest,cue,cfg,start,duration){
  const nodes=[],track=n=>(nodes.push(n),n);
  let tail=src,ring=0;
@@ -70,7 +75,9 @@ export function route(ac,src,dest,cue,cfg,start,duration){
    if(p.positionX){
      ramp(p.positionX,x,x2,start,moving);ramp(p.positionZ,z,z2,start,moving);p.positionY.value=y;
    }else p.setPosition(x,y,z);
- }else{
+ }else if(xyz||spatial&&hint){
+   // A centered StereoPanner attenuates mono clips by 3 dB relative to
+   // a mono voice routed directly to the mix. Bypass it when not panning.
    pan=add(ac.createStereoPanner());
    const side=xyz?Math.max(-1,Math.min(1,xyz[0])):spatial?hint:0;
    ramp(pan.pan,side,mode==='ltr'||mode==='rtl'?-side:side,start,moving);
