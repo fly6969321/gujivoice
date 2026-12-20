@@ -2,21 +2,63 @@ import {analyzeLevel} from './levels.js';
 import {timing} from './acoustics.js';
 import {within} from './deadline.js';
 import {synthesize} from './speech.js';
-import {splitSpeech} from './casting.js';
+import {splitSpeech,lineKey} from './casting.js';
+import {hash} from './score.js';
 export {splitSpeech};
 
 const slot=s=>s.speaker||s.role;
-const render=(config,s,text,signal)=>within(signal,50000,'合成语音超时',
- attempt=>synthesize(s.tone?{...config,tone:s.tone}:config,text,attempt));
+function render(config,s,text,signal){
+ if(config.replayOnly)throw Error('原音色已更换，请重新提取');
+ return within(signal,50000,'合成语音超时',
+   attempt=>synthesize(s.tone?{...config,tone:s.tone}:config,text,attempt));
+}
 export const configFor=(options,s)=>s.speaker?options.cast?.configs.get(s.speaker):options[s.role];
 
+// Priming, replay and seeking all use the same recording. Seeking into a
+// cached sentence must never replace that sentence with just its suffix.
+async function recording(options,s,text,signal){
+ const cache=options.cache,key=lineKey(s),tag=hash(s.text);
+ if(cache){
+   const bytes=await within(signal,3000,'读取配音缓存超时',()=>cache.get(key,tag))
+     .catch(()=>{signal.throwIfAborted();options.cacheError?.()});
+   signal.throwIfAborted();
+   if(bytes)return {bytes,cached:true};
+ }
+ const bytes=await render(configFor(options,s),s,text,signal);
+ return {bytes,cached:false};
+}
+async function decode(ac,options,s,text,track,signal){
+ const {cache}=options;
+ async function read(bytes){
+   const buffer=await within(signal,10000,'语音解码超时',()=>ac.decodeAudioData(bytes));
+   if(!buffer?.duration)throw Error('返回的语音为空');
+   return buffer;
+ }
+ signal.throwIfAborted();
+ let {bytes,cached}=track;
+ if(cached){
+   try{return await read(bytes)}catch{
+     signal.throwIfAborted();
+     // A corrupt local file is a miss. Replace it only after a valid decode.
+     bytes=await render(configFor(options,s),s,text,signal);
+   }
+ }
+ signal.throwIfAborted();
+ // decodeAudioData detaches its input. Keep the compressed original for IDB.
+ let buffer;
+ try{buffer=await read(cache?bytes.slice(0):bytes)}catch{throw Error('浏览器无法解码返回的语音')}
+ if(cache){
+   await within(signal,3000,'写入配音缓存超时',attempt=>cache.put(lineKey(s),hash(s.text),bytes,attempt))
+     .catch(()=>{signal.throwIfAborted();options.cacheError?.()});
+ }
+ return buffer;
+}
 // Prepare one sentence even if the browser has not allowed sound output yet.
-// The pending request is transferred to the player, never stored on disk.
 export function primeSpeech(book,options,signal){
  if(!options)return;
  const s=splitSpeech(book).find(v=>configFor(options,v));
  if(!s)return;
- const ready=render(configFor(options,s),s,s.text,signal);
+ const ready=recording(options,s,s.text,signal);
  ready.catch(()=>{}); // No unhandled rejection if the floor is never played.
  options.first={start:s.start,text:s.text,ready};
 }
@@ -63,7 +105,8 @@ export class Narration{
    const s=this.segments[i];
    if(!s||this.pending.has(i)||this.failed.has(slot(s))||this.signal.aborted)return;
    let text=s.text,start=s.start;
-   if(this.offset>s.start){
+   if(this.offset>s.start&&this.options.cache)start=this.offset;
+   else if(this.offset>s.start){
      start=this.offset;
      if(s.original){
        const chars=Array.from(s.text);
@@ -79,17 +122,15 @@ export class Narration{
    this.pending.set(i,state);
    const first=this.options.first;
    this.options.first=null;
-   const audio=first&&first.start===start&&first.text===text?first.ready:render(config,s,text,signal);
-   state.ready=audio.then(async bytes=>{
+   const audio=first&&first.start===s.start&&first.text===text?first.ready:recording(this.options,s,text,signal);
+   state.ready=audio.then(async track=>{
+     const buffer=await decode(this.ac,this.options,s,text,track,signal);
      signal.throwIfAborted();
-     let buffer;
-     try{buffer=await within(signal,10000,'语音解码超时',()=>this.ac.decodeAudioData(bytes))}catch{throw Error('浏览器无法解码返回的语音')}
-     signal.throwIfAborted();
-     if(!buffer?.duration)throw Error('返回的语音为空');
+     state.skip=this.options.cache?buffer.duration*(start-s.start)/(s.end-s.start):0;
      // Measure before scheduling, so a run of queued sentences stays gapless.
      state.scale=buffer.getChannelData?analyzeLevel(buffer).scale:1;
      state.buffer=buffer;
-     if(start===s.start)this.durations.set(start,buffer.duration);
+     if(start===s.start||this.options.cache)this.durations.set(start,buffer.duration);
    }).catch(e=>{
      if(signal.aborted||this.signal.aborted)return;
      this.failed.add(slot(s));
@@ -121,7 +162,7 @@ export class Narration{
    const {mix,buses}=this.options,role=state.role;
    const bus=buses?.[role]||this.options.bus;
    src.buffer=state.buffer;
-   const duration=src.buffer.duration;
+   const duration=state.duration=src.buffer.duration-(state.skip||0);
    const fadeIn=mix&&Math.min(duration*.48,timing(mix,role+'In'));
    const fadeOut=mix&&Math.min(duration*.48,timing(mix,role+'Out'));
    const scale=state.scale??1;
@@ -134,7 +175,7 @@ export class Narration{
      if(fadeOut){gain.setValueAtTime(scale,at+duration-fadeOut);gain.linearRampToValueAtTime(0,at+duration)}
      src.onended=()=>envelope.disconnect();
    }else src.connect(bus);
-   state.at=at;src.start(at);
+   state.at=at;src.start(at,state.skip||0);
    const gain=this.options.bed;
    if(role==='dialogue'&&gain&&mix?.dialogueVolume!==0){
      // Schedule on the same clock as the audio, including future sentences.
@@ -161,7 +202,7 @@ export class Narration{
      // A late paragraph starts with its first cue in enterBlock().
      if(!state.source&&at<(this.ac.currentTime||0))break;
      this.schedule(state,at);
-     at=state.at+state.buffer.duration;
+     at=state.at+state.duration;
    }
  }
  // An effect at a speech boundary follows the start of that sentence, even
@@ -197,7 +238,7 @@ export class Narration{
    if(!state.buffer)return old;
    if(!this.playing){
      this.schedule(state,now);
-     this.playing={start:state.at,from:state.start,duration:state.buffer.duration};
+     this.playing={start:state.at,from:state.start,duration:state.duration};
      if(this.options.byParagraph)this.allowThrough(this.limit);
      else if(this.segments[this.index+1]?.start===current.end)this.prepare(this.index+1);
    }

@@ -2,7 +2,7 @@
 import {art,icon,arm,tape,titleNotes,deckNotes} from './art.js';
 export {art,icon};
 export const title='咕叽电台';
-const version='0.5.31';
+const version='0.5.32';
 const button=(id,pic,text,cls='ico')=>`<button type="button" id="${id}" class="${cls}" title="${text}" aria-label="${text}">${icon(pic)}</button>`;
 const expand=(id,name)=>button(id,'expand','放大编辑'+name,'expand');
 const toggle=(id,label)=>`<label class="row setting">${label}<input type="checkbox" id="${id}"></label>`;
@@ -144,8 +144,9 @@ export function mount(){
  <div class="row"><input id="query" placeholder="搜索音效或音乐" aria-label="搜索词"><button id="search">在线搜索</button></div>
  <p id="source"></p><div id="found"></div></div>
 
- <details id="cacheFold" class="card"><summary>${icon('cache')}在线缓存</summary><div class="fold"><div class="row"><small id="usage"></small><button id="clear">清空临时音频</button></div>
- ${range('mb','缓存上限',500,0,25)}
+ <details id="cacheFold" class="card"><summary>${icon('cache')}音频缓存</summary><div class="fold"><div class="row"><small id="usage"></small><button id="clear">清空临时音频</button></div>
+ ${range('mb','在线上限',500,0,25)}
+ <div class="row"><small id="speechUsage"></small><button id="clearSpeech">清空配音缓存</button></div>
  <div id="cached"></div><button id="unhide">解除全部屏蔽</button></div></details>
  </article>
  <article id="settings" hidden>

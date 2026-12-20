@@ -880,8 +880,9 @@ test('角色音色表跨三家服务，同一句分给两人，刷新和换卡�
  await menuAction(page,el,'menuStart');
  await page.waitForFunction(()=>played.length>3);await ended();
  assert.equal(scripts.length,1);
- assert.deepEqual(calls.slice(3),expected);
- assert.deepEqual(resources,['seed-tts-2.0','seed-tts-2.0']);
+ assert.equal(await page.evaluate(()=>played.length),6);
+ assert.deepEqual(calls,expected);
+ assert.deepEqual(resources,['seed-tts-2.0']);
  await page.evaluate(()=>SillyTavern.getContext().characterId=2);
  await page.evaluate(()=>GujiGramophone.open());await tab('voices');
  assert.equal(await fields.count(),0);
@@ -935,7 +936,7 @@ test('空表自动选角，后续楼层沿用早先音色，重摇旧楼后移�
  assert.deepEqual(casts[2].previous,[]);
 }));
 
-async function startVoiceSession(page,el,{initial=true,auto=true,delay}={}){
+async function startVoiceSession(page,el,{initial=true,auto=true,delay,clip=wav}={}){
  const voices=[],plans=[],prompts=[];
  await page.evaluate(()=>{
    const t='天亮了。“第一句。”“还有一句。”';
@@ -962,7 +963,7 @@ async function startVoiceSession(page,el,{initial=true,auto=true,delay}={}){
      return r.fulfill({headers,json:{choices:[{message:{content:JSON.stringify({cues:[],voices})}}]}});
    }
    voices.push([body.audio.voice,body.messages[0].content]);
-   return r.fulfill({headers,contentType:'audio/wav',body:wav()});
+   return r.fulfill({headers,contentType:'audio/wav',body:clip(voices.length)});
  });
  const tab=id=>page.locator('[data-tab='+id+']').tap();
  await page.evaluate(()=>GujiGramophone.open());await tab('voices');
@@ -976,7 +977,7 @@ async function startVoiceSession(page,el,{initial=true,auto=true,delay}={}){
  await page.waitForFunction(()=>started.length>0);
  return {voices,plans,prompts};
 }
-test('保留音色表时关闭台词或旁白，重播只合成开启的部分',()=>withPanel(async(page,el)=>{
+test('关闭的声道不重播，新增声道等重新提取才合成',()=>withPanel(async(page,el)=>{
  const {voices,plans,prompts}=await startVoiceSession(page,el,{initial:false,auto:false});
  const setup=async()=>{
    await el('orb').tap();await page.locator('[data-tab=voices]').tap();
@@ -997,10 +998,13 @@ test('保留音色表时关闭台词或旁白，重播只合成开启的部分',
  assert.ok(plans.every(p=>!p.cast));
  await setup();await el('dialogueService').selectOption('mimo');
  await play();
+ assert.equal(voices.length,1);assert.equal(plans.length,1);
+ await el('orb').tap();await el('fresh').tap();
+ await page.waitForFunction(()=>GujiGramophone.getProgress().state==='playing');
  assert.deepEqual(voices.slice(1),[['白桦','第一句。'],['苏打','还有一句。']]);
  assert.equal(await el('cast').textContent(),'台词 2 句');
  await setup();await el('voiceOn').uncheck();await play();
- assert.equal(voices.length,3);assert.equal(await el('cast').textContent(),'');
+ assert.equal(voices.length,3);assert.equal(await el('cast').textContent(),'');assert.equal(plans.length,2);
  await page.reload();await setup();assert.equal(await el('voiceOn').isChecked(),false);
  await play();assert.equal(voices.length,3);assert.equal(plans.at(-1).cast,undefined);
 }));
@@ -1055,7 +1059,7 @@ test('首句合成期间关闭随读配音会中止请求，不再预合成后�
  assert.equal(await page.evaluate(()=>GujiGramophone.getProgress().state),'idle');
  await page.locator('[data-tab=player]').tap();await el('play').tap();
  await page.waitForFunction(()=>GujiGramophone.getProgress().state==='playing');
- assert.deepEqual(voices,[]);assert.equal(plans.at(-1).cast,undefined);
+ assert.deepEqual(voices,[]);assert.equal(plans.length,1);
  assert.equal(await el('speechList').textContent(),'');
 }));
 test('关闭随读配音会取消在途分角，自动接播和重新提取均只请求音效',()=>withPanel(async(page,el)=>{
@@ -1813,7 +1817,7 @@ test('放大配音提示词单独保存，取消和返回保留原草稿，窄�
  assert.equal(await el('rules').inputValue(),original);
 }));
 
-test('放大本轮声音可修改旁白和台词，重播使用改稿，聊天原文、分角和高亮字位不变',()=>withPanel(async(page,el)=>{
+test('配音改稿只在重新提取时合成，普通重播仍用原声，聊天原文和高亮字位不变',()=>withPanel(async(page,el)=>{
  const {voices,plans}=await startVoiceSession(page,el,{auto:false});
  const original=await page.locator('.mes_text').textContent();
  await el('orb').tap();await el('expandQueue').tap();
@@ -1828,14 +1832,18 @@ test('放大本轮声音可修改旁白和台词，重播使用改稿，聊天�
  await inputs.nth(1).fill('早上好！');await el('editorSave').tap();
  await el('editor').waitFor({state:'hidden'});
  assert.equal(voices.length,3);assert.equal(plans.length,1);
- assert.match(await el('speechList').textContent(),/第 1–4 字.*\s+天已经亮了。.*叶申.*第 5–10 字.*\s+早上好！/);
+ assert.match(await el('notice').textContent(),/改稿已保存.*重新提取/);
+ assert.match(await el('speechList').textContent(),/第 1–4 字.*\s+天亮了。.*叶申.*第 5–10 字.*\s+第一句。/);
  assert.equal(await page.locator('.mes_text').textContent(),original);
  assert.equal(await page.evaluate(()=>SillyTavern.getContext().chat[0].mes),original);
  await el('redo').tap();await page.waitForFunction(()=>started.length>3);
- assert.deepEqual(voices.slice(3),[['茉莉','天已经亮了。'],['白桦','早上好！'],['苏打','还有一句。']]);
+ assert.equal(voices.length,3);
  assert.equal(plans.length,1);
- await el('orb').tap();await el('fresh').tap();await page.waitForFunction(()=>started.length>6);
- assert.equal(plans.length,2);assert.deepEqual(voices.slice(-3),voices.slice(0,3));
+ await el('orb').tap();await el('expandQueue').tap();
+ assert.equal(await inputs.nth(1).inputValue(),'早上好！');
+ await el('editorClose').tap();await el('fresh').tap();await page.waitForFunction(()=>started.length>6);
+ assert.equal(plans.length,2);assert.deepEqual(voices.slice(3),[['茉莉','天已经亮了。'],['白桦','早上好！'],['苏打','还有一句。']]);
+ assert.match(await el('speechList').textContent(),/天已经亮了。.*早上好！/s);
 }));
 
 test('放大本轮声音可调整音量和联网搜索词，楼层变化后旧草稿不会写入新楼',()=>withPanel(async(page,el)=>{
@@ -2265,14 +2273,14 @@ test('接播等待时重提取只重做显示楼层，上一楼继续读且不�
  assert.equal(voices.length,4);
 }));
 
-test('改稿后从正文菜单重新开始读取修改，沿用本楼分角',()=>withPanel(async(page,el)=>{
+test('改稿后从正文菜单从头播放仍用旧录音，沿用本楼分角',()=>withPanel(async(page,el)=>{
  const {voices,plans}=await startVoiceSession(page,el,{auto:false});
  await el('orb').tap();await el('play').tap();await el('expandQueue').tap();
  await el('editorBody').locator('textarea').first().fill('改好的旁白。');
  await el('editorSave').tap();await el('editor').waitFor({state:'hidden'});
  await el('close').tap();await menuAction(page,el,'menuStart');
  await page.waitForFunction(()=>started.length>3);
- assert.deepEqual(voices[3],['茉莉','改好的旁白。']);
+ assert.equal(voices.length,3);assert.equal(await page.evaluate(()=>started.length),6);
  assert.equal(plans.length,1);
 }));
 
@@ -2387,7 +2395,7 @@ test('副 API 根据正文逐句给出自由语气，配音、显示、缓存重
  }
  await el('redo').tap();await page.waitForFunction(()=>started.length>=6);
  assert.equal(prompts.length,1);
- assert.deepEqual(speech.slice(3),speech.slice(0,3));
+ assert.equal(speech.length,3);
 }));
 
 test('Fish 手填音色无需拉取即可添加，别名与角色随卡保存，试听与正文只向 Fish 传真实 ID',()=>withPanel(async(page,el)=>{
@@ -2612,11 +2620,11 @@ test('手机斜体心声保留格式线索，和说出口的同一句用同一�
  await el('orb').tap();assert.match(await el('speechList').textContent(),/叶申（心声） · 白桦/);
  assert.equal(await el('cast').textContent(),'旁白 2 句 · 台词 1 句 · 心声 1 句');
  await el('redo').tap();await ended(8);assert.equal(prompts.length,1);
- assert.deepEqual(speech.slice(4),speech.slice(0,4));
+ assert.equal(speech.length,4);
  await el('orb').tap();await page.locator('[data-tab=voices]').tap();
  await el('dialogueService').selectOption('');
  await page.locator('[data-tab=player]').tap();await el('fresh').tap();await ended(10);
- assert.deepEqual(speech.slice(8),[speech[0],speech[2]]);
+ assert.deepEqual(speech.slice(4),[speech[0],speech[2]]);
  assert.equal(prompts.at(-1).plan.cast,undefined);assert.equal(prompts.at(-1).plan.paragraphs[0].italics,undefined);
 }));
 
@@ -2652,4 +2660,85 @@ test('旧自动方案取消额外衰减，手动单条音量和五路滑杆重�
  await page.reload();await el('orb').tap();await play();
  assert.equal(await gain.inputValue(),'28');
  for(const [id,value] of Object.entries(sliders))assert.equal(await el(id).inputValue(),String(value));
+}));
+
+test('听完点播放、换音色和刷新均复用原声，只有重新提取才换整楼，清空临时音频不影响配音',()=>withPanel(async(page,el)=>{
+ // Record different durations for the two takes of exactly the same lines.
+ const {voices,plans}=await startVoiceSession(page,el,{auto:false,clip(n){
+   const buf=wav();
+   if(n>3){buf.writeUInt32LE(16000,24);buf.writeUInt32LE(32000,28)}
+   return buf;
+ }});
+ const ended=n=>page.waitForFunction(n=>played.length===n&&GujiGramophone.getProgress().state==='ended',n,{timeout:8500});
+ const tab=id=>page.locator('[data-tab='+id+']').tap();
+ const play=async(id='play')=>{await el('orb').tap();await tab('player');await el(id).tap()};
+ await ended(3);assert.equal(plans.length,1);assert.equal(voices.length,3);
+ await play();await ended(6);
+ assert.equal(plans.length,1);assert.equal(voices.length,3);
+ await el('orb').tap();await tab('sounds');await el('cacheFold').locator('summary').tap();
+ await el('speechUsage').filter({hasText:'MB'}).waitFor();
+ assert.ok(await el('clearSpeech').isEnabled());
+ await el('clear').tap();await tab('voices');
+ await el('narratorVoice').selectOption('冰糖');await el('castRules').fill('新规则');
+ await el('saveCast').tap();
+ await page.reload();await el('orb').waitFor({state:'visible'});
+ await page.evaluate(()=>{
+   const text='天亮了。“第一句。”“还有一句。”';
+   SillyTavern.getContext().chat[0].mes=text;document.querySelector('.mes_text').textContent=text;
+ });
+ await play();await ended(3);
+ assert.equal(plans.length,1);assert.equal(voices.length,3);
+ assert.match(await el('castNames').textContent(),/旁白 · 茉莉/);
+ await play('fresh');await ended(6);
+ assert.equal(plans.length,2);assert.equal(voices.length,6);
+ assert.equal(plans[1].cast.rules,'新规则');
+ assert.deepEqual(voices[3],['冰糖','天亮了。']);
+ await play();await ended(9);
+ assert.equal(plans.length,2);assert.equal(voices.length,6);
+ assert.deepEqual(await page.evaluate(()=>played),[1,1,1,.5,.5,.5,.5,.5,.5]);
+ assert.match(await el('castNames').textContent(),/旁白 · 冰糖/);
+ await el('orb').tap();await tab('sounds');await el('cacheFold').locator('summary').tap();
+ page.once('dialog',d=>d.accept());await el('clearSpeech').tap();
+ await el('notice').filter({hasText:'已清空配音缓存'}).waitFor();
+ await tab('player');await el('play').tap();await ended(12);
+ assert.equal(plans.length,2);assert.equal(voices.length,9);
+}));
+
+test('相同正文不同楼层各存原声，回到旧楼听完点播放仍是旧楼，重提取失败保留原声',()=>withPanel(async(page,el)=>{
+ const {voices,plans}=await startVoiceSession(page,el,{auto:false,initial:false});
+ await page.evaluate(()=>reply(SillyTavern.getContext().chat[0].mes));
+ const ended=n=>page.waitForFunction(n=>started.length===n&&GujiGramophone.getProgress().state==='ended',n,{timeout:8500});
+ await menuAction(page,el,'menuStart',1);await ended(3);
+ await menuAction(page,el,'menuStart',0);await ended(6);
+ assert.equal(voices.length,6);assert.equal(plans.length,2);
+ await el('orb').tap();await el('play').tap();await ended(9);
+ assert.deepEqual(await page.evaluate(()=>started),[1,1,1,0,0,0,0,0,0]);
+ assert.equal(voices.length,6);assert.equal(plans.length,2);
+ await page.route('https://relay.test/**',r=>r.request().method()==='POST'?
+   r.fulfill({status:429,headers:{'access-control-allow-origin':'*'}}):r.fallback());
+ await menuAction(page,el,'menuFresh',0);
+ await el('notice').filter({hasText:'限流'}).waitFor({state:'attached'});
+ await menuAction(page,el,'menuStart',0);await ended(12);
+ assert.equal(voices.length,6);assert.equal(plans.length,2);
+}));
+
+test('新配置从新楼开始，删掉旧音色后旧楼仍然用之前的原声和分角，关闭的声道保持静音',()=>withPanel(async(page,el)=>{
+ const {voices,plans}=await startVoiceSession(page,el,{auto:false});
+ const tab=id=>page.locator('[data-tab='+id+']').tap();
+ const ended=n=>page.waitForFunction(n=>started.length===n&&GujiGramophone.getProgress().state==='ended',n,{timeout:8000});
+ await ended(3);
+ await el('orb').tap();await el('speed').fill('1200');await el('speed').blur();
+ await tab('voices');await el('narratorVoice').selectOption('冰糖');
+ await el('castList').locator('button').filter({hasText:'移除'}).first().tap();
+ await el('castRules').fill('叶申用苏打');await el('saveCast').tap();
+ await el('close').tap();await page.evaluate(()=>reply('入夜了。“晚上好。”'));
+ await menuAction(page,el,'menuStart',1);await ended(5);
+ assert.deepEqual(voices.slice(3),[['冰糖','入夜了。'],['苏打','晚上好。']]);
+ assert.equal(plans[1].cast.rules,'叶申用苏打');
+ await menuAction(page,el,'menuStart',0);await ended(8);
+ assert.match(await el('castNames').textContent(),/旁白 · 茉莉.*叶申 · 白桦.*林月 · 苏打/);
+ await el('orb').tap();await tab('voices');await el('dialogueService').selectOption('');
+ await tab('player');await el('close').tap();await menuAction(page,el,'menuStart',0);await ended(9);
+ assert.equal(await el('cast').textContent(),'旁白 1 句');
+ assert.equal(voices.length,5);assert.equal(plans.length,2);
 }));

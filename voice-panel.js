@@ -569,6 +569,27 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
      refresh();
      if(!enabled())return null;
      const opts={};
+     // Keep the names and identities used by this recording, never the API
+     // credentials, routes or request headers. v1/v2 can move in the roster.
+     const stamp=c=>hash(JSON.stringify([c.provider,c.model,c.voice]));
+     const label=c=>c&&{id:stamp(c),name:c.name};
+     opts.snapshot=dialogues=>{
+       const used=new Set(dialogues?.map(d=>d.speaker));
+       const speakers=[...(opts.cast?.configs||[])].filter(([id])=>used.has(id)).map(([id,c])=>[id,label(c)]);
+       return {id:Date.now()+'-'+Math.random(),signature:opts.cast?.signature,narrator:label(opts.narrator),speakers};
+     };
+     opts.restore=saved=>{
+       delete opts.warning;
+       const available=[opts.narrator,...(opts.cast?.configs.values()||[])].filter(Boolean);
+       const restore=ref=>available.find(c=>stamp(c)===ref.id)||{name:ref.name,replayOnly:true};
+       opts.narrator=settings.narrator&&saved.narrator?restore(saved.narrator):undefined;
+       if(settings.dialogue){
+         // Never write old v1/v2 assignments to a different profile history.
+         const remember=opts.cast?.signature===saved.signature?opts.cast?.remember:undefined;
+         const configs=new Map(saved.speakers.map(([id,ref])=>[id,restore(ref)]));
+         opts.cast=configs.size?{configs,remember}:undefined;
+       }
+     };
      const missing=[];
      const conf=config(serviceFor('narrator'),narratorVoice());
      if(conf){

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {story} from '../score.js';
 import {parseList,stock,voiceList,speechRequest,audioBytes,synthesize,doubao3} from '../speech.js';
-import {splitSpeech,Narration} from '../narration.js';
+import {splitSpeech,Narration,primeSpeech} from '../narration.js';
 import {Bank} from '../library.js';
 import {groupOf} from '../assets.js';
 import {groupsOf,readPresets} from '../packs.js';
@@ -413,4 +413,56 @@ test('Fish 名称匹配可跨过无关结果页，限制单次自动翻页并支
  assert.equal(next.page,4);assert.deepEqual(next.items,[['a','晴']]);
  await assert.rejects(load(5),{name:'AbortError'});
  assert.deepEqual(calls,[1,2,3,4,5,6]);
+});
+
+test('首句预合成、跳到句中和再次从头共用完整录音，解码不会分离缓存，损坏时只补当前句',async t=>{
+ const book=story(['天亮了。']),ac=mockAudio(),calls=[],saved=new Map(),starts=[];
+ const cache={
+   get:async key=>saved.get(key)?.slice(0),
+   put:async(key,tag,data)=>saved.set(key,data)
+ };
+ t.mock.method(globalThis,'fetch',async(url,req)=>{
+   calls.push(JSON.parse(req.body).messages[0].content);return audio();
+ });
+ ac.decodeAudioData=async bytes=>{
+   const copy=structuredClone(bytes,{transfer:[bytes]});
+   if(copy.byteLength!==3)throw Error();
+   return {duration:4};
+ };
+ ac.createBufferSource=()=>({connect(){},stop(){},disconnect(){},start(...args){starts.push(args)}});
+ const options={cache,narrator};
+ primeSpeech(book,options,signal);
+ const track=new Narration(book,options,ac,signal,0,assert.fail);
+ await track.pending.get(0).ready;
+ assert.deepEqual(calls,['天亮了。']);
+ assert.equal(saved.get('narrator-0-4').byteLength,3);
+ track.reset(2);await track.pending.get(0).ready;
+ assert.equal(track.advance(2,3,10),2);
+ assert.equal(track.advance(2,3,11),3);
+ assert.equal(track.advance(3,4,12),4);
+ assert.deepEqual(starts,[[10,2]]);
+ primeSpeech(book,options,signal);
+ const replay=new Narration(book,options,ac,signal,0,assert.fail);
+ await replay.pending.get(0).ready;replay.advance(0,1,12);
+ assert.deepEqual(starts[1],[12,0]);assert.equal(calls.length,1);
+ saved.set('narrator-0-4',new ArrayBuffer(1));
+ replay.reset(0);await replay.pending.get(0).ready;
+ assert.deepEqual(calls,['天亮了。','天亮了。']);
+ assert.equal(saved.get('narrator-0-4').byteLength,3);
+});
+test('损坏的合成结果不落盘，缓存写入失败仍能播放',async t=>{
+ const ac=mockAudio(),book=story(['一句。']);
+ const failed=[];let writes=0,warnings=0;
+ t.mock.method(globalThis,'fetch',async()=>audio());
+ const cache={get:async()=>null,put:async()=>{writes++;throw Error('quota')}};
+ const run=async()=>{
+   const track=new Narration(book,{narrator,cache,cacheError:()=>warnings++},ac,signal,0,(role,msg)=>failed.push(msg));
+   await track.pending.get(0).ready;track.advance(0,1,0);
+ };
+ const decode=ac.decodeAudioData;
+ ac.decodeAudioData=async()=>{throw Error('bad audio')};
+ await run();assert.deepEqual(failed,['浏览器无法解码返回的语音']);assert.equal(writes,0);
+ ac.decodeAudioData=decode;await run();
+ assert.equal(writes,1);assert.equal(warnings,1);
+ assert.equal(ac.sources.length,1);assert.equal(failed.length,1);
 });

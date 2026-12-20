@@ -1,6 +1,7 @@
 import {assetPace} from './assets.js';
 import {within} from './deadline.js';
 import {primeSpeech} from './narration.js';
+import {SpeechCache} from './speech-cache.js';
 import {assignLines,lineKey} from './casting.js';
 import {bindEditors} from './editor.js';
 import {channels,story,hash,rules,previousRules,finalBeds,completePlan,analyze,requestPlan,parsePlan,request,clamp} from './score.js';
@@ -36,7 +37,7 @@ function buildTarget(id,cfg){
  const key=room(),swipe=m.swipe_id??0,raw=m.mes,floor=readFloor(messageNode(id),cfg),book=floor.book;
  if(!book.total)throw Error('这条回复里没有可读的正文');
  const identity=hash(JSON.stringify([key,id,swipe,raw,book.rows.map(r=>r.italics?[r.text,r.italics]:r.text)]));
- return {id,book,floor,key,swipe,identity,valid:()=>{
+ return {id,book,floor,key,swipe,identity,chatLength:c.chat.length,valid:()=>{
    const msg=context()?.chat?.[id];
    return room()===key&&msg&&!msg.is_system&&!msg.is_user&&(msg.swipe_id??0)===swipe&&msg.mes===raw;
  }};
@@ -113,7 +114,7 @@ function init(){
  const say=t=>{$('notice').textContent=t;record(t)};
  $('clearLogs').onclick=()=>{history.length=0;$('logs').textContent='暂无记录'};
  const keys=localKeys(cfg,say);
- const bank=new Bank(cfg);
+ const bank=new Bank(cfg),recordings=new SpeechCache(scope);
  const ready=bank.init(previous.intimate).then(async()=>{
    const local=c.extensionSettings?.['st-immersive-sound'];
    if(local?.audio_resources_profiles){
@@ -293,27 +294,30 @@ function init(){
    getPlan(){
      const snapshot=view;
      if(!snapshot)return;
-     const {id,lines,sounds,result}=snapshot;
-     return {id,lines,plan:result.plan,speechEdits:result.speechEdits,
+     const {id,sounds,result}=snapshot;
+     const speechEdits=result.draft??result.speechEdits;
+     const lines=snapshot.lines.map(s=>{
+       const original=s.original??s.text;
+       return {...s,original,text:speechEdits?.[lineKey(s)]??original};
+     });
+     return {id,lines,plan:result.plan,speechEdits,
        sounds:sounds.map(s=>({...s,report:snapshot.reports.get(keyOf(s.cue))})),
        current:()=>view===snapshot&&snapshot.valid()};
    },
    async savePlan(snapshot,edits){
      const {result}=view;
-     // Only the next start reads the edited plan. Never mutate a playing
-     // cue, an already scheduled sentence, or the chat message.
-     const saved={...edits,dialogues:result.dialogues,edited:true};
+     // Keep the spoken script paired with the audio until an explicit
+     // re-extraction. Only the editor sees pending changes in the meantime.
+     const {speechEdits,recording,dialogues}=result;
+     const draft=JSON.stringify(edits.speechEdits)===JSON.stringify(speechEdits||{})?undefined:edits.speechEdits;
+     const saved={plan:edits.plan,speechEdits,recording,dialogues,draft,edited:true};
      await bank.saveScore(result.replayKey,saved);
      if(!snapshot.current())return;
      Object.assign(result,saved);
-     view.lines=view.lines.map(s=>{
-       const original=s.original??s.text,text=edits.speechEdits[lineKey(s)]??original;
-       return {...s,original,text};
-     });
      view.sounds=soundPlan(view.book,edits.plan);
      if(active?.id===view.id)active.pendingReplay=true;
      view.reports.clear();view.durations=new Map();
-     timeline();say(view.id+' 楼 · 已保存声音，重播时生效');
+     timeline();say(view.id+(draft?' 楼 · 改稿已保存，点重新提取后生效':' 楼 · 已保存声音，重播时生效'));
    },
    saveRules(value){
      $('rules').value=cfg.rules=value;
@@ -391,7 +395,7 @@ function init(){
        let updated;
        try{updated=target(active.id)}catch{disarm('无法读取本楼，已停止播放');return}
        if(updated.identity!==active.identity){disarm('正文已变化，已停止播放');return}
-       active=updated;
+       active={...updated,chatLength:active.chatLength};
      }
      if(!reader.view)reader.attach(active.floor,cfg);
      reader.draw(at,playing&&menu.hidden&&$('layer').hidden&&!browsingChat);
@@ -458,6 +462,25 @@ function init(){
    if(!cfg.enabled)throw Error('请先在设置中启用'+title);
  }
  async function preparePlan(goal,beds,signal,force,voice){
+   const result=await extractPlan(goal,beds,signal,force,voice);
+   signal.throwIfAborted();
+   if(!goal.valid())throw Error('楼层已变化');
+   if(voice&&result.recording||force){
+     // Rotate only after successful extraction, even if the new script is
+     // identical. A rejected model response leaves the previous take intact.
+     const failed=()=>{
+       if(voice?.cacheWarning)return;
+       const text='配音未能缓存，重播可能重新合成';
+       if(voice)voice.cacheWarning=text;
+       warn(text);
+     };
+     const cache=await within(signal,3000,'打开配音缓存超时',attempt=>recordings.begin(goal.identity,force,attempt,result.recording?.id))
+       .catch(()=>{signal.throwIfAborted();failed()});
+     if(voice){voice.cache=cache;voice.cacheError=failed}
+   }
+   return result;
+ }
+ async function extractPlan(goal,beds,signal,force,voice){
    const cast=voice?.cast;
    const assets=bank.assets,model=cfg.ai,online=autoNetwork();
    // Only legacy online plans could contain extra locally inferred cues.
@@ -465,21 +488,33 @@ function init(){
      assets.map(v=>[v.id,v.kind,v.name,v.group,v.manual,v.loop,assetPace(v)])];
    const keyFor=loops=>goal.identity+':'+hash(JSON.stringify([...inputs,loops]));
    const loops=Object.values(beds).map(keyOf);
-   const key=keyFor(loops),replayKey=loops.length?keyFor([]):key;
+   const key=keyFor(loops),standalone=loops.length?keyFor([]):key;
+   // A recorded floor owns its cast, including when the roster or rules
+   // change later. Keep the older plan keys for migration and music-only use.
+   const canRecord=!!(voice?.narrator||cast);
+   const takeKey=goal.identity+':speech',replayKey=canRecord?takeKey:standalone;
    if(!force){
      phase(goal.id,signal,'读取本楼记录');
      const previous=await within(signal,10000,'读取本楼记录超时，请重试',async()=>{
-       // A manual edit also applies to a standalone replay without incoming beds.
-       const saved=await bank.getScore(replayKey).catch(()=>null);
-       if(key===replayKey||saved?.edited)return saved;
+       const take=await bank.getScore(takeKey).catch(()=>null);
+       if(take)return take;
+       const saved=await bank.getScore(standalone).catch(()=>null);
+       if(key===standalone||saved?.edited)return saved;
        return bank.getScore(key).catch(()=>null);
      });
      signal.throwIfAborted();
      if(previous){
        // Old automatic gains must not survive via the cache. Legacy edited
        // records only have a floor-wide flag, so preserve their entire mix.
-       const plan=previous.edited?previous.plan:previous.plan.map(c=>({...c,gain:1}));
-       const result={replayKey,plan,speechEdits:previous.speechEdits,dialogues:cast?previous.dialogues:undefined,status:'已使用本楼记录（未发请求）'};
+       const cues=previous.edited?previous.plan:previous.plan.map(c=>({...c,gain:1}));
+       const plan=!loops.length&&previous.inherited?[...previous.inherited,...cues]:cues;
+       const {speechEdits,draft,dialogues,recording}=previous;
+       if(recording)voice?.restore(recording);
+       const result={replayKey:recording?takeKey:replayKey,plan,speechEdits,draft,dialogues,recording,status:'已使用本楼记录'};
+       if(canRecord&&!recording){
+         result.recording=voice.snapshot(result.dialogues);
+         await saveTake(goal,result,beds,signal,previous.edited);
+       }
        present(goal,result,voice,beds);
        return result;
      }
@@ -513,15 +548,40 @@ function init(){
      throw Error('副 API 提取失败 · '+(sentAt?'':'未发出请求 · ')+reason);
    }
    signal.throwIfAborted();
-   const result={replayKey,plan,dialogues,status:model?'已提取':'本地素材'};
+   // Only explicit drafts on the same original character ranges can be
+   // carried into a fresh take. Never inherit the previous cast or audio.
+   let speechEdits;
+   if(force&&canRecord){
+     const previous=await within(signal,3000,'读取改稿超时',()=>bank.getScore(takeKey)).catch(()=>null);
+     signal.throwIfAborted();
+     speechEdits=previous?.draft;
+   }
+   const recording=canRecord?voice.snapshot(dialogues):undefined;
+   const result={replayKey,plan,dialogues,speechEdits,recording,status:model?'已提取':'本地素材'};
    if(goal.valid()){
      phase(goal.id,signal,'保存本楼记录');
      present(goal,result,voice,beds);
      // Saving a usable result is best effort. Stalled storage cannot block playback.
-     await within(signal,3000,'保存记录超时',()=>bank.saveScore(key,cast?{plan,dialogues}:{plan})).catch(()=>{});
+     if(canRecord)await saveTake(goal,result,beds,signal);
+     else await within(signal,3000,'保存记录超时',async()=>{
+       if(force)await bank.removePlan(takeKey);
+       await bank.saveScore(key,{plan});
+     }).catch(()=>{});
      signal.throwIfAborted();
    }
    return result;
+ }
+ async function saveTake(goal,result,beds,signal,edited){
+   const {plan,dialogues,speechEdits,recording}=result;
+   // Carrying audio is already live during auto-play. A standalone replay
+   // needs the same incoming music/ambience, starting on this floor.
+   const inherited=soundPlan(goal.book,plan,beds).filter(s=>s.cue.continued).map(({cue})=>{
+     const {continued,until,anchorLength,...copy}=cue;
+     return copy;
+   });
+   await within(signal,3000,'保存记录超时',()=>bank.saveScore(result.replayKey,
+     {plan,inherited,dialogues,speechEdits,recording,edited})).catch(()=>{});
+   signal.throwIfAborted();
  }
  function reportFailure(id,e){
    // Late MESSAGE_RECEIVED / RENDERED events must not retry a failed request.
@@ -590,11 +650,11 @@ function init(){
      const {plan}=result;
      const status=(goal.id+' 楼 · ')+result.status;
      say(goal.id+' 楼 · 正在加载声音…');
-     voice?.cast?.remember(result.dialogues);
+     voice?.cast?.remember?.(result.dialogues);
      await player.load(script(goal.book,result),plan,beds,cfg.auto,signal,offset??0,voice?.narrator||voice?.cast?voice:null);
      if(!valid())return;
      if(player.pendingStart)say(goal.id+' 楼 · 已备好，点播放继续');
-     else if(voice?.warning)warn(voice.warning);
+     else if(voice?.warning||voice?.cacheWarning)warn(voice.warning||voice.cacheWarning);
      else if(voice){if(!player.voiceError)say(status+' · 配音随读')}
      else if(cfg.ai&&cfg.net&&!autoNetwork())say(sourceLabel(cfg));
      else say(!cfg.ai&&!plan.length&&!bank.assets.length?'素材库为空或分类已关闭，可到「素材库」导入或开启分类':status+' · 仅配乐和音效');
@@ -618,7 +678,9 @@ function init(){
      endPreview();browsingChat=false;if(active?.floor)close();await player.resume();say('继续随读');return;
    }
    const next=[...queued.keys()].sort((a,b)=>a-b)[0];
-   await start(next,false,false,queued.get(next)?.offset??null);
+   // Stay on the selected floor unless a new reply arrived since it started.
+   const replay=player.state==='ended'&&active?.valid()&&active.chatLength===context().chat.length?active.id:undefined;
+   await start(next??replay,false,false,queued.get(next)?.offset??null);
  });
  $('play').onclick=togglePlay;
  $('stop').onclick=stop;
@@ -990,7 +1052,7 @@ function init(){
  }
  function librarySource(){return sourceLabel(cfg)+(cfg.useFs&&!cfg.fs&&cfg.useOv?' · Freesound 缺少 Key':'')}
  function renderLibrary(){
-   updateUsage();
+   updateUsage();if($('cacheFold').open)recordingUsage();
    $('source').textContent=librarySource();
    materials.render();closeTrim($('cached'));$('cached').replaceChildren();
    for(const item of bank.info.filter(i=>i.temporary&&!i.forUrl&&!i.pack))onlineRow($('cached'),item,async()=>{
@@ -1035,7 +1097,16 @@ function init(){
  bindPacks({$,ctx:context,guard,say,materials});
  ready.then(()=>{taggedSearch=bank.includeTagged;renderLibrary()});
  root.querySelector('[data-tab="sounds"]').addEventListener('click',renderLibrary);
- $('cacheFold').addEventListener('toggle',e=>{if(!e.target.open)closeTrim($('cached'))});
+ async function recordingUsage(){
+   const size=await recordings.usage().catch(()=>null);
+   $('speechUsage').textContent=size==null?'配音缓存不可用':'配音 · '+(size/1048576).toFixed(1)+' MB';
+   $('clearSpeech').disabled=!size;
+ }
+ $('clearSpeech').onclick=guard(async()=>{
+   if(!confirm('清空本机所有楼层的配音缓存？下次播放需重新合成，可能产生费用。'))return;
+   await recordings.clear();await recordingUsage();say('已清空配音缓存');
+ });
+ $('cacheFold').addEventListener('toggle',e=>{if(e.target.open)recordingUsage();else closeTrim($('cached'))});
  $('layer').addEventListener('click',e=>{
    if($('layer').hidden||e.target.closest('nav')){
      closeTrim();endPreview();

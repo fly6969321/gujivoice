@@ -183,3 +183,37 @@ test('预设选取支持中文 GBK、UTF-16 和无扩展名文件，不沿用失
  assert.match($('packStatus').textContent,/格式不完整/);assert.equal($('packFetch').disabled,true);
  assert.equal($('packItems').children.length,0);
 });
+
+test('配音按设备、楼层和字位独立保存，重提取、清空后迟到请求不能写回，超限按整楼清理',async()=>{
+ const {SpeechCache}=await import('../speech-cache.js');
+ const cache=new SpeechCache('flow-test',7);
+ const bytes=(...n)=>Uint8Array.from(n).buffer;
+ const a=await cache.begin('A',false);
+ await a.put('narrator-0-3','hello',bytes(1,2,3));
+ await a.put('dialogue-3-6','hello',bytes(4,5));
+ const secondTab=await new SpeechCache('flow-test',7).begin('A',false);
+ assert.deepEqual(await secondTab.get('narrator-0-3','hello'),bytes(1,2,3));
+ assert.equal(await secondTab.get('narrator-0-3','other'),null);
+ assert.deepEqual(await secondTab.get('dialogue-3-6','hello'),bytes(4,5));
+ const other=await new SpeechCache('another').begin('A',false);
+ assert.equal(await other.get('narrator-0-3','hello'),null);
+ const b=await cache.begin('B',false);
+ assert.equal(await b.get('narrator-0-3','hello'),null);
+ await b.put('narrator-0-3','hello',bytes(6,7));
+ assert.equal(await cache.usage(),7);
+ await b.put('narrator-0-3','hello',bytes(7,8,9));
+ assert.equal(await cache.usage(),3);
+ assert.equal(await a.get('dialogue-3-6','hello'),null);
+ const newer=await cache.begin('B',true);
+ assert.equal(await newer.get('narrator-0-3','hello'),null);
+ await newer.put('narrator-0-3','hello',bytes(10));
+ await b.put('narrator-0-3','hello',bytes(11));
+ assert.deepEqual(await newer.get('narrator-0-3','hello'),bytes(10));
+ await assert.rejects(newer.put('narrator-0-3','hello',new ArrayBuffer(8)),/超过缓存上限/);
+ await assert.rejects(newer.put('narrator-0-3','hello',bytes(12),AbortSignal.abort()),{name:'AbortError'});
+ assert.equal(await cache.usage(),1);
+ assert.deepEqual(await newer.get('narrator-0-3','hello'),bytes(10));
+ await cache.clear();await newer.put('narrator-0-3','hello',bytes(13));
+ assert.equal(await cache.usage(),0);
+ assert.equal(await newer.get('narrator-0-3','hello'),null);
+});
