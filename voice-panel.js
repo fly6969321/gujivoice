@@ -1,5 +1,6 @@
 import {hash,storySource} from './score.js';
 import {classifySpeaker,narratorFor} from './casting.js';
+import {narratorTuning} from './prosody.js';
 import {stock,providers,providerName,voiceList,synthesize,fishFreeModel,legacyDoubaoVoice,doubao2,doubao3} from './speech.js';
 
 const roles={narrator:'旁白',dialogue:'台词'};
@@ -16,7 +17,7 @@ function fishId(value){
  if(/^[a-f0-9]{32}$/i.test(id))return id.toLowerCase();
  return /^[\w-]+$/.test(id)?id:'';
 }
-export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ctx}){
+export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ctx,bar,retunePreview}){
  const slot='gujiAudio.voice.'+scope;
  function read(storage,name){
    try{return JSON.parse(globalThis[storage].getItem(slot+name)||'{}')||{}}catch{return {}}
@@ -112,6 +113,7 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
    const select=$('narratorVoice'),custom=$('narratorId');
    select.replaceChildren();
    $('narratorControls').hidden=!service;
+   if(!service)expandTuning(false);
    custom.hidden=true;
    select.disabled=!!binding(role);
    if(!service)return;
@@ -159,7 +161,7 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
    if(!conf?.key){show(provider);$('voiceKey').focus();throw Error('请先填写'+labelOf(provider)+'密钥')}
    if(!voice)throw Error('请选择音色');
    say('正在试听'+label+'…');
-   return preview(signal=>synthesize(conf,$('voiceLine').value.trim()||example,signal),role,button);
+   return preview(signal=>synthesize(conf,$('voiceLine').value.trim()||example,signal),role,button,role==='narrator'?tuning:null);
  }
  catalog.onchange=()=>{
    quiet();browsing[channel(site)]=catalog.value;updateCatalog();
@@ -354,7 +356,28 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
  $('voiceStop').onclick=()=>{quiet();say('试听已停止')};
  // Only public speaker labels go into the model request. Provider voice IDs
  // and authentication stay in the local configuration used for synthesis.
- let cardKey,roster,rules;
+ let cardKey,roster,rules,tuning;
+ function expandTuning(open){
+   $('narratorAdjust').hidden=!open;
+   $('narratorTune').setAttribute('aria-expanded',String(open));
+ }
+ function showTuning(){
+   bar($('narratorSpeed'),tuning.speed);
+   bar($('narratorPitch'),tuning.pitch);
+   $('narratorSpeedOut').textContent=tuning.speed.toFixed(2)+'×';
+   $('narratorPitchOut').textContent=(tuning.pitch>0?'+':'')+tuning.pitch+' 半音';
+ }
+ function adjust(reset){
+   if(refresh())return;
+   // Running and preloaded floors share this card's playback controls.
+   Object.assign(tuning,narratorTuning(reset?null:{speed:+$('narratorSpeed').value,pitch:+$('narratorPitch').value}));
+   showTuning();
+   writeCast();
+   retunePreview(tuning);
+ }
+ $('narratorTune').onclick=()=>expandTuning($('narratorAdjust').hidden);
+ $('narratorSpeed').oninput=$('narratorPitch').oninput=()=>adjust(false);
+ $('resetNarrator').onclick=()=>adjust(true);
  const activeCast=()=>roster.filter(v=>v.provider!=='doubao'||(v.model||doubao2)===settings.doubaoModel);
  function syncNarrator(){
    const next=narratorFor(activeCast(),rules);
@@ -438,6 +461,9 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
    if(cardKey===key)return false;
    cardKey=key;
    const data=read('localStorage',cardKey);
+   tuning=narratorTuning(data.tuning);
+   showTuning();
+   expandTuning(false);
    roster=Array.isArray(data.items)?data.items.filter(v=>v?.voice&&Object.hasOwn(providers,v.provider)):[];
    rules=$('castRules').value=data.rules||'';
    syncNarrator();
@@ -447,8 +473,11 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
  function saveCast(manual=false){
    syncNarrator();
    if(!manual)changed();
+   return writeCast(manual);
+ }
+ function writeCast(manual=false){
    try{
-     localStorage.setItem(slot+cardKey,JSON.stringify({items:roster,rules}));
+     localStorage.setItem(slot+cardKey,JSON.stringify({items:roster,rules,tuning}));
      if(manual)say('已保存 · '+$('castScope').textContent);
      return true;
    }catch{say('无法保存角色音色表，本次打开期间仍可使用');return false}
@@ -568,7 +597,7 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
    options(floor){
      refresh();
      if(!enabled())return null;
-     const opts={};
+     const opts={narratorTuning:tuning};
      // Keep the names and identities used by this recording, never the API
      // credentials, routes or request headers. v1/v2 can move in the roster.
      const stamp=c=>hash(JSON.stringify([c.provider,c.model,c.voice]));

@@ -2832,9 +2832,11 @@ test('手机斜体心声保留格式线索，和说出口的同一句用同一�
  await page.evaluate(()=>reply('叶申愣住了。<em>没<b>事</b>。<span hidden>不要发送</span></em>他笑了笑。“没事。”'));
  await el('orb').tap();await el('speed').fill('1200');await el('speed').blur();
  await page.locator('[data-tab=voices]').tap();await el('castList').locator('input').first().fill('叶申');
+ await el('narratorTune').tap();await el('narratorSpeed').fill('1.25');
  await page.locator('[data-tab=player]').tap();await el('play').tap();
  const ended=n=>page.waitForFunction(n=>played.length===n&&GujiGramophone.getProgress().state==='ended',n,{timeout:8500});
  await ended(4);
+ assert.deepEqual(await page.evaluate(()=>played.map(d=>Math.round(d*1000))),[800,1000,800,1000]);
  assert.equal(prompts.length,1);assert.match(prompts[0].system,/italic.*内心|内心.*italic/);
  assert.deepEqual(prompts[0].plan.paragraphs,[{line:1,text:'叶申愣住了。没事。他笑了笑。“没事。”',italics:['没事。']}]);
  assert.deepEqual(speech.map(v=>v.slice(0,2)),[['茉莉','叶申愣住了。'],['白桦','没事。'],['茉莉','他笑了笑。'],['白桦','没事。']]);
@@ -3000,4 +3002,92 @@ test('小米旧 WAV 刷新后复用，重新提取换为 MP3，缓存保留原�
    return new SpeechCache(JSON.parse(localStorage.preferences).scope).usage();
  });
  assert.equal(size,mp3.length*3);
+}));
+
+test('旁白调节与音色同行，按卡保存并支持关闭、复位和窄屏',()=>withPanel(async(page,el)=>{
+ const setCard=id=>page.evaluate(id=>{
+   const c=SillyTavern.getContext();
+   c.characters=[{avatar:'a.png',name:'甲'},{avatar:'b.png',name:'乙'}];
+   c.characterId=id;hooks.CHAT_CHANGED();
+ },id);
+ const open=async()=>{
+   await page.evaluate(()=>GujiGramophone.open());
+   await page.locator('[data-tab=voices]').tap();
+ };
+ const values=async(speed,pitch)=>{
+   assert.equal(await el('narratorSpeed').inputValue(),String(speed));
+   assert.equal(await el('narratorPitch').inputValue(),String(pitch));
+ };
+ await setCard(0);await open();
+ assert.ok(await el('narratorAdjust').isHidden());
+ await el('narratorTune').tap();await values(1,0);
+ await el('narratorSpeed').fill('1.15');await el('narratorPitch').fill('-2');
+ assert.equal(await el('narratorSpeedOut').textContent(),'1.15×');
+ assert.equal(await el('narratorPitchOut').textContent(),'-2 半音');
+ for(const width of [390,320]){
+   await page.setViewportSize({width,height:755});
+   const select=await el('narratorVoice').boundingBox(),button=await el('narratorTune').boundingBox();
+   assert.ok(button.x>=select.x+select.width&&Math.abs(button.y-select.y)<3);
+   assert.ok(await el('narratorAdjust').evaluate(e=>e.scrollWidth<=e.clientWidth));
+   assert.ok(await el('pages').evaluate(e=>e.scrollWidth<=e.clientWidth));
+ }
+ await el('castRules').fill('旁白用茉莉');await el('saveCast').tap();
+ await setCard(1);await values(1,0);
+ await setCard(0);await values(1.15,-2);
+ await page.reload();await setCard(0);await open();await values(1.15,-2);
+ await el('narratorTune').tap();await el('resetNarrator').tap();await values(1,0);
+ await el('narratorService').selectOption('');
+ assert.ok(await el('narratorTune').isHidden());
+ await el('narratorService').selectOption('doubao');
+ assert.equal(await el('narratorTune').getAttribute('aria-expanded'),'false');
+ await setCard(1);await setCard(0);await values(1,0);
+ assert.equal(await el('castRules').inputValue(),'旁白用茉莉');
+}));
+
+test('旁白调节只处理 Fish 旁白，试听实时调整和旧楼重播复用原声，台词保持原速',()=>withPanel(async(page,el)=>{
+ const {voices,plans}=await startVoiceSession(page,el,{initial:false,auto:false});
+ const fish=[];
+ await page.route('https://api.fish.audio/**',r=>{
+   const req=r.request(),headers={'access-control-allow-origin':'*'};
+   if(req.method()==='OPTIONS')return r.fulfill({status:204,headers:{...headers,'access-control-allow-methods':'GET, POST','access-control-allow-headers':req.headers()['access-control-request-headers']}});
+   if(req.method()==='GET')return r.fulfill({headers,json:{items:[{_id:'roy',title:'Roy叙述者'}],total:1}});
+   fish.push(req.postDataJSON());
+   return r.fulfill({headers,contentType:'audio/wav',body:wav()});
+ });
+ await page.evaluate(()=>{
+   window.hz=[];
+   const original=AudioBufferSourceNode.prototype.start;
+   AudioBufferSourceNode.prototype.start=function(...args){
+     const wave=this.buffer.getChannelData(0);
+     let count=0;
+     for(let i=1;i<wave.length;i++)if(wave[i-1]<0&&wave[i]>=0)count++;
+     hz.push(Math.round(count/this.buffer.duration));
+     return original.apply(this,args);
+   };
+ });
+ const tab=id=>page.locator('[data-tab='+id+']').tap();
+ const open=async()=>{await el('orb').tap();await tab('voices')};
+ await open();await el('narratorService').selectOption('fish');
+ await el('voiceKey').fill('test-fish');await el('voiceFetch').tap();
+ await el('narratorVoice').selectOption('roy');
+ await el('narratorTune').tap();await el('narratorSpeed').fill('0.75');
+ await el('narratorListen').tap();await page.waitForFunction(()=>played.length===1);
+ await el('narratorPitch').fill('3');await page.waitForFunction(()=>played.length===2);
+ await el('voiceStop').tap();
+ assert.equal(fish.length,1);
+ assert.ok(await page.evaluate(()=>played.every(d=>Math.abs(d-1/.75)<.001)&&Math.abs(hz[0]-204)<3&&Math.abs(hz[1]-242)<3));
+ await el('narratorSpeed').fill('1.25');
+ const play=async n=>{
+   await tab('player');await el('play').tap();
+   await page.waitForFunction(n=>played.length===n&&GujiGramophone.getProgress().state==='ended',n);
+ };
+ await play(5);
+ const result=await page.evaluate(()=>({durations:played.slice(2),tones:hz.slice(2)}));
+ assert.ok(Math.abs(result.durations[0]-.8)<.001&&result.durations.slice(1).every(d=>Math.abs(d-1)<.001));
+ assert.ok(Math.abs(result.tones[0]-242)<3&&result.tones.slice(1).every(h=>Math.abs(h-204)<3));
+ await open();
+ if(await el('narratorAdjust').isHidden())await el('narratorTune').tap();
+ await el('resetNarrator').tap();await play(8);
+ assert.ok(await page.evaluate(()=>played.slice(5).every(d=>Math.abs(d-1)<.001)&&hz.slice(5).every(h=>Math.abs(h-204)<3)));
+ assert.equal(fish.length,2);assert.equal(voices.length,2);assert.equal(plans.length,1);
 }));

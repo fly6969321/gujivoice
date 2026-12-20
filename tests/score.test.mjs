@@ -1,7 +1,7 @@
 import {catalogue} from './fixtures.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {story,offline,parsePlan,requestPlan,endpoint,clean,finalBeds} from '../score.js';
+import {story,offline,parsePlan,completePlan,requestPlan,endpoint,clean,finalBeds} from '../score.js';
 import {measure} from '../library.js';
 test('没有素材时不生成任何假引用',()=>{
  assert.deepEqual(offline(story(['雨夜。他敲门。'])),[]);
@@ -122,4 +122,16 @@ test('副 API 和本地安排音轨都不代调音量，保留字位、远近与
  }
  const effect=cues.find(c=>c.kind==='fx');
  assert.deepEqual([effect.at,effect.pan,effect.seconds,effect.spatial],[2,-.4,1.5,'far']);
+});
+
+test('本轮声音使用本地和联网动作音，均忽略模型的单条音量',()=>{
+ const book=story(['孩子们散了架，欢呼着冲向门口。']);
+ const assets=[{kind:'fx',name:'多人脚步声',id:'steps'}];
+ const plan=parsePlan({cues:[
+   {kind:'fx',id:'steps',line:1,word:'散了架',gain:.78,seconds:2},
+   {kind:'fx',id:'net',line:1,word:'欢呼着',query:'children cheering inside school',seconds:2.8},
+   {kind:'fx',id:'net',line:1,word:'冲向门口',query:'running footsteps wood',volume:60,gain:.6,seconds:2.2}
+ ]},book,assets,true);
+ const result=completePlan(book,{},assets,true,plan);
+ assert.deepEqual(result.map(c=>[c.id,c.gain,c.seconds]),[['steps',1,2],['net',1,2.8],['net',1,2.2]]);
 });

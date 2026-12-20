@@ -12,6 +12,7 @@ import {Bank,search,measure,providers,sourceLabel,searchProvider,audioKey} from 
 import {sites,chosenSite,bindSites,siteKey,rateLimited} from './sites.js';
 import {route,mixOutput,fadeGain,cueEnvelope} from './acoustics.js';
 import {analyzeLevel} from './levels.js';
+import {tuneNarrator} from './prosody.js';
 import {bindVoices} from './voice-panel.js';
 import {bindPacks,groupsOf} from './packs.js';
 import {extras,flags,texts,bindPreferences} from './preferences.js';
@@ -844,7 +845,7 @@ function init(){
    renderLibrary();
    if(relaySaved&&soundSaved)say('已保存 · '+librarySource());
  });
- let previewBus,previewKind;
+ let previewBus,previewKind,adjustAudition;
  function previewOutput(kind){
    if(!previewBus){
      previewBus=previewCtx.createGain();
@@ -856,6 +857,7 @@ function init(){
    return previewBus;
  }
  function endPreview(){
+   adjustAudition=null;
    preCtl?.abort();
    if(preview){preview.stop();preview=null}
  }
@@ -868,19 +870,41 @@ function init(){
  }
  const voices=bindVoices({$,root,scope,guard,say,ctx:context,stop:()=>{if(active||run||queued.size)disarm('配音配置已变化，任务已取消')},quiet:endPreview,
    headers:()=>context().getRequestHeaders?.(),
-   async preview(fetchAudio,role,button){
+   bar,retunePreview:tuning=>adjustAudition?.(tuning),
+   async preview(fetchAudio,role,button,tuning){
      const signal=audition();
      button.textContent='停止';
-     const reset=()=>{button.textContent='试听'};
+     let timer;
+     const reset=()=>{clearTimeout(timer);adjustAudition=null;button.textContent='试听'};
      signal.addEventListener('abort',reset,{once:true});
      try{
        const bytes=await fetchAudio(signal);signal.throwIfAborted();
-       const buffer=await previewCtx.decodeAudioData(bytes);signal.throwIfAborted();
-       const src=previewCtx.createBufferSource(),level=previewCtx.createGain();
-       src.buffer=buffer;level.gain.value=analyzeLevel(buffer).scale;
-       src.connect(level).connect(previewOutput(role));
-       src.onended=()=>{if(preview===src){preview=null;reset();say('试听结束')}};
-       preview=src;src.start();say('正在试听音色');
+       const original=await previewCtx.decodeAudioData(bytes);signal.throwIfAborted();
+       const output=previewOutput(role);
+       let level,started;
+       function playSample(){
+         const buffer=tuning?tuneNarrator(previewCtx,original,tuning):original;
+         const scale=analyzeLevel(buffer).scale,now=previewCtx.currentTime;
+         // Crossfade at the same relative position without another TTS request.
+         const progress=preview?(now-started)/preview.buffer.duration:0;
+         if(progress>=1)return;
+         const src=previewCtx.createBufferSource(),next=previewCtx.createGain();
+         src.buffer=buffer;
+         src.connect(next).connect(output);
+         if(preview){
+           fadeGain(level.gain,0,now,.012);
+           preview.stop(now+.012);
+           next.gain.value=0;fadeGain(next.gain,scale,now,.012);
+         }else next.gain.value=scale;
+         src.onended=()=>{if(preview===src){preview=null;reset();say('试听结束')}};
+         const offset=progress*buffer.duration;
+         started=now-offset;level=next;preview=src;src.start(now,offset);
+       }
+       playSample();say('正在试听音色');
+       if(tuning)adjustAudition=current=>{
+         if(current!==tuning||timer!=null)return;
+         timer=setTimeout(()=>{timer=null;playSample()},100);
+       };
      }catch(e){if(!signal.aborted)reset();throw e}
    }
  });

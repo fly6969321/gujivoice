@@ -2,7 +2,7 @@
 import {art,icon,arm,tape,titleNotes,deckNotes} from './art.js';
 export {art,icon};
 export const title='咕叽电台';
-const version='0.5.36';
+const version='0.5.37';
 const button=(id,pic,text,cls='ico')=>`<button type="button" id="${id}" class="${cls}" title="${text}" aria-label="${text}">${icon(pic)}</button>`;
 const expand=(id,name)=>button(id,'expand','放大编辑'+name,'expand');
 const toggle=(id,label)=>`<label class="row setting">${label}<input type="checkbox" id="${id}"></label>`;
@@ -71,8 +71,15 @@ export function mount(){
  <div class="row section-head"><h3>${icon('mic')}随读配音</h3><input type="checkbox" id="voiceOn" aria-label="启用随读配音"></div>
  <div class="voice-row">
  <div class="row"><strong>${icon('book')}旁白</strong><select id="narratorService" aria-label="旁白服务"></select><button id="narratorListen">试听</button></div>
- <div id="narratorControls" class="voice-picker"><select id="narratorVoice" aria-label="旁白音色"></select>
- <input id="narratorId" aria-label="旁白音色 ID" placeholder="音色 ID" hidden></div></div>
+ <div id="narratorControls" class="voice-picker">
+ <div class="row"><select id="narratorVoice" aria-label="旁白音色"></select>
+ <button id="narratorTune" aria-expanded="false" aria-controls="narratorAdjust">语速 · 音高</button></div>
+ <input id="narratorId" aria-label="旁白音色 ID" placeholder="音色 ID" hidden>
+ <div id="narratorAdjust" hidden>
+ ${range('narratorSpeed','语速',1.5,.75,.05)}
+ ${range('narratorPitch','音高',6,-6)}
+ ${button('resetNarrator','again','恢复旁白默认语速和音高')}
+ </div></div></div>
  <div class="voice-row">
  <div class="row"><strong>${icon('mic')}台词</strong><select id="dialogueService" aria-label="台词服务"></select><button id="dialogueListen">试听</button></div>
  </div>
