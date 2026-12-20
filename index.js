@@ -126,7 +126,7 @@ function init(){
  },()=>{say('当前浏览器的本地存储不可用，请检查权限');return false});
  let previousFloor=null,active=null,run=null,findCtl=null;
  const queued=new Map();
- let revision=0,autoTimer,preview=null,preCtl,previewCtx;
+ let revision=0,autoTimer,awaitingFinal,preview=null,preCtl,previewCtx;
  const reader=new Reader();
  let chat,observer,resetGestures,selection;
  const menu=$('readMenu');
@@ -427,6 +427,7 @@ function init(){
  }
  function clearQueue(){
    clearTimeout(autoTimer);
+   awaitingFinal=null;
    if(view&&queued.has(view.id))clearPlan();
    for(const item of queued.values())item.controller?.abort();
    queued.clear();paintOrb();
@@ -483,9 +484,12 @@ function init(){
  async function extractPlan(goal,beds,signal,force,voice){
    const cast=voice?.cast;
    const assets=bank.assets,model=cfg.ai,online=autoNetwork();
-   // Only legacy online plans could contain extra locally inferred cues.
+   // IndexedDB reads in ID order, whereas a fresh import uses insertion
+   // order. Only sort the signature so a reload still finds the same plan.
+   const library=assets.map(v=>[v.id,v.kind,v.name,v.group,v.manual,v.loop,assetPace(v)])
+     .sort(([a],[b])=>a<b?-1:a>b?1:0);
    const inputs=[online?'v16':'v15',cast?.signature,online,model?[cfg.model,siteKey(context(),cfg),cfg.rules,cfg.net,bank.includeTagged]:null,
-     assets.map(v=>[v.id,v.kind,v.name,v.group,v.manual,v.loop,assetPace(v)])];
+     library];
    const keyFor=loops=>goal.identity+':'+hash(JSON.stringify([...inputs,loops]));
    const loops=Object.values(beds).map(keyOf);
    const key=keyFor(loops),standalone=loops.length?keyFor([]):key;
@@ -533,7 +537,8 @@ function init(){
        record(goal.id+' 楼 · '+route);
        phase(goal.id,signal,stage,true,sentAt);
      };
-     const reply=model?await requestPlan({...cfg,onRequest,net:online,includeTagged:bank.includeTagged},goal.book,assets,beds,signal,cast?.prompt):null;
+     const onInput=info=>{if(!signal.aborted&&goal.valid())record(goal.id+' 楼 · '+info)};
+     const reply=model?await requestPlan({...cfg,onRequest,onInput,net:online,includeTagged:bank.includeTagged},goal.book,assets,beds,signal,cast?.prompt):null;
      signal.throwIfAborted();
      if(model)phase(goal.id,signal,voice?'核对配音方案':'核对配乐与音效');
      if(cast)dialogues=assignLines(goal.book,cast.prompt,reply?.voices);
@@ -745,6 +750,14 @@ function init(){
  const checks=[...flags,'auto','ai','net','useFs','useOv'],fields=[...texts,'base','key','fs','rules'];
  for(const k of checks)$(k).checked=cfg[k];
  for(const k of fields)$(k).value=cfg[k];
+ function setAuto(enabled){
+   cfg.auto=enabled;
+   if(!enabled){
+     clearQueue();player.hold=false;
+     if(player.state==='ended')disarm();
+   }else if(active?.id>=0)player.hold=true;
+ }
+ $('auto').onchange=()=>{setAuto($('auto').checked);persist()};
  $('doubleTap').onchange=()=>{
    cfg.doubleTap=$('doubleTap').checked;
    resetGestures();prefs.refresh();persist();
@@ -800,7 +813,7 @@ function init(){
    maskStory('',{omitLines:val.omitLines});
    if(!val.rules)val.rules=rules;
    $('rules').value=val.rules;
-   if(!val.auto){clearQueue();player.hold=false;if(player.state==='ended')disarm()}else if(active?.id>=0)player.hold=true;
+   setAuto(val.auto);
    const changed=cfg.fs!==val.fs||cfg.useFs!==val.useFs||cfg.useOv!==val.useOv;
    if((run||queued.size)&&(cfg.rules!==val.rules||cfg.site!==val.site||cfg.model!==val.model||cfg.ai!==val.ai||cfg.net!==val.net||cfg.base!==val.base||changed||cfg.key!==val.key))disarm();
    if(changed){findCtl?.abort();results=[];drawResults();endPreview()}
@@ -1244,8 +1257,15 @@ function init(){
    const selected=active?.id===Number(id)||queued.has(Number(id));invalidated();
    if(selected)upcoming(id);
  });
- on('MESSAGE_UPDATED',invalidated);
- on('MESSAGE_DELETED',()=>{previousFloor=null;invalidated()});
+ on('MESSAGE_UPDATED',id=>{
+   id=Number(id);
+   const item=queued.get(id);
+   const refresh=item&&!current(item)&&item.key===room();
+   const final=awaitingFinal?.id===id&&awaitingFinal.key===room();
+   invalidated();
+   if((refresh||final)&&stoppedFloor!==id)upcoming(id);
+ });
+ on('MESSAGE_DELETED',()=>{previousFloor=null;awaitingFinal=null;invalidated()});
  on('MESSAGE_SWIPE_DELETED',invalidated);
  let streaming=false,pending,beforeGeneration,stoppedFloor;
  const activeVoice=()=>active&&voices.enabled()&&
@@ -1257,8 +1277,10 @@ function init(){
    autoTimer=setTimeout(guard(prepareNext),delay);
  }
  function current(item){
-   return queued.get(item.id)===item&&item.key===room()&&item.msg===context().chat[item.id]&&
-     item.raw===item.msg.mes&&item.swipe===(item.msg.swipe_id??0);
+   const msg=context().chat[item.id];
+   // The host can replace a message object while rendering the same reply.
+   return queued.get(item.id)===item&&item.key===room()&&!!msg&&!msg.is_user&&!msg.is_system&&
+     item.raw===msg.mes&&item.swipe===(msg.swipe_id??0);
  }
  function expired(item){
    if(current(item))return false;
@@ -1270,7 +1292,7 @@ function init(){
  }
  function queueItem(id){
    const msg=context().chat[id];
-   return {id,key:room(),msg,raw:msg.mes,swipe:msg.swipe_id??0,retries:0};
+   return {id,key:room(),raw:msg.mes,swipe:msg.swipe_id??0,retries:0};
  }
  function readyToPlay(id,reason=''){
    const note=id+' 楼 · 已提取，'+(reason||'点播放开始随读');
@@ -1281,7 +1303,15 @@ function init(){
    const item=retry||[...queued.values()].sort((a,b)=>a.id-b.id)[0];
    if(!item)return;
    const {id}=item;
-   if(!current(item)||active&&active.valid()&&id<=active.id){
+   if(!current(item)){
+     if(queued.get(id)===item){
+       drop(id);
+       if(item.key===room()&&stoppedFloor!==id)upcoming(id);
+       drain();
+     }
+     return;
+   }
+   if(active&&active.valid()&&id<=active.id){
      drop(id);drain(0);return;
    }
    // A paused or still-loading floor keeps priority. Let it finish choosing
@@ -1351,7 +1381,9 @@ function init(){
    if(!cfg.enabled||!cfg.auto||id==null||streaming)return;
    id=Number(id);
    const m=context().chat[id];
-   if(!m||m.is_user||m.is_system||!m.mes?.trim()||m.mes==='...')return;
+   if(!m||m.is_user||m.is_system||!m.mes?.trim()||m.mes.trim()==='...')return;
+   if(awaitingFinal?.id===id)awaitingFinal=null;
+   if(active?.id===id&&!active.valid())invalidated();
    if(active&&active.valid()&&id<=active.id)return;
    const known=queued.get(id);
    if(known&&current(known)){drain();return}
@@ -1372,9 +1404,9 @@ function init(){
  on('GENERATION_STARTED',(type,_args,dry)=>{
    if(dry||['quiet','impersonate'].includes(type))return;
    dismissMenu();
-   streaming=true;pending=undefined;stoppedFloor=undefined;
+   streaming=true;pending=undefined;stoppedFloor=undefined;awaitingFinal=null;
    const chat=context().chat,last=chat.length-1;
-   beforeGeneration={key:room(),last,raw:chat[last]?.mes,swipe:chat[last]?.swipe_id};
+   beforeGeneration={type,key:room(),last,raw:chat[last]?.mes,swipe:chat[last]?.swipe_id};
    if(['swipe','regenerate','continue'].includes(type)){
      drop(last);
      if(active?.id===last){disarm();say('等待新回复')}
@@ -1388,10 +1420,17 @@ function init(){
      (before.raw!==chat[last]?.mes||before.swipe!==chat[last]?.swipe_id));
    const id=pending??(changed?last:null);
    streaming=false;beforeGeneration=pending=undefined;invalidated();
+   // Regeneration can finish before its placeholder is replaced. Only accept
+   // an update for that exact floor, never edits elsewhere in the chat.
+   if(cfg.enabled&&cfg.auto&&before?.type==='regenerate'&&before.key===room()&&
+     before.last>=0&&stoppedFloor!==before.last&&(!chat[before.last]?.mes?.trim()||chat[before.last].mes.trim()==='...')){
+     awaitingFinal={key:before.key,id:before.last};
+   }
    if(id!=null&&stoppedFloor!==Number(id))upcoming(id);
    drain();
  });
  on('GENERATION_STOPPED',()=>{
+   awaitingFinal=null;
    const last=context().chat.length-1;
    stoppedFloor=Number(pending??last);
    if(pending!=null||!beforeGeneration||beforeGeneration.last!==last||beforeGeneration.raw!==context().chat[last]?.mes)drop(stoppedFloor);

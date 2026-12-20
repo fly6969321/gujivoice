@@ -1218,6 +1218,56 @@ for(const mode of ['swipe','switch','stop']){
  }));
 }
 
+test('同楼重新生成先删旧楼再写入，渲染后替换消息对象或修订正文仍只播最终版',()=>withPanel(async(page,el)=>{
+ const {voices,plans}=await startVoiceSession(page,el,{initial:false});
+ await page.evaluate(()=>reply('“第一版。”'));
+ await page.waitForFunction(()=>started.length===1);
+ for(const [i,text] of ['“第二版。”','“定稿。”'].entries()){
+   await page.evaluate(({i,text})=>{
+     const c=SillyTavern.getContext();
+     hooks.GENERATION_STARTED('regenerate',{},false);
+     c.chat.pop();hooks.MESSAGE_DELETED(c.chat.length);
+     const node=document.querySelector('[mesid="1"] .mes_text');
+     node.textContent='...';c.chat.push({mes:'...'});
+     const draft=i?'“校对中。”':text;
+     c.chat[1].mes=node.textContent=draft;
+     if(!i)hooks.GENERATION_ENDED(2);
+     hooks.MESSAGE_RECEIVED(1,'regenerate');hooks.CHARACTER_MESSAGE_RENDERED(1,'regenerate');
+     if(i)hooks.GENERATION_ENDED(2);
+     c.chat[1]={mes:text,swipe_id:0};node.textContent=text;
+     hooks.MESSAGE_UPDATED(1);
+   },{i,text});
+   await page.waitForFunction(n=>started.length===n,i+2);
+   await page.evaluate(()=>hooks.CHARACTER_MESSAGE_RENDERED(1,'regenerate'));
+ }
+ await page.waitForTimeout(420);
+ assert.deepEqual(plans.map(p=>p.paragraphs[0].text),['“第一版。”','“第二版。”','“定稿。”']);
+ assert.deepEqual(voices.map(v=>v[1]),['第一版。','第二版。','定稿。']);
+ assert.deepEqual(await page.evaluate(()=>started),[1,1,1]);
+}));
+
+test('同楼重新生成开关即时生效，先收到占位结束通知再更新正文也能播放',()=>withPanel(async(page,el)=>{
+ const {voices,plans}=await startVoiceSession(page,el,{initial:false,auto:false});
+ await el('orb').tap();await page.locator('[data-tab=settings]').tap();
+ await el('auto').check();await el('close').tap();
+ assert.equal(await page.evaluate(()=>JSON.parse(localStorage.preferences).auto),true);
+ await page.evaluate(()=>{
+   const c=SillyTavern.getContext();
+   hooks.GENERATION_STARTED('regenerate');
+   c.chat[0]={mes:'...'};hooks.GENERATION_ENDED(1);
+ });
+ await page.waitForTimeout(400);assert.equal(plans.length,0);
+ await page.evaluate(()=>{
+   const c=SillyTavern.getContext();
+   c.chat[0].mes=document.querySelector('.mes_text').textContent='“换了正文。”';
+   hooks.MESSAGE_UPDATED(0);
+ });
+ await page.waitForFunction(()=>started.length===1);
+ await el('orb').tap();await el('auto').uncheck();await el('close').tap();
+ await page.evaluate(()=>reply('“已经关闭。”'));await page.waitForTimeout(500);
+ assert.equal(plans.length,1);assert.deepEqual(voices,[['白桦','换了正文。']]);
+}));
+
 test('中止生成后不自动发送半条正文，下一条完整回复仍能自动提取',()=>withPanel(async(page,el)=>{
  const {voices,plans}=await startVoiceSession(page,el,{initial:false});
  await page.evaluate(()=>{
@@ -1954,6 +2004,43 @@ test('放大本轮声音可调整音量和联网搜索词，楼层变化后旧�
  await page.evaluate(()=>{SillyTavern.getContext().chat[1].mes='新的正文';hooks.MESSAGE_UPDATED(1)});
  await el('editorSave').tap();assert.match(await el('editorError').textContent(),/楼层或声音已变化/);
  await el('editorCancel').tap();assert.doesNotMatch(await el('list').textContent(),/old floor/);
+}));
+
+test('大清单短编号只用于副 API，刷新仍沿用原素材、配音提示词和已缓存的楼层方案',()=>withPanel(async(page,el)=>{
+ const calls=[],headers={'access-control-allow-origin':'*'};
+ await page.route('https://relay.test/**',r=>{
+   const req=r.request();
+   if(req.method()==='OPTIONS')return r.fulfill({status:204,headers:{...headers,'access-control-allow-methods':'GET, POST','access-control-allow-headers':req.headers()['access-control-request-headers']}});
+   const [sys,data]=req.postDataJSON().messages;
+   const {available}=JSON.parse(data.content);
+   const ids=Object.entries(available.find(g=>g.kind==='ambient').items);
+   calls.push({sys:sys.content,ids});
+   const id=ids.find(([,name])=>name==='窗外雨声')[0];
+   const content=JSON.stringify({cues:[{kind:'ambient',line:1,word:'窗外',id}]});
+   return r.fulfill({headers,json:{usage:{prompt_tokens:1832},choices:[{message:{content}}]}});
+ });
+ const tab=name=>page.locator('[data-tab='+name+']').tap();
+ const items=Array.from({length:14},(_,i)=>({kind:'ambient',name:i===9?'窗外雨声':'海浪'+i,url:'https://guji.test/audio/'+i+'.wav'}));
+ await el('orb').tap();await tab('sounds');
+ await el('packInput').setInputFiles({name:'环境音.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({format:'guji-library-1',items}))});
+ await el('packLink').tap();await el('packStatus').filter({hasText:'新增 14'}).waitFor();
+ await tab('settings');await el('ai').check();await el('site').selectOption('manual');
+ await el('base').fill('https://relay.test/v1');await el('model').fill('test-model');
+ const rules='保留这句自定义配音要求。';
+ await el('rules').fill(rules);await el('save').tap();
+ for(let i=0;i<2;i++){
+   if(i){await page.reload();await el('orb').tap()}
+   await tab('player');await el('play').tap();
+   await page.waitForFunction(()=>played.length>0);
+   await el('orb').tap();
+   assert.match(await el('list').textContent(),/窗外雨声/);
+   if(!i)assert.match(await el('logs').textContent(),/副 API 输入 1832 tokens.*14 条/);
+   assert.equal(await el('rules').inputValue(),rules);
+   assert.equal(await el('model').inputValue(),'test-model');
+   assert.equal(calls.length,1);
+ }
+ assert.equal(calls[0].ids.length,14);
+ assert.equal(calls[0].sys.split(rules).length,2);
 }));
 
 test('本轮声音替换同类素材，刷新仍用新素材，素材库条目保持原样',()=>withPanel(async(page,el)=>{

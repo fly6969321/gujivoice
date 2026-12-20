@@ -1,11 +1,87 @@
 import {catalogue} from './fixtures.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {story,offline,parsePlan,endpoint,clean,finalBeds} from '../score.js';
+import {story,offline,parsePlan,requestPlan,endpoint,clean,finalBeds} from '../score.js';
 import {measure} from '../library.js';
 test('没有素材时不生成任何假引用',()=>{
  assert.deepEqual(offline(story(['雨夜。他敲门。'])),[]);
  assert.deepEqual(offline(story(['他没有敲门。']),{music:{}},catalogue),[]);
+});
+
+test('副 API 大清单按组缩写，跨楼状态和重名素材可还原，保留节奏、联网与停止',async t=>{
+ const assets=Array.from({length:60},(_,i)=>({
+   id:'ref-long-recording-'+i,name:'木门轻叩 '+(i+1),kind:'fx',group:'日常 · 音效列表'
+ }));
+ assets.push({id:'m1',kind:'music',name:'清晨'},{id:'old',kind:'ambient',name:'细雨'},
+   {id:'other',kind:'fx',name:'木门轻叩 1',group:'恐怖 · 音效列表',loop:true,keys:['急促 敲门']},
+   {id:'private',kind:'fx',name:'仅手动播放',manual:true});
+ const previous={ambient:{kind:'ambient',id:'old',layer:1},music:{kind:'music',id:'net',q:'soft piano'}};
+ const book=story(['细雨中有人敲门。音乐消失了。']);
+ const notes=[],prompt='保留我的提示词';
+ const cfg={rules:prompt,model:'test',base:'https://relay.test',net:true,onInput:s=>notes.push(s)};
+ let sent;
+ t.mock.method(globalThis,'fetch',async(url,options)=>{
+   const [system,user]=JSON.parse(options.body).messages;
+   assert.equal(system.content.split(prompt).length,2);
+   sent=JSON.parse(user.content);
+   const items=Object.assign({},...sent.available.map(g=>g.items));
+   const code=Object.keys(sent.available.find(g=>g.group.startsWith('恐怖')).items)[0];
+   assert.deepEqual(items[code],{name:'木门轻叩 1',pace:'fast',loop:true});
+   assert.equal(items[sent.playing.ambient.id],'细雨');
+   assert.deepEqual(sent.playing.music,previous.music);
+   assert.equal(Object.keys(items).length,assets.length-1);
+   assert.doesNotMatch(user.content,/仅手动播放|ref-long-recording/);
+   assert.ok(JSON.stringify(sent.available).length<JSON.stringify(assets).length/2);
+   return Response.json({usage:{prompt_tokens:2103},content:JSON.stringify({cues:[
+     {line:1,kind:'ambient',id:sent.playing.ambient.id},
+     {line:1,word:'敲门',kind:'fx',id:code,seconds:1.2},
+     {line:1,word:'敲门',kind:'fx',id:'net',query:'metal rattle'},
+     {line:1,word:'音乐',kind:'music',id:'stop'}
+   ]})});
+ });
+ const reply=await requestPlan(cfg,book,assets,previous,new AbortController().signal);
+ assert.equal(previous.ambient.id,'old');
+ assert.deepEqual(parsePlan(reply,book,assets,true).map(c=>c.id),['old','other','net','stop']);
+ assert.match(notes[0],/2103 tokens.*分项字符数.*素材.*63 条/);
+ assert.doesNotMatch(notes[0],/保留我的提示词|敲门|细雨/);
+});
+
+test('短编号避开已有 ID，跨音轨或不存在的编号不会被当作有效素材',async t=>{
+ const book=story(['窗外有人敲门。']);
+ const assets=catalogue.map(a=>({...a}));
+ assets[1].id='m1';
+ let first;
+ t.mock.method(globalThis,'fetch',async(url,options)=>{
+   const {available}=JSON.parse(JSON.parse(options.body).messages[1].content);
+   first=Object.keys(available[0].items)[0];
+   return Response.json({content:JSON.stringify({cues:[
+     {line:1,kind:'fx',word:'敲门',id:first},
+     {line:1,kind:'ambient',id:'a9999'},
+     {line:1,kind:'music',id:'m1'},
+     {line:1,kind:'fx',word:'敲门',id:'敲门'}
+   ]})});
+ });
+ const reply=await requestPlan({model:'test',base:'https://relay.test'},book,assets,{},new AbortController().signal);
+ assert.notEqual(first,'m1');
+ assert.deepEqual(parsePlan(reply,book,assets,false).map(c=>c.id),['m1','knock']);
+});
+
+test('副 API 精简未绑定的大音色库，保留所有候选、分角规则和 NPC 绑定',async t=>{
+ const cast={speakers:Array.from({length:24},(_,i)=>({id:'v'+i,name:'音色'+i,description:'沉稳'})),
+   character:'小林',rules:'由规则分角',previous:[{character:'李伯',speaker:'v2'}]};
+ const cfg={rules:'',model:'test',base:'https://relay.test'};
+ const notes=[],sent=[];
+ t.mock.method(globalThis,'fetch',async(url,options)=>{
+   sent.push(JSON.parse(JSON.parse(options.body).messages[1].content).cast);
+   return Response.json({content:'{"cues":[],"voices":[]}'});
+ });
+ const run=()=>requestPlan({...cfg,onInput:s=>notes.push(s)},story(['“回来啦？”']),catalogue,{},new AbortController().signal,cast);
+ await run();
+ assert.deepEqual(sent[0],{...cast,speakers:Object.fromEntries(cast.speakers.map(v=>[v.id,[v.name,v.description]]))});
+ assert.doesNotMatch(notes[0],/tokens|由规则分角|李伯/);
+ cast.speakers[2].npcTypes=['年长男NPC'];
+ await run();
+ assert.deepEqual(sent[1],cast);
 });
 test('表情按一个字符计数，原文锚点修正段号，重复项只放一次',()=>{
  const cue={line:1,word:'叩门',kind:'fx',id:'knock'};
