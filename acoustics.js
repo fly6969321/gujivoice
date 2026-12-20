@@ -5,6 +5,35 @@ export const filters={none:'无滤镜',wall:'隔墙',phone:'电话',soft:'柔和
 export const fadeDefaults={narratorIn:0,narratorOut:0,dialogueIn:0,dialogueOut:0,musicIn:1.9,musicOut:1.85,ambientIn:.8,ambientOut:.8,fxIn:.009,fxOut:.05};
 const limit=(x,min,max,other)=>Number.isFinite(+x)?Math.max(min,Math.min(max,Number(x))):other;
 export function timing(cfg,id){return limit(cfg[id],0,8,fadeDefaults[id])}
+// Always anchor the new ramp. After a long steady passage, cancelAndHoldAtTime
+// alone can leave the end of the previous ramp as the interpolation start.
+export function fadeGain(gain,level,now,duration){
+ const current=gain.value;
+ gain.cancelScheduledValues(now);
+ gain.setValueAtTime(duration?current:level,now);
+ if(duration)gain.linearRampToValueAtTime(level,now+duration);
+}
+// Ease both ends of an ambience release, especially the last few samples.
+// Short linear segments also work in WebViews without value-curve support.
+export function fadeOut(gain,level,at,seconds,kind){
+ if(!seconds){gain.setValueAtTime(0,at);return}
+ gain.setValueAtTime(level,at);
+ const steps=kind==='ambient'?32:1;
+ for(let i=1;i<=steps;i++){
+   const x=1-i/steps;
+   gain.linearRampToValueAtTime(level*x*x*(3-2*x),at+seconds*i/steps);
+ }
+}
+export function cueEnvelope(gain,level,cfg,kind,start,length=Infinity){
+ const attack=Math.min(timing(cfg,kind+'In'),length*.4);
+ gain.value=attack?0:level;
+ gain.setValueAtTime(attack?0:level,start);
+ if(attack)gain.linearRampToValueAtTime(level,start+attack);
+ if(Number.isFinite(length)){
+   const release=Math.min(timing(cfg,kind+'Out'),length*.48);
+   fadeOut(gain,level,start+length-release,release,kind);
+ }
+}
 export function attributes(raw){
  const extra={};
  if(Object.hasOwn(directions,raw.spatial))extra.spatial=raw.spatial;

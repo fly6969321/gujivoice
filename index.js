@@ -10,7 +10,7 @@ import {trimEditor} from './trim.js';
 import {mount,icon,placeReadMenu,title} from './panel.js';
 import {Bank,search,measure,providers,sourceLabel,searchProvider,audioKey} from './library.js';
 import {sites,chosenSite,bindSites,siteKey,rateLimited} from './sites.js';
-import {route,mixOutput} from './acoustics.js';
+import {route,mixOutput,fadeGain,cueEnvelope} from './acoustics.js';
 import {analyzeLevel} from './levels.js';
 import {bindVoices} from './voice-panel.js';
 import {bindPacks,groupsOf} from './packs.js';
@@ -726,15 +726,19 @@ function init(){
      bar(el,cfg[k]);$(k+'Out').textContent=cfg[k]+(k==='mb'?' M':k==='orbSize'?' px':k==='buzzMs'?' ms':'%');
    }
    setRange();refreshRanges.push(setRange);
-   el.oninput=()=>{
+   function updateRange(){
      cfg[k]=Number(el.value);setRange();
      if(['orbSize','hiAlpha'].includes(k))prefs.refresh();
      if(['music','ambient','master','fx','narratorVolume','dialogueVolume'].includes(k)){
        player.levels();
-       if(preview&&previewBus)previewBus.gain.setTargetAtTime(player.level(previewKind),previewCtx.currentTime,.025);
+       if(preview&&previewBus)fadeGain(previewBus.gain,player.level(previewKind),previewCtx.currentTime,.02);
      }
-   };
-   el.onchange=guard(async()=>{persist();if(k==='mb'){await bank.prune();renderLibrary()}});
+   }
+   el.oninput=updateRange;
+   el.onchange=guard(async()=>{
+     if(cfg[k]!==Number(el.value))updateRange();
+     persist();if(k==='mb'){await bank.prune();renderLibrary()}
+   });
  }
  toggleTheme();
  $('theme').onclick=()=>{cfg.night=!cfg.night;toggleTheme();redraw();persist()};
@@ -863,7 +867,12 @@ function init(){
    const src=previewCtx.createBufferSource(),gain=previewCtx.createGain();
    src.buffer=clip.buffer;gain.gain.value=clip.scale;src.connect(gain).connect(previewOutput(item.kind));
    preview=src;
-   if(item.preset){
+   if(item.kind==='ambient'){
+     const duration=clip.buffer.duration-clip.offset;
+     cueEnvelope(gain.gain,clip.scale,cfg,item.kind,previewCtx.currentTime,duration);
+     src.start(0,clip.offset,duration);
+     if(item.preset)updateUsage();
+   }else if(item.preset){
      const duration=clip.buffer.duration-clip.offset;
      const end=previewCtx.currentTime+duration;
      gain.gain.setValueAtTime(gain.gain.value,end-Math.min(.15,duration*.2));
@@ -890,10 +899,7 @@ function init(){
    const seconds=Math.min(cue.seconds||12,clip.buffer.duration-clip.offset);
    const graph=route(ac,src,previewOutput(cue.kind),cue,cfg,start,seconds);
    src.buffer=clip.buffer;preview=src;
-   const gain=graph.vol.gain;
-   gain.value=0;
-   gain.linearRampToValueAtTime(clip.scale*(cue.gain??1),start+.01);
-   gain.setTargetAtTime(0,start+Math.max(.02,seconds-.12),.04);
+   cueEnvelope(graph.vol.gain,clip.scale*(cue.gain??1),cfg,cue.kind,start,seconds);
    src.onended=()=>{graph.disconnect(preview!==src);if(preview===src){preview=null;say('试听结束')}};
    src.start(start,clip.offset,seconds);say('效果试听 · '+clip.item.name);
  }

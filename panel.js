@@ -2,7 +2,7 @@
 import {art,icon,arm,tape,titleNotes,deckNotes} from './art.js';
 export {art,icon};
 export const title='咕叽电台';
-const version='0.5.33';
+const version='0.5.34';
 const button=(id,pic,text,cls='ico')=>`<button type="button" id="${id}" class="${cls}" title="${text}" aria-label="${text}">${icon(pic)}</button>`;
 const expand=(id,name)=>button(id,'expand','放大编辑'+name,'expand');
 const toggle=(id,label)=>`<label class="row setting">${label}<input type="checkbox" id="${id}"></label>`;
@@ -57,7 +57,7 @@ export function mount(){
  ${range('music','纯音乐',100)}${range('ambient','环境音',100)}${range('fx','动作音',100)}
  <details><summary>淡入与淡出</summary><div class="fold">
  <div class="fade-grid"><small>单位 · 秒</small><small>淡入</small><small>淡出</small>
- ${[['narrator','旁白'],['dialogue','台词'],['music','纯音乐'],['ambient','环境音'],['fx','动作音']].map(([id,label])=>`<span>${label}</span><input type="number" id="fade${id}In" aria-label="${label}淡入" min="0" max="8" step="0.01"><input type="number" id="fade${id}Out" aria-label="${label}淡出" min="0" max="8" step="0.01">`).join('')}
+ ${[['narrator','旁白'],['dialogue','台词'],['music','纯音乐'],['ambient','环境音'],['fx','动作音']].map(([id,label])=>`<span>${label}</span><input type="number" id="fade${id}In" aria-label="${label}淡入" min="0" max="8" step="0.001" inputmode="decimal"><input type="number" id="fade${id}Out" aria-label="${label}淡出" min="0" max="8" step="0.001" inputmode="decimal">`).join('')}
  </div><button id="fadeReset">恢复默认淡入淡出</button></div></details></div></details>
  <div class="card empty" id="queue">
  <div class="row section-head queue-head"><h3>${icon('music')}本轮声音</h3>${button('fresh','reroll','重新提取本轮声音')}</div>

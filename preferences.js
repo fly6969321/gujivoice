@@ -105,7 +105,9 @@ export function bindPreferences({$,cfg,persist,entry,guard,say,apply}){
  viewport?.addEventListener('scroll',place);
  for(const k of Object.keys(fadeDefaults)){
    const input=$('fade'+k);
-   input.onchange=()=>{cfg[k]=timing({[k]:input.value},k);input.value=cfg[k];persist()};
+   const update=()=>{if(input.value!=='')cfg[k]=timing({[k]:input.value},k)};
+   input.oninput=update;
+   input.onchange=()=>{update();input.value=cfg[k];persist()};
  }
  $('fadeReset').onclick=()=>{Object.assign(cfg,fadeDefaults);refresh();persist()};
  $('buzzTest').onclick=()=>say(buzz({vibration:true},cfg.buzzMs)?'已发送测试震动':'浏览器或设备不支持震动');

@@ -61,6 +61,18 @@ test('配音页替换手动编排，初始关闭，不影响随读与重新提�
    assert.ok(player.cues.length>1);
  }finally{stop()}
 });
+test('环境音淡出输入有效秒数时即生效，编辑时清空不意外关掉淡出',async()=>{
+ const input=$('fadeambientOut'),old=input.value;
+ try{
+   await $('play').onclick();
+   for(const value of ['2.5','']){
+     input.value=value;input.dispatchEvent(new win.Event('input'));
+     assert.equal(player.cfg.ambientOut,2.5);
+   }
+   change('fadeambientOut','2.5');
+   assert.equal(ctx.extensionSettings.gujiGramophone.ambientOut,2.5);
+ }finally{change('fadeambientOut',old);stop()}
+});
 test('移动端双击只开菜单，选择指定字播放和继续，关闭总开关停止并移除所有入口',async()=>{
  try{
    const p=document.querySelector('.mes_text p');

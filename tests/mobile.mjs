@@ -1720,6 +1720,87 @@ test('唱片与三个按钮在同一行，空闲无说明，混音默认收起�
  await el('stop').tap();assert.equal(await el('playInfo').isVisible(),false);
 }));
 
+test('持续环境音和配乐在离场时才开始淡出，打断淡入也不跳变',()=>withPanel(async page=>{
+ const samples=await page.evaluate(async()=>{
+   const {Player}=await import('/player.js');
+   const rate=48000,ac=new OfflineAudioContext(2,rate*5,rate);
+   const p=new Player({ambientIn:.5,ambientOut:2,musicIn:4,musicOut:1},null,()=>{});
+   const out=ac.createChannelMerger(2);out.connect(ac.destination);
+   const buffer=ac.createBuffer(1,rate,rate);buffer.getChannelData(0).fill(1);
+   p.ac=ac;
+   for(const [i,kind] of ['ambient','music'].entries()){
+     const bus=p.buses[kind]=ac.createGain();bus.connect(out,0,i);
+     p.clips.set(kind,{buffer,scale:1,offset:0});
+     p.cues.push({kind,id:kind,at:0,until:2});
+   }
+   p.syncLoops();
+   const edge=ac.suspend(2),done=ac.startRendering();
+   await edge;p.syncLoops(2);await ac.resume();
+   const audio=await done;
+   return [0,1].map(ch=>[.25,1.98,2.1,2.5,3,3.5,3.9,4.1].map(t=>audio.getChannelData(ch)[Math.round(t*rate)]));
+ });
+ const expected=[[.5,1,.993,.844,.5,.156,.007,0],[.0625,.495,.45,.25,0,0,0,0]];
+ samples.forEach((row,i)=>row.forEach((v,j)=>assert.ok(Math.abs(v-expected[i][j])<.012,JSON.stringify(samples))));
+}));
+
+test('楼尾环境音按最新秒数收尾，双层同步淡至静音',()=>withPanel(async page=>{
+ const result=await page.evaluate(async()=>{
+   const {Player}=await import('/player.js');
+   const rate=48000,ac=new OfflineAudioContext(1,rate*9,rate);
+   const p=new Player({speed:60,ambientIn:1,ambientOut:1},null,()=>{});
+   const buffer=ac.createBuffer(1,rate*9,rate);buffer.getChannelData(0).fill(.5);
+   p.ac=ac;p.buses.ambient=ac.destination;
+   p.cues=[1,2].map(layer=>({id:'rain',at:0,kind:'ambient',layer}));
+   p.clips.set('rain',{buffer,scale:1,offset:0});
+   p.book={total:6};p.begin();clearInterval(p.timer);
+   const edge=ac.suspend(6),done=ac.startRendering();
+   await edge;p.cfg.ambientOut=2.5;p.tick();await ac.resume();
+   const wave=(await done).getChannelData(0);
+   return [5.98,6.05,7.25,8.25,8.45,8.55].map(t=>wave[Math.round(t*rate)]);
+ });
+ const [before,start,mid,tail,last,after]=result;
+ assert.ok(before>.99&&start>.99&&Math.abs(mid-.5)<.005);
+ assert.ok(tail>.02&&tail<.04&&last>0&&last<.003);
+ assert.equal(after,0);
+}));
+
+test('随读中拖动环境音和总音量直接改变输出，松手也同步且不重播',()=>withPanel(async(page,el)=>{
+ await page.evaluate(()=>{
+   const connect=AudioNode.prototype.connect;
+   AudioNode.prototype.connect=function(dest,...args){
+     if(dest===this.context.destination){
+       const meter=this.context.createAnalyser();meter.fftSize=512;connect.call(this,meter);
+       const data=new Float32Array(meter.fftSize);
+       window.rms=()=>{
+         meter.getFloatTimeDomainData(data);
+         return Math.sqrt(data.reduce((sum,x)=>sum+x*x,0)/data.length);
+       };
+     }
+     return connect.call(this,dest,...args);
+   };
+ });
+ await el('orb').tap();await page.locator('[data-tab=sounds]').tap();
+ const items=[{name:'窗外雨声',kind:'ambient',url:'https://guji.test/audio/rain.mp3'}];
+ await el('packInput').setInputFiles({name:'雨声.json',mimeType:'application/json',
+   buffer:Buffer.from(JSON.stringify({format:'guji-library-1',items}))});
+ await el('packLink').tap();await el('libraryCount').filter({hasText:'共 1 条'}).waitFor();
+ await page.locator('[data-tab=player]').tap();await el('play').tap();
+ await page.waitForFunction(()=>window.rms?.()>.08);
+ await el('orb').tap();await el('mixer').locator(':scope > summary').tap();
+ const set=(id,v,event='input')=>el(id).evaluate((input,[value,type])=>{
+   input.value=value;input.dispatchEvent(new Event(type,{bubbles:true}));
+ },[v,event]);
+ await set('ambient',0);
+ await page.waitForFunction(()=>rms()<.0001);
+ await set('ambient',100);
+ await page.waitForFunction(()=>rms()>.08);
+ await set('master',0,'change');
+ await page.waitForFunction(()=>rms()<.0001);
+ await set('master',100);
+ await page.waitForFunction(()=>rms()>.08);
+ assert.equal(await page.evaluate(()=>played.length),1);
+}));
+
 test('旧配音音量同时迁入两路，独立滑杆和淡入淡出刷新后保留',()=>withPanel(async(page,el)=>{
  await page.evaluate(()=>{
    const cfg=JSON.parse(localStorage.preferences);

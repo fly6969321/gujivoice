@@ -1,5 +1,5 @@
 import {analyzeLevel} from './levels.js';
-import {timing} from './acoustics.js';
+import {timing,fadeGain} from './acoustics.js';
 import {within} from './deadline.js';
 import {synthesize} from './speech.js';
 import {splitSpeech,lineKey} from './casting.js';
@@ -76,13 +76,7 @@ export class Narration{
  stop(){
    this.cancel?.abort();
    if(this.duckEnd!=null){
-     const gain=this.options.bed,now=this.ac.currentTime;
-     if(gain.cancelAndHoldAtTime)gain.cancelAndHoldAtTime(now);
-     else{
-       const level=gain.value;
-       gain.cancelScheduledValues(now);gain.setValueAtTime(level,now);
-     }
-     gain.linearRampToValueAtTime(1,now+.12);
+     fadeGain(this.options.bed,1,this.ac.currentTime,.12);
      this.duckEnd=null;
    }
    for(const {source} of this.pending.values())if(source){source.stop();source.disconnect()}

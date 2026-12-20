@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {Player} from '../player.js';
 import {Narration} from '../narration.js';
 import {measure} from '../library.js';
-import {mixOutput} from '../acoustics.js';
+import {cueEnvelope,mixOutput} from '../acoustics.js';
 import {story} from '../score.js';
 const {OfflineAudioContext}=createRequire(import.meta.url)('node-web-audio-api');
 const rate=44100;
@@ -36,6 +36,19 @@ test('延迟、滤镜和混响产生可测量的变化，延迟段无信号',asy
  const [wet]=await render('knock',{delay:.4,wait:true,seconds:.3,room:'church',filter:'phone'},3);
  assert.equal(rms(wet,0,.3),0);
  assert.ok(rms(wet,.8,1.8)>rms(dry,.8,1.8));assert.notEqual(rms(dry),rms(wet));
+});
+
+test('短环境音试听的尾端平滑归零，淡出为零时保持原音到末尾',async()=>{
+ for(const ambientOut of [0,2.5]){
+   const ac=new OfflineAudioContext(1,rate,rate);
+   const source=ac.createConstantSource(),vol=ac.createGain();
+   source.connect(vol).connect(ac.destination);
+   cueEnvelope(vol.gain,1,{ambientIn:1,ambientOut},'ambient',0,1);
+   source.start();source.stop(1);
+   const samples=(await ac.startRendering()).getChannelData(0);
+   assert.ok(samples[Math.round(rate*.5)]>.99);
+   assert.ok(ambientOut?samples.at(-2)<.001:samples.at(-2)>.99);
+ }
 });
 
 test('只有台词压低底声，连读不回弹，结束后恢复当前设置，旁白与台词独立',async()=>{

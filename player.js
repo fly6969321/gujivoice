@@ -1,7 +1,7 @@
 import {within} from './deadline.js';
 import {Narration} from './narration.js';
 import {soundKey} from './fit.js';
-import {route,timing,buzz,mixOutput} from './acoustics.js';
+import {route,timing,buzz,mixOutput,fadeGain,fadeOut,cueEnvelope} from './acoustics.js';
 import {finalBeds,clamp} from './score.js';
 export const keyOf=c=>{
  const key=c.id==='net'?soundKey(c):c.id;
@@ -18,11 +18,6 @@ function playbackLength(c,clip,loop){
 export function clipReport(c,clip){
  return {name:clip.item?.name,source:clip.source||clip.item?.source,fallback:clip.fallback,startSec:clip.startSec,
    seconds:c.kind==='fx'?playbackLength(c,clip,false):undefined};
-}
-function fade(gain,level,now,duration){
- if(gain.cancelAndHoldAtTime)gain.cancelAndHoldAtTime(now);
- else{const v=gain.value;gain.cancelScheduledValues(now);gain.setValueAtTime(v,now)}
- gain.linearRampToValueAtTime(level,now+duration);
 }
 export class Player{
  constructor(cfg,bank,paint){
@@ -50,14 +45,14 @@ export class Player{
    const volume=kind==='narrator'||kind==='dialogue'?(this.cfg[kind+'Volume']??85):this.cfg[kind]??this.cfg.fx;
    return volume/100*((this.cfg.master??100)/100)*(['music','ambient'].includes(kind)?this.duck:1);
  }
- levels(duration=.12){
+ levels(duration=.02){
    for(const [kind,bus] of Object.entries(this.buses)){
      const level=this.level(kind);
      if(duration===0){
        // Imported levels must apply even while the speech buses are idle.
        bus.gain.cancelScheduledValues(0);
        bus.gain.value=level;
-     }else fade(bus.gain,level,this.ac.currentTime,duration);
+     }else fadeGain(bus.gain,level,this.ac.currentTime,duration);
    }
  }
  source(c,clip,loop){
@@ -72,12 +67,7 @@ export class Player{
    const start=a.currentTime+(loop?0:c.delay||0);
    const {vol,pan,disconnect}=route(a,src,this.buses[bus],c,this.cfg,start,len);
    const level=clip.scale*(c.gain??1);
-   vol.gain.value=0;
-   fade(vol.gain,level,start,Math.min(timing(this.cfg,bus+'In'),loop?8:len*.4));
-   if(!loop&&vol.gain.setValueAtTime){
-     vol.gain.setValueAtTime(level,start+len-Math.min(len*.48,timing(this.cfg,bus+'Out')));
-     vol.gain.linearRampToValueAtTime(0,start+len);
-   }
+   cueEnvelope(vol.gain,level,this.cfg,bus,start,loop?Infinity:len);
    const item={c,clip,vol,src,pan,ends:start+len};
    src.onended=()=>{clearTimeout(item.timer);this.fx.delete(item);disconnect(item.stopped)};
    if(!loop&&(c.seconds||packFx))src.start(start,clip.offset,len);
@@ -91,8 +81,17 @@ export class Player{
  stopItem(item,seconds){
    if(!item)return;
    clearTimeout(item.timer);item.stopped=true;
-   fade(item.vol.gain,0,this.ac.currentTime,seconds);
-   item.src.stop(this.ac.currentTime+seconds+.015);
+   const now=this.ac.currentTime;
+   fadeGain(item.vol.gain,0,now,seconds);
+   item.src.stop(now+seconds+.015);
+ }
+ releaseBed(item){
+   const {kind}=item.c,gain=item.vol.gain,now=this.ac.currentTime;
+   const seconds=timing(this.cfg,kind+'Out'),level=gain.value;
+   gain.cancelScheduledValues(now);
+   fadeOut(gain,level,now,seconds,kind);
+   // This is a natural ending. Let the room response decay after the dry sound.
+   item.src.stop(now+seconds+.015);
  }
  silenceFx(){
    for(const v of this.fx)this.stopItem(v,.055);
@@ -104,13 +103,13 @@ export class Player{
      const prev=this.loops[kind],c=wanted[kind],key=c&&keyOf(c);
      if(prev&&key&&keyOf(prev.c)===key&&['spatial','room','filter','pan'].every(k=>prev.c[k]===c[k])){
        if(prev.c!==c){
-         fade(prev.vol.gain,prev.clip.scale*(c.gain??1),this.ac.currentTime,.5);
+         fadeGain(prev.vol.gain,prev.clip.scale*(c.gain??1),this.ac.currentTime,.5);
          prev.c=c;
        }
        continue;
      }
      const clip=key&&this.clips.get(key);
-     if(prev){this.stopItem(prev,timing(this.cfg,prev.c.kind+'Out'));delete this.loops[kind]}
+     if(prev){this.releaseBed(prev);delete this.loops[kind]}
      if(clip?.buffer)this.loops[kind]=this.source(c,clip,true);
    }
  }
@@ -312,7 +311,7 @@ export class Player{
    if(this.position>=this.book.total){
     this.state='ended';clearInterval(this.timer);this.speech?.stop();
     if(!this.hold){
-      for(const v of Object.values(this.loops))this.stopItem(v,timing(this.cfg,v.c.kind+'Out'));
+      for(const v of Object.values(this.loops))this.releaseBed(v);
       this.loops={};
     }
     this.paint('ended');return;
