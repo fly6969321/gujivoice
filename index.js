@@ -4,7 +4,7 @@ import {primeSpeech} from './narration.js';
 import {SpeechCache} from './speech-cache.js';
 import {assignLines,lineKey} from './casting.js';
 import {bindEditors} from './editor.js';
-import {channels,story,hash,rules,previousRules,finalBeds,completePlan,analyze,requestPlan,parsePlan,request,clamp} from './score.js';
+import {channels,story,storySource,hash,rules,previousRules,finalBeds,completePlan,analyze,requestPlan,parsePlan,request,clamp} from './score.js';
 import {bindMaterials} from './materials.js';
 import {trimEditor} from './trim.js';
 import {mount,icon,placeReadMenu,title} from './panel.js';
@@ -34,12 +34,14 @@ function buildTarget(id,cfg){
  if(id==null)id=c.chat.findLastIndex(m=>m&&!m.is_user&&!m.is_system&&m.mes?.trim());
  const m=c.chat[id];
  if(!m||m.is_user||m.is_system||!m.mes?.trim())throw Error('请先打开一条可见的角色回复');
- const key=room(),swipe=m.swipe_id??0,raw=m.mes,floor=readFloor(messageNode(id),cfg),book=floor.book;
+ const key=room(),swipe=m.swipe_id??0,raw=storySource(m),floor=readFloor(messageNode(id),cfg,m.extra),book=floor.book;
  if(!book.total)throw Error('这条回复里没有可读的正文');
- const identity=hash(JSON.stringify([key,id,swipe,raw,book.rows.map(r=>r.italics?[r.text,r.italics]:r.text)]));
- return {id,book,floor,key,swipe,identity,chatLength:c.chat.length,valid:()=>{
+ const rows=book.rows.map(r=>r.italics?[r.text,r.italics]:r.text);
+ const identify=text=>hash(JSON.stringify([key,id,swipe,text,rows]));
+ const identity=identify(raw),legacy=raw===m.mes?null:identify(m.mes);
+ return {id,book,floor,key,swipe,identity,legacy,chatLength:c.chat.length,valid:()=>{
    const msg=context()?.chat?.[id];
-   return room()===key&&msg&&!msg.is_system&&!msg.is_user&&(msg.swipe_id??0)===swipe&&msg.mes===raw;
+   return room()===key&&msg&&!msg.is_system&&!msg.is_user&&(msg.swipe_id??0)===swipe&&storySource(msg)===raw;
  }};
 }
 // Keep plugin-entered keys off the SillyTavern settings object and exports.
@@ -389,7 +391,7 @@ function init(){
    if(p.state==='ended')reader.clear();
    else if(active?.floor&&(playing||p.state==='paused')){
      if(!active.valid()){disarm('正文已变化，已停止播放');return}
-     if(!active.floor.node.isConnected||reader.view&&!reader.connected()){
+     if(!active.floor.node.isConnected||(reader.view?!reader.connected():active.floor.runs[0]?.node.isConnected===false)){
        // Themes may re-render a floor without changing the actual reply.
        reader.clear();
        let updated;
@@ -475,7 +477,7 @@ function init(){
        if(voice)voice.cacheWarning=text;
        warn(text);
      };
-     const cache=await within(signal,3000,'打开配音缓存超时',attempt=>recordings.begin(goal.identity,force,attempt,result.recording?.id))
+     const cache=await within(signal,3000,'打开配音缓存超时',attempt=>recordings.begin(result.recording?.cacheId||goal.identity,force,attempt,result.recording?.id))
        .catch(()=>{signal.throwIfAborted();failed()});
      if(voice){voice.cache=cache;voice.cacheError=failed}
    }
@@ -490,21 +492,34 @@ function init(){
      .sort(([a],[b])=>a<b?-1:a>b?1:0);
    const inputs=[online?'v16':'v15',cast?.signature,online,model?[cfg.model,siteKey(context(),cfg),cfg.rules,cfg.net,bank.includeTagged]:null,
      library];
-   const keyFor=loops=>goal.identity+':'+hash(JSON.stringify([...inputs,loops]));
+   const keyFor=loops=>':'+hash(JSON.stringify([...inputs,loops]));
    const loops=Object.values(beds).map(keyOf);
    const key=keyFor(loops),standalone=loops.length?keyFor([]):key;
    // A recorded floor owns its cast, including when the roster or rules
    // change later. Keep the older plan keys for migration and music-only use.
    const canRecord=!!(voice?.narrator||cast);
-   const takeKey=goal.identity+':speech',replayKey=canRecord?takeKey:standalone;
+   const takeKey=goal.identity+':speech',replayKey=canRecord?takeKey:goal.identity+standalone;
    if(!force){
      phase(goal.id,signal,'读取本楼记录');
      const previous=await within(signal,10000,'读取本楼记录超时，请重试',async()=>{
-       const take=await bank.getScore(takeKey).catch(()=>null);
+       const read=async suffix=>{
+         const get=id=>bank.getScore(id+suffix).catch(()=>null);
+         const saved=await get(goal.identity);
+         if(saved||!goal.legacy)return saved;
+         // Adopt a pre-0.5.36 plan once. Keep its audio in place, even
+         // after the tag changes again or a user edits the sound plan.
+         const old=await get(goal.legacy);
+         if(!old)return null;
+         if(old.recording)old.recording={...old.recording,cacheId:goal.legacy};
+         signal.throwIfAborted();
+         await bank.saveScore(goal.identity+suffix,old).catch(()=>{});
+         return old;
+       };
+       const take=await read(':speech');
        if(take)return take;
-       const saved=await bank.getScore(standalone).catch(()=>null);
+       const saved=await read(standalone);
        if(key===standalone||saved?.edited)return saved;
-       return bank.getScore(key).catch(()=>null);
+       return read(key);
      });
      signal.throwIfAborted();
      if(previous){
@@ -569,8 +584,11 @@ function init(){
      // Saving a usable result is best effort. Stalled storage cannot block playback.
      if(canRecord)await saveTake(goal,result,beds,signal);
      else await within(signal,3000,'保存记录超时',async()=>{
-       if(force)await bank.removePlan(takeKey);
-       await bank.saveScore(key,{plan});
+       if(force){
+         await bank.removePlan(takeKey);
+         if(goal.legacy)await bank.removePlan(goal.legacy+':speech');
+       }
+       await bank.saveScore(goal.identity+key,{plan});
      }).catch(()=>{});
      signal.throwIfAborted();
    }
@@ -1280,7 +1298,7 @@ function init(){
    const msg=context().chat[item.id];
    // The host can replace a message object while rendering the same reply.
    return queued.get(item.id)===item&&item.key===room()&&!!msg&&!msg.is_user&&!msg.is_system&&
-     item.raw===msg.mes&&item.swipe===(msg.swipe_id??0);
+     item.raw===storySource(msg)&&item.swipe===(msg.swipe_id??0);
  }
  function expired(item){
    if(current(item))return false;
@@ -1292,7 +1310,7 @@ function init(){
  }
  function queueItem(id){
    const msg=context().chat[id];
-   return {id,key:room(),raw:msg.mes,swipe:msg.swipe_id??0,retries:0};
+   return {id,key:room(),raw:storySource(msg),swipe:msg.swipe_id??0,retries:0};
  }
  function readyToPlay(id,reason=''){
    const note=id+' 楼 · 已提取，'+(reason||'点播放开始随读');
@@ -1381,7 +1399,9 @@ function init(){
    if(!cfg.enabled||!cfg.auto||id==null||streaming)return;
    id=Number(id);
    const m=context().chat[id];
-   if(!m||m.is_user||m.is_system||!m.mes?.trim()||m.mes.trim()==='...')return;
+   if(!m||m.is_user||m.is_system)return;
+   const text=storySource(m).trim();
+   if(!text||text==='...')return;
    if(awaitingFinal?.id===id)awaitingFinal=null;
    if(active?.id===id&&!active.valid())invalidated();
    if(active&&active.valid()&&id<=active.id)return;
@@ -1406,7 +1426,7 @@ function init(){
    dismissMenu();
    streaming=true;pending=undefined;stoppedFloor=undefined;awaitingFinal=null;
    const chat=context().chat,last=chat.length-1;
-   beforeGeneration={type,key:room(),last,raw:chat[last]?.mes,swipe:chat[last]?.swipe_id};
+   beforeGeneration={type,key:room(),last,raw:storySource(chat[last]),swipe:chat[last]?.swipe_id};
    if(['swipe','regenerate','continue'].includes(type)){
      drop(last);
      if(active?.id===last){disarm();say('等待新回复')}
@@ -1417,13 +1437,13 @@ function init(){
  on('GENERATION_ENDED',()=>{
    const before=beforeGeneration,chat=context().chat,last=chat.length-1;
    const changed=before&&before.key===room()&&(last>before.last||last===before.last&&
-     (before.raw!==chat[last]?.mes||before.swipe!==chat[last]?.swipe_id));
+     (before.raw!==storySource(chat[last])||before.swipe!==chat[last]?.swipe_id));
    const id=pending??(changed?last:null);
    streaming=false;beforeGeneration=pending=undefined;invalidated();
    // Regeneration can finish before its placeholder is replaced. Only accept
    // an update for that exact floor, never edits elsewhere in the chat.
    if(cfg.enabled&&cfg.auto&&before?.type==='regenerate'&&before.key===room()&&
-     before.last>=0&&stoppedFloor!==before.last&&(!chat[before.last]?.mes?.trim()||chat[before.last].mes.trim()==='...')){
+     before.last>=0&&stoppedFloor!==before.last&&['','...'].includes(storySource(chat[before.last]).trim())){
      awaitingFinal={key:before.key,id:before.last};
    }
    if(id!=null&&stoppedFloor!==Number(id))upcoming(id);
@@ -1433,7 +1453,7 @@ function init(){
    awaitingFinal=null;
    const last=context().chat.length-1;
    stoppedFloor=Number(pending??last);
-   if(pending!=null||!beforeGeneration||beforeGeneration.last!==last||beforeGeneration.raw!==context().chat[last]?.mes)drop(stoppedFloor);
+   if(pending!=null||!beforeGeneration||beforeGeneration.last!==last||beforeGeneration.raw!==storySource(context().chat[last]))drop(stoppedFloor);
    streaming=false;beforeGeneration=pending=undefined;invalidated();drain();
  });
  document.addEventListener('visibilitychange',()=>{

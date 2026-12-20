@@ -11,11 +11,33 @@ const baseRules='为正在发生的剧情配音。音乐只选无歌词、无哼
 export const previousRules=baseRules+'，不要给台词配音。';
 export const rules=baseRules+'。旁白与台词由插件另行朗读。';
 export const lengthOf = s=>Array.from(s).length;
+
+// DrawGen appends its tag to mes and may later replace or remove it. Strip
+// only drawing markers, retaining the rest of the raw text (including italics).
+function withoutDrawings(s,omit,extra){
+ const tag=typeof extra?.sdg_tag==='string'?extra.sdg_tag.trimEnd():'',env=extra?.sdg_env;
+ if(tag&&s.trimEnd().endsWith(tag)){
+   const i=s.trimEnd().length-tag.length;
+   s=s.slice(0,i)+omit(s.slice(i));
+ }
+ if(typeof env==='string'&&/^[A-Za-z][\w-]*$/.test(env)){
+   const start=s.lastIndexOf('<'+env);
+   if(start>=0&&new RegExp('^<'+env+'\\s*>[\\s\\S]*</'+env+'\\s*>\\s*$').test(s.slice(start))){
+     s=s.slice(0,start)+omit(s.slice(start));
+   }
+ }
+ return s.replace(/image([#＃]{2,})(?![#＃])(?:(?!image[#＃]{2})[\s\S])*?\1/gi,omit)
+   .replace(/<draw\s*>[\s\S]*?<\/draw\s*>/gi,omit);
+}
+export function storySource(msg){
+ return withoutDrawings(String(msg?.mes??''),()=>'',msg?.extra).trimEnd();
+}
 // 阅读时保留被过滤片段的 UTF-16 占位，以便定位到原来的 DOM 文本节点。
-export function clean(s,keepOffsets=false,filter){
+export function clean(s,keepOffsets=false,filter,extra){
  const omit=t=>keepOffsets?'\0'.repeat(t.length):'';
- const visible=String(s??'').replace(/<(think|thinking|analysis|details|script|style|statusbar|summary|memory|metadata|phone|jiji_phone|jijiphone)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,omit)
- .replace(/image[#＃]{3,}[\s\S]*?[#＃]{3,}/gi,omit).replace(/(!?)\[([^\]]*)\]\([^)]*\)/g,(m,pic,t)=>pic?omit(m):omit('[')+t+omit(m.slice(1+t.length)));
+ const filtered=String(s??'').replace(/<(think|thinking|analysis|details|script|style|statusbar|summary|memory|metadata|phone|jiji_phone|jijiphone)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,omit);
+ const visible=withoutDrawings(filtered,omit,extra)
+ .replace(/(!?)\[([^\]]*)\]\([^)]*\)/g,(m,pic,t)=>pic?omit(m):omit('[')+t+omit(m.slice(1+t.length)));
  // Match literal markers before stripping angle brackets and underscores,
  // but never allow a filter to expose the contents of a hidden block.
  const result=(filter?filter(visible):visible)

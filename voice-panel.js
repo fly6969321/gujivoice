@@ -1,4 +1,4 @@
-import {hash} from './score.js';
+import {hash,storySource} from './score.js';
 import {classifySpeaker,narratorFor} from './casting.js';
 import {stock,providers,providerName,voiceList,synthesize,fishFreeModel,legacyDoubaoVoice,doubao2,doubao3} from './speech.js';
 
@@ -525,12 +525,12 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
    const saved=read('localStorage',history);
    // Assignments come only from earlier, unchanged floors of this chat.
    // Re-extraction must not be biased by the answer it is replacing.
-   const stamp=i=>{
+   const stamp=(i,legacy=false)=>{
      const msg=c.chat[i];
-     return msg&&hash(JSON.stringify([msg.swipe_id??0,msg.mes]));
+     return msg&&hash(JSON.stringify([msg.swipe_id??0,legacy?msg.mes:storySource(msg)]));
    };
    const roles=saved.profile===profile&&Array.isArray(saved.roles)?
-     saved.roles.filter(v=>v?.character&&v.stamp&&v.stamp===stamp(v.floor)):[];
+     saved.roles.filter(v=>v?.character&&v.stamp&&(v.stamp===stamp(v.floor)||v.stamp===stamp(v.floor,true))):[];
    // Keep a later category correction without changing the cast when an
    // earlier floor is replayed. Only the latest preceding voice is sent.
    const previous=new Map();

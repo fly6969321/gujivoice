@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {setImmediate as flush} from 'node:timers/promises';
 import {Reader,readFloor} from '../reader.js';
+import {storySource} from '../score.js';
 import {Bank} from '../library.js';
 import {Player} from '../player.js';
 const {JSDOM}=createRequire(import.meta.url)('jsdom');
@@ -21,6 +22,27 @@ function native(){
  globalThis.CSS={highlights:new Map()};globalThis.Highlight=class extends Set{};
 }
 function current(){return Array.from(CSS.highlights.get('guji-current')||[]).join('')}
+test('画室标记、模板和图片槽不计入正文版本，斜体心声与真实改字仍可区分',()=>{
+ const base='她说：“好。”\n*不行。*';
+ const samples=[
+   ['image###画面###'],['IMAGE＃＃全角＃＃'],['<draw>画面</draw>'],
+   ['【画面】自定义模板',{sdg_tag:'【画面】自定义模板'}],
+   ['<scene>画面</scene>',{sdg_env:'scene',sdg_desc:'画面'}],
+ ];
+ for(const [tag,extra] of samples){
+   const mes=base+'\n\n'+tag;
+   assert.equal(storySource({mes,extra}),base);
+   assert.notEqual(storySource({mes:mes.replace('好','走'),extra}),base);
+   assert.notEqual(storySource({mes:mes.replaceAll('*',''),extra}),base);
+   const box=document.createElement('div');
+   box.innerHTML='<p>她说：“好。”</p><em>不行。</em><p>'+tag+'</p><div class="sdg-slot">重画</div>';
+   const {book}=readFloor(box,{},extra);
+   assert.deepEqual(book.rows.map(r=>r.text),['她说：“好。”','不行。']);
+   assert.equal(book.rows[1].italics.length,1);
+ }
+ assert.equal(storySource({mes:'甲image###一###乙image###二###丙'}),'甲乙丙');
+ assert.equal(storySource({mes:'甲image###未闭合乙'}),'甲image###未闭合乙');
+});
 test('保留字位的正文过滤先匹配可见标记，仍然保护内置隐藏块',()=>{
  const box=document.createElement('div');
  box.textContent='前<正文>甲🌸<状态>隐藏一</状态>乙【状态_始】隐藏二【状态_终】<think>隐藏三</think>丙</正文>后';

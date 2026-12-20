@@ -1218,6 +1218,60 @@ for(const mode of ['swipe','switch','stop']){
  }));
 }
 
+test('画室在副 API 请求中注入、随读中重画不重复提取，重播用原声，改台词仍停止',()=>withPanel(async(page,el)=>{
+ let release;
+ const delay=new Promise(r=>{release=r});
+ const {plans,voices}=await startVoiceSession(page,el,{initial:false,delay});
+ const sent=page.waitForRequest(r=>r.method()==='POST'&&r.url().includes('relay.test'));
+ await page.evaluate(()=>reply('“等我回来。”'));
+ await sent;
+ const inject=tag=>page.evaluate(tag=>{
+   const msg=SillyTavern.getContext().chat[1];
+   msg.mes='“等我回来。”\n\n'+tag;
+   msg.extra={sdg_tag:tag,sdg_desc:'画面'};
+   document.querySelector('[mesid="1"] .mes_text').innerHTML='<p>“等我回来。”</p><div class="sdg-slot">重画图片</div>';
+   hooks.MESSAGE_UPDATED(1);
+ },tag);
+ await inject('image###插图描述###');release();
+ await page.waitForFunction(()=>started.length===1);
+ await inject('image###换画风###');
+ await page.waitForTimeout(380);
+ assert.equal(await page.evaluate(()=>GujiGramophone.getProgress().state),'playing');
+ assert.equal(await page.evaluate(()=>Array.from(CSS.highlights.get('guji-current')||[]).join('').length),1);
+ await page.waitForFunction(()=>GujiGramophone.getProgress().state==='ended');
+ await inject('【构图】自定义模板【结束】');
+ await el('orb').tap();await el('play').tap();
+ await page.waitForFunction(()=>started.length===2);
+ assert.equal(plans.length,1);
+ assert.deepEqual(voices,[['白桦','等我回来。']]);
+ await page.evaluate(()=>{
+   SillyTavern.getContext().chat[1].mes='“改了台词。”\n\n【构图】自定义模板【结束】';
+   hooks.MESSAGE_UPDATED(1);
+ });
+ assert.notEqual(await page.evaluate(()=>GujiGramophone.getProgress().state),'playing');
+}));
+
+test('画室直接修改消息不发通知也不丢分角、队列或高亮',()=>withPanel(async(page,el)=>{
+ const {plans,voices}=await startVoiceSession(page,el,{initial:false});
+ await page.evaluate(()=>{
+   reply('“留在这里。”');
+   SillyTavern.getContext().chat[1].mes+='\n\nimage###场景###';
+ });
+ await page.waitForFunction(()=>started.length===1);
+ await page.evaluate(()=>{
+   const msg=SillyTavern.getContext().chat[1];
+   msg.mes='“留在这里。”\n\n<scene>新画面</scene>';
+   msg.extra={sdg_env:'scene',sdg_desc:'新画面'};
+   document.querySelector('[mesid="1"] .mes_text').innerHTML='<p>“留在这里。”</p><div class="sdg-slot">图片</div>';
+ });
+ await page.waitForFunction(()=>GujiGramophone.getProgress().state==='ended');
+ await page.evaluate(()=>reply('“好。”'));
+ await page.waitForFunction(()=>started.length===2);
+ assert.equal(plans.length,2);
+ assert.deepEqual(plans[1].cast.previous,[{character:'叶申',speaker:'v1'}]);
+ assert.deepEqual(voices,[['白桦','留在这里。'],['白桦','好。']]);
+}));
+
 test('同楼重新生成先删旧楼再写入，渲染后替换消息对象或修订正文仍只播最终版',()=>withPanel(async(page,el)=>{
  const {voices,plans}=await startVoiceSession(page,el,{initial:false});
  await page.evaluate(()=>reply('“第一版。”'));

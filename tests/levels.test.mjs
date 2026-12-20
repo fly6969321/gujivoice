@@ -9,6 +9,33 @@ function buffer(numberOfChannels,length,sampleRate=1000){
  return {numberOfChannels,length,sampleRate,duration:length/sampleRate,getChannelData:i=>data[i]};
 }
 const close=(x,y)=>assert.ok(Math.abs(x-y)<1e-6,x+' vs '+y);
+test('多采样率下按频率与持续时间校准，明亮底噪和人声不再只比原始振幅',()=>{
+ const tone=(rate,hz,amplitude,seconds=1)=>{
+   const wave=buffer(1,rate*seconds,rate),a=wave.getChannelData(0);
+   for(let i=0;i<a.length;i++)a[i]=amplitude*Math.sin(2*Math.PI*hz*i/rate);
+   return analyzeLevel(wave).scale*amplitude;
+ };
+ for(const rate of [8000,16000,24000,44100,48000]){
+   const mid=tone(rate,440,.1),bright=tone(rate,3500,.1);
+   assert.ok(20*Math.log10(mid/bright)>3);
+   assert.ok(Math.abs(mid-tone(rate,440,.012))<.0001);
+   assert.ok(Math.abs(mid-tone(rate,440,.3,.08))<.003);
+ }
+});
+test('前后静音、低电平和瞬态尖峰不会引发无界放大，校准不改写采样',()=>{
+ const wave=buffer(2,96000,48000);
+ for(const ch of [0,1]){
+   const data=wave.getChannelData(ch);
+   for(let i=24000;i<72000;i++)data[i]=.02*Math.sin(2*Math.PI*440*i/48000);
+ }
+ const before=wave.getChannelData(0).slice();
+ const {scale}=analyzeLevel(wave);
+ assert.ok(scale>5&&scale<=12);
+ assert.deepEqual(wave.getChannelData(0),before);
+ assert.ok(Math.abs(analyzeLevel(wave,{from:24000,to:72000}).scale-scale)<.01);
+ wave.getChannelData(0)[50000]=.99;
+ assert.ok(analyzeLevel(wave).scale*.99<=.871);
+});
 
 test('校准忽略前后停顿，左右声道共用一个系数，左声道无声也能测出起音',()=>{
  const wave=buffer(2,4000),right=wave.getChannelData(1);

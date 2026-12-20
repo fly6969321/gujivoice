@@ -83,7 +83,10 @@ const ramp=(p,a,b,t,d)=>{
 };
 export function mixOutput(ac){
  const comp=ac.createDynamicsCompressor();
- comp.threshold.value=-12;comp.ratio.value=5;comp.connect(ac.destination);
+ // Leave normal playback and slider moves below the compression knee.
+ // Catch peaks when several tracks overlap, independently of dialogue ducking.
+ comp.threshold.value=-4;comp.knee.value=2;comp.ratio.value=10;
+ comp.connect(ac.destination);
  return comp;
 }
 export function route(ac,src,dest,cue,cfg,start,duration){

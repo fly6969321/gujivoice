@@ -1,6 +1,6 @@
 import {clean,story} from './score.js';
 
-export const omit='script,style,iframe,pre,code,svg,details,button,textarea,select,input,[hidden],[aria-hidden=true],.mes_reasoning,.mes_buttons,.sdg-slot,.sdg-marker,.mes_img_container,.statusbar,[data-status-bar],[data-jijiphone],.jijiphone-embed';
+export const omit='script,style,iframe,pre,code,svg,details,button,textarea,select,input,draw,[hidden],[aria-hidden=true],.mes_reasoning,.mes_buttons,.sdg-slot,.sdg-marker,.mes_img_container,.statusbar,[data-status-bar],[data-jijiphone],.jijiphone-embed';
 const blocks='p,div,li,blockquote,h1,h2,h3,h4,h5,h6,tr';
 // The very same walk supplies both the sound cues and the on-screen letters.
 // Offsets inside a DOM Text are UTF-16. The audio clock counts Unicode code points.
@@ -82,7 +82,7 @@ export function pointInFloor(floor,event){
  const block=p&&floor.node.contains(p)?p:floor.node;
  return floor.runs.find(r=>r.parent&&block.contains(r.parent))?.row.start??null;
 }
-export function readFloor(node,cfg){
+export function readFloor(node,cfg,extra){
  if(!node||node.closest('[hidden],[aria-hidden=true]'))throw Error('该楼正文尚未显示，等加载完成再播放');
  const nodes=[],runs=[];
  const rootStyle=getComputedStyle(node);
@@ -103,6 +103,8 @@ export function readFloor(node,cfg){
        continue;
      }
      if(child.nodeType!==1||child.matches(omit))continue;
+     if(typeof extra?.sdg_env==='string'&&child.localName===extra.sdg_env.toLowerCase()&&
+       (extra.sdg_desc&&child.textContent.includes(extra.sdg_desc)||child.constructor.name==='HTMLUnknownElement'))continue;
      if(child.tagName==='BR'){raw+='\n';continue}
      const style=getComputedStyle(child);
      if(style.display==='none'||style.visibility==='hidden'||style.opacity==='0')continue;
@@ -113,7 +115,7 @@ export function readFloor(node,cfg){
    }
  }
  visit(node);
- const masked=clean(raw,true,text=>maskStory(text,cfg));
+ const masked=clean(raw,true,text=>maskStory(text,cfg),extra);
  const book=story(masked.replaceAll('\0','').split(/\n+/));
  let n=0,pos=0,at=0,last;
  for(const row of book.rows){

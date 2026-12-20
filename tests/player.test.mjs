@@ -8,7 +8,7 @@ import {search} from '../library.js';
 class Node {
  constructor(){
    this.gain=this.pan={cancelScheduledValues(){},setValueAtTime(v){this.value=v},cancelAndHoldAtTime(){},linearRampToValueAtTime(v){this.value=v},setTargetAtTime(v){this.value=v}};
-   this.threshold={};this.ratio={};
+   this.threshold={};this.knee={};this.ratio={};
  }
  connect(n){this.output=n;return n}
  disconnect(){}
