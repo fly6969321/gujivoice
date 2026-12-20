@@ -23,7 +23,7 @@ const ac={createBuffer(n,length,sampleRate){
 }};
 test('副模型使用同一泛词时仍区分个体、重复和全场，保留原文锚点',()=>{
  const [one,...extra]=plan('🌿她拍手一声，观众安静下来。','拍手','hand clap');
- assert.equal(one.at,2);assert.equal(one.q,'single clap');assert.equal(one.gain,1);assert.equal(extra.length,0);
+ assert.equal(one.at,2);assert.equal(one.q,'single clap');assert.equal(one.gain,undefined);assert.equal(extra.length,0);
  assert.equal(plan('大家纷纷拍手。','拍手','hand clap')[0].q,'applause');
  assert.equal(plan('她拍了两下手。','拍了两下手','hand clap')[0].q,'hand claps');
  assert.equal(plan('全场响起热烈的掌声。','掌声','single clap')[0].q,'applause');

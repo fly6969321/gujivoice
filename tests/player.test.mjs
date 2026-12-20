@@ -69,6 +69,28 @@ test('同场续播不重开音轨，停止时清掉两层',async()=>{
    p.interrupt();assert.ok(p.ac.log.every(n=>n.until>3));
  }finally{p.interrupt()}
 });
+test('同一首音乐和双层环境音延续时，旧音量不能覆盖校准或中断淡入',async()=>{
+ const p=harness();
+ try{
+   await p.unlock();
+   const beds=[{id:'dusk',kind:'music'},{id:'rain',kind:'ambient'},{id:'fire',kind:'ambient',layer:2}];
+   const first=beds.map(c=>({...c,at:0,gain:.6}));
+   const next=beds.map(c=>({...c,at:2,gain:0}));
+   await p.load(story(['雨声渐近。']),[...first,...next],{},true,new AbortController().signal);
+   assert.equal(p.ac.log.length,3);
+   const previous={...p.loops};
+   for(const item of Object.values(previous)){
+     assert.equal(item.vol.gain.value,item.clip.scale);
+     item.vol.gain.value=.08;
+   }
+   p.syncLoops(3);
+   for(const [kind,item] of Object.entries(previous)){
+     assert.equal(p.loops[kind],item);
+     assert.equal(item.vol.gain.value,.08);
+     assert.equal(item.c.at,2);
+   }
+ }finally{p.interrupt()}
+});
 test('切歌淡出、环境静音和过期下载',async()=>{
  const p=harness();let complete;
  try{

@@ -8,9 +8,12 @@ import {maskStory,positionAt} from '../reader.js';
 import {parsePlan,story,finalBeds} from '../score.js';
 const b=story(['雨下起来了。','他推开门。','雷声响起。']);
 test('标签解析绑定本地素材、等待动作和指定字区间，不执行外部正则',()=>{
- const tags='<Music>[src=白茶, loop=true, regex_start=/^雨下/, regex_end=/雷声/, ir_description=教堂]</Music>'+
+ const tags='<Music>[src=白茶, volume=30, loop=true, regex_start=/^雨下/, regex_end=/雷声/, ir_description=教堂]</Music>'+
  '<SFX_WAIT>[src=开门, regex=/推开门/, spatial:左侧]</SFX_WAIT>';
  const plan=readPlan(tags,b,catalogue,false);
+ assert.equal(plan[0].gain,undefined);
+ const [old]=readPlan('[{"kind":"music","at":0,"id":"dusk","gain":0,"volume":60}]',b,catalogue,false);
+ assert.equal(old.gain,undefined);assert.equal(old.volume,undefined);
  assert.equal(plan[0].until,b.rows[2].start);assert.equal(plan[0].room,'church');
  assert.equal(plan[1].wait,true);assert.equal(plan[1].spatial,'left');assert.equal(plan[1].at,b.rows[1].start+1);
  assert.equal(finalBeds(plan,{},plan[0].until).music,undefined);

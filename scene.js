@@ -65,7 +65,7 @@ export function fillScene(cues,row,part,base,visible,mine,audible){
    const sleeve=context.includes('袖口')&&candidates.find(v=>v.name.includes('袖口'));
    const local=sleeve||bestLocal(intent,candidates);
    if(!local)continue;
-   const cue={kind:'fx',line:row.line,at,id:local.id,q:'',seconds,gain:1,pan:0,
+   const cue={kind:'fx',line:row.line,at,id:local.id,q:'',seconds,pan:0,
      ...attrs,...locationHint(context,'fx')};
    if(term==='crowd murmur'&&/围着|围在|身边|身旁|耳边/.test(part))cue.spatial='near';
    const prior=cues.find(v=>matchesEvent(v,cue,mine));

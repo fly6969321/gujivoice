@@ -79,7 +79,7 @@ test('只有台词压低底声，连读不回弹，结束后恢复当前设置�
 
 // Decode a known fixture through the same preparation path as a TTS response.
 // Render one channel at a time so dialogue ducking is never mixed into the comparison.
-async function channelLevel(kind,input,channels=1,volume=100,manual=1){
+async function channelLevel(kind,input,channels=1,volume=100,legacyGain=1){
  const ac=new OfflineAudioContext(2,rate,rate),buffer=ac.createBuffer(channels,rate,rate);
  for(let i=0;i<channels;i++){
    const data=buffer.getChannelData(i);
@@ -99,7 +99,7 @@ async function channelLevel(kind,input,channels=1,volume=100,manual=1){
    await track.prepareRange(0,book.total,()=>{});
    track.schedule(track.pending.get(0),0);
  }else{
-   player.source({kind,gain:manual},{...measure(buffer,kind),item:{preset:true,volume:20}},kind!=='fx');
+   player.source({kind,gain:legacyGain},{...measure(buffer,kind),item:{preset:true,volume:20}},kind!=='fx');
  }
  return rms((await ac.startRendering()).getChannelData(0),.3,.8);
 }
@@ -116,11 +116,17 @@ test('相同滑杆时五路输出一致，不受单声道、录音电平、素�
    else assert.ok(Math.abs(reference-levels[0])<.0001);
  }
 });
-test('单条音量和滑杆在校准之后生效，音量为零保持静音',async()=>{
- const manual=await channelLevel('music',.2,2,100,.5);
- const slider=await channelLevel('music',.2,2,50);
- assert.ok(Math.abs(manual-slider)<.0001);
- assert.ok(slider>0&&slider<await channelLevel('music',.2,2));
- assert.equal(await channelLevel('fx',.2,1,100,0),0);
+test('旧方案单条音量不再影响输出，校准后只跟随混音滑杆',async()=>{
+ for(const kind of ['music','ambient','fx']){
+   const reference=await channelLevel(kind,.2,2);
+   assert.ok(reference>.05);
+   for(const gain of [0,.6,.78]){
+     const full=await channelLevel(kind,.04,1,100,gain);
+     assert.ok(Math.abs(full-reference)<.0001);
+   }
+   const half=await channelLevel(kind,.2,2,50,.15);
+   assert.ok(Math.abs(half/reference-.5)<.001);
+   assert.equal(await channelLevel(kind,.2,1,0),0);
+ }
  assert.equal(await channelLevel('dialogue',.2,1,0),0);
 });

@@ -76,16 +76,8 @@ function editSound(parent,{cue,anchor,end},assets,report){
    query.maxLength=85;query.placeholder='英文搜索词';box.append(query);
    source.onchange=()=>{query.hidden=source.value!=='net'};
  }
- const level=element('label','音量','slider'),out=element('output');
- const gain=control('input',label+'音量');
- gain.type='range';gain.min=0;gain.max=100;
- gain.value=Math.round((cue.gain??1)*100);
- const initial=gain.value;
- gain.oninput=()=>{out.textContent=gain.value+'%';gain.style.setProperty('--value',out.textContent)};
- gain.oninput();level.append(gain,out);box.append(level);
  return ()=>{
    const next={...cue};
-   if(initial!==gain.value)next.gain=Number(gain.value)/100;
    if(source.value!==cue.id){
      next.id=source.value;next.q='';
      delete next.traits;delete next.backup;delete next.matched;delete next.startSec;

@@ -66,8 +66,7 @@ export class Player{
    if(src.loop&&!loop)src.loopStart=clip.offset;
    const start=a.currentTime+(loop?0:c.delay||0);
    const {vol,pan,disconnect}=route(a,src,this.buses[bus],c,this.cfg,start,len);
-   const level=clip.scale*(c.gain??1);
-   cueEnvelope(vol.gain,level,this.cfg,bus,start,loop?Infinity:len);
+   cueEnvelope(vol.gain,clip.scale,this.cfg,bus,start,loop?Infinity:len);
    const item={c,clip,vol,src,pan,ends:start+len};
    src.onended=()=>{clearTimeout(item.timer);this.fx.delete(item);disconnect(item.stopped)};
    if(!loop&&(c.seconds||packFx))src.start(start,clip.offset,len);
@@ -102,10 +101,8 @@ export class Player{
    for(const kind of ['music','ambient','ambient2']){
      const prev=this.loops[kind],c=wanted[kind],key=c&&keyOf(c);
      if(prev&&key&&keyOf(prev.c)===key&&['spatial','room','filter','pan'].every(k=>prev.c[k]===c[k])){
-       if(prev.c!==c){
-         fadeGain(prev.vol.gain,prev.clip.scale*(c.gain??1),this.ac.currentTime,.5);
-         prev.c=c;
-       }
+       // Keep the original envelope intact when a bed continues across floors.
+       prev.c=c;
        continue;
      }
      const clip=key&&this.clips.get(key);

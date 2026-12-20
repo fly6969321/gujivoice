@@ -2031,7 +2031,7 @@ test('配音改稿只在重新提取时合成，普通重播仍用原声，聊�
  assert.match(await el('speechList').textContent(),/天已经亮了。.*早上好！/s);
 }));
 
-test('放大本轮声音可调整音量和联网搜索词，楼层变化后旧草稿不会写入新楼',()=>withPanel(async(page,el)=>{
+test('本轮声音去掉单条音量后仍能调整联网搜索词，旧草稿不会写入新楼',()=>withPanel(async(page,el)=>{
  await startVoiceSession(page,el,{initial:false,auto:false});
  let requests=0;
  await page.route('https://relay.test/**',r=>{
@@ -2046,14 +2046,14 @@ test('放大本轮声音可调整音量和联网搜索词，楼层变化后旧�
  await page.evaluate(()=>reply('雨声停了。'));
  await menuAction(page,el,'menuStart',1);await page.waitForFunction(()=>started.length>0);
  await el('orb').tap();await el('expandQueue').tap();
- const body=el('editorBody'),term=body.locator('input[aria-label="环境音英文搜索词"]'),gain=body.locator('input[type=range]');
- assert.equal(await gain.inputValue(),'100');
- await term.fill('light drizzle');await gain.fill('31');await el('editorSave').tap();
+ const body=el('editorBody'),term=body.locator('input[aria-label="环境音英文搜索词"]'),levels=body.locator('input[type=range]');
+ assert.equal(await levels.count(),0);
+ await term.fill('light drizzle');await el('editorSave').tap();
  await el('editor').waitFor({state:'hidden'});
  await el('redo').tap();await page.waitForFunction(()=>started.length>1);
  assert.equal(requests,1);assert.match(await el('list').textContent(),/light drizzle.*第 1–2 字/);
  await el('orb').tap();await el('expandQueue').tap();
- assert.equal(await gain.inputValue(),'31');assert.equal(await term.inputValue(),'light drizzle');
+ assert.equal(await levels.count(),0);assert.equal(await term.inputValue(),'light drizzle');
  await term.fill('old floor');
  await page.evaluate(()=>{SillyTavern.getContext().chat[1].mes='新的正文';hooks.MESSAGE_UPDATED(1)});
  await el('editorSave').tap();assert.match(await el('editorError').textContent(),/楼层或声音已变化/);
@@ -2852,7 +2852,7 @@ test('手机斜体心声保留格式线索，和说出口的同一句用同一�
  assert.equal(prompts.at(-1).plan.cast,undefined);assert.equal(prompts.at(-1).plan.paragraphs[0].italics,undefined);
 }));
 
-test('旧自动方案取消额外衰减，手动单条音量和五路滑杆重播后保留',()=>withPanel(async(page,el)=>{
+test('本轮声音只用混音滑杆，旧自动和已编辑方案都忽略单条音量并保留空间与时机',()=>withPanel(async(page,el)=>{
  await el('orb').tap();
  const sliders={music:79,ambient:61,fx:48,narratorVolume:0,dialogueVolume:72};
  await el('mixer').locator(':scope > summary').tap();
@@ -2869,20 +2869,33 @@ test('旧自动方案取消额外衰减，手动单条音量和五路滑杆重�
    await el('orb').tap();await el('expandQueue').tap();
  };
  await play();
- const gain=el('editorBody').getByLabel('动作音音量').first();
- assert.equal(await gain.inputValue(),'100');
- await page.evaluate(async()=>{
-   const {Bank}=await import('/library.js');
-   const bank=new Bank({scope:JSON.parse(localStorage.preferences).scope,mb:10});
-   await bank.init();
-   const [key]=await bank.planKeys(),stored=await bank.getScore(key);
-   stored.plan[0].gain=.15;await bank.saveScore(key,stored);
- });
- await page.reload();await el('orb').tap();await play();
- assert.equal(await gain.inputValue(),'100');
- await gain.fill('28');await el('editorSave').tap();await el('editor').waitFor({state:'hidden'});
- await page.reload();await el('orb').tap();await play();
- assert.equal(await gain.inputValue(),'28');
+ const levels=el('editorBody').locator('input[type=range]');
+ assert.equal(await levels.count(),0);
+ for(const edited of [false,true]){
+   const expected=await page.evaluate(async edited=>{
+     const {Bank}=await import('/library.js');
+     const bank=new Bank({scope:JSON.parse(localStorage.preferences).scope,mb:10});
+     await bank.init();
+     const [key]=await bank.planKeys(),stored=await bank.getScore(key);
+     stored.edited=edited;
+     const cue=stored.plan[0];
+     Object.assign(cue,{gain:edited?0:.78,volume:60,pan:-.25,seconds:1.5});
+     await bank.saveScore(key,stored);
+     const {gain,volume,...rest}=cue;
+     return rest;
+   },edited);
+   await page.reload();await el('orb').tap();await play();
+   assert.equal(await levels.count(),0);
+   assert.match(await el('editorBody').textContent(),/敲门/);
+   await el('editorSave').tap();await el('editor').waitFor({state:'hidden'});
+   const cue=await page.evaluate(async()=>{
+     const {Bank}=await import('/library.js');
+     const bank=new Bank({scope:JSON.parse(localStorage.preferences).scope,mb:10});
+     await bank.init();
+     return (await bank.getScore((await bank.planKeys())[0])).plan[0];
+   });
+   assert.deepEqual(cue,expected);
+ }
  for(const [id,value] of Object.entries(sliders))assert.equal(await el(id).inputValue(),String(value));
 }));
 

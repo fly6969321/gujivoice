@@ -524,10 +524,10 @@ function init(){
      });
      signal.throwIfAborted();
      if(previous){
-       // Old automatic gains must not survive via the cache. Legacy edited
-       // records only have a floor-wide flag, so preserve their entire mix.
-       const cues=previous.edited?previous.plan:previous.plan.map(c=>({...c,gain:1}));
-       const plan=!loops.length&&previous.inherited?[...previous.inherited,...cues]:cues;
+       // Ignore legacy per-cue levels even on edited floors and inherited beds.
+       // Keep the recordings, material choices, spatial cues and timing intact.
+       const cues=!loops.length&&previous.inherited?[...previous.inherited,...previous.plan]:previous.plan;
+       const plan=cues.map(({gain,volume,...cue})=>cue);
        const {speechEdits,draft,dialogues,recording}=previous;
        if(recording)voice?.restore(recording);
        const result={replayKey:recording?takeKey:replayKey,plan,speechEdits,draft,dialogues,recording,status:'已使用本楼记录'};
@@ -954,7 +954,7 @@ function init(){
    const seconds=Math.min(cue.seconds||12,clip.buffer.duration-clip.offset);
    const graph=route(ac,src,previewOutput(cue.kind),cue,cfg,start,seconds);
    src.buffer=clip.buffer;preview=src;
-   cueEnvelope(graph.vol.gain,clip.scale*(cue.gain??1),cfg,cue.kind,start,seconds);
+   cueEnvelope(graph.vol.gain,clip.scale,cfg,cue.kind,start,seconds);
    src.onended=()=>{graph.disconnect(preview!==src);if(preview===src){preview=null;say('试听结束')}};
    src.start(start,clip.offset,seconds);say('效果试听 · '+clip.item.name);
  }

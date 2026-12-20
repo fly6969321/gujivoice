@@ -121,7 +121,7 @@ export function parsePlan(raw,book,assets,online) {
    const end=book.rows[Number(c.endLine)-1];
    const until=end&&end.end>at&&c.kind!=='fx'&&!stop?end.end:null;
    const pace=paceOf(c.pace);
-   cues.push({...((q||term)&&pace?{traits:pace}:{}),...locationHint(r.text.slice(Math.max(0,pos-10),pos+14),c.kind),...attributes(c),...(word?{anchorLength:lengthOf(word)}:{}),...(until?{until}:{}),...(c.kind==='fx'&&c.seconds>0?{seconds:clamp(c.seconds,.1,600)}:{}),kind:c.kind,id:stop?'stop':asset?.id||'net',at,line:r.line,q,...(asset&&term?{backup:term}:{}),gain:1,pan:clamp(c.pan,-1,1,0),...performanceHints(c.id,r.text,pos)});
+   cues.push({...((q||term)&&pace?{traits:pace}:{}),...locationHint(r.text.slice(Math.max(0,pos-10),pos+14),c.kind),...attributes(c),...(word?{anchorLength:lengthOf(word)}:{}),...(until?{until}:{}),...(c.kind==='fx'&&c.seconds>0?{seconds:clamp(c.seconds,.1,600)}:{}),kind:c.kind,id:stop?'stop':asset?.id||'net',at,line:r.line,q,...(asset&&term?{backup:term}:{}),pan:clamp(c.pan,-1,1,0),...performanceHints(c.id,r.text,pos)});
  }
  if(body.cues.length&&!cues.length&&!ignored)throw Error('没有匹配正文的音效，请检查模型输出');
  return cues.sort((a,b)=>a.at-b.at);
@@ -199,7 +199,7 @@ export function offline(book,previous={},assets=[]){
    const local=byId.get(id)||bestLocal(sceneCue({kind,at,id:'net',q:term},row),mine.filter(i=>i.kind===kind&&localMatch(i,id)));
    if(!local&&id!=='stop')return;
    if(cues.some(c=>c.kind===kind&&c.at===at&&c.id===(local?.id||id)))return;
-   cues.push({...locationHint(row.text.slice(Math.max(0,idx-9),idx+14),kind),line:row.line,kind,at,id:local?.id||id,...(local&&id!==local.id?{matched:id}:{}),q:'',gain:1,pan:0,...performanceHints(id,row.text,idx)});
+   cues.push({...locationHint(row.text.slice(Math.max(0,idx-9),idx+14),kind),line:row.line,kind,at,id:local?.id||id,...(local&&id!==local.id?{matched:id}:{}),q:'',pan:0,...performanceHints(id,row.text,idx)});
  }
  if(!book.total)return [];
  // 只在开场选底乐，避免用最后一句的反转给开头剧透。
@@ -236,7 +236,7 @@ export function offline(book,previous={},assets=[]){
        const i=t.indexOf(word);
        if(i<0||!audible(t.slice(0,i),word))continue;
        const at=row.start+lengthOf(row.text.slice(0,base+i));
-       if(!cues.some(c=>c.kind==='fx'&&c.at===at))cues.push({line:row.line,kind:'fx',at,id:item.id,q:'',gain:1,pan:0});
+       if(!cues.some(c=>c.kind==='fx'&&c.at===at))cues.push({line:row.line,kind:'fx',at,id:item.id,q:'',pan:0});
      }
      if(extra.length)for(const [re,name] of packActions){
        const m=re.exec(t),item=byName.get(name);

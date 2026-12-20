@@ -118,7 +118,7 @@ test('副 API 和本地安排音轨都不代调音量，保留字位、远近与
  ]},book,catalogue,false);
  for(const plan of [cues,offline(book,{},catalogue)]){
    assert.equal(plan.length,3);
-   assert.ok(plan.every(c=>c.gain===1));
+   assert.ok(plan.every(c=>!('gain' in c||'volume' in c)));
  }
  const effect=cues.find(c=>c.kind==='fx');
  assert.deepEqual([effect.at,effect.pan,effect.seconds,effect.spatial],[2,-.4,1.5,'far']);
@@ -133,5 +133,6 @@ test('本轮声音使用本地和联网动作音，均忽略模型的单条音�
    {kind:'fx',id:'net',line:1,word:'冲向门口',query:'running footsteps wood',volume:60,gain:.6,seconds:2.2}
  ]},book,assets,true);
  const result=completePlan(book,{},assets,true,plan);
- assert.deepEqual(result.map(c=>[c.id,c.gain,c.seconds]),[['steps',1,2],['net',1,2.8],['net',1,2.2]]);
+ assert.ok(result.every(c=>!('gain' in c||'volume' in c)));
+ assert.deepEqual(result.map(c=>[c.id,c.seconds]),[['steps',2],['net',2.8],['net',2.2]]);
 });

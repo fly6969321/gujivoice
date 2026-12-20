@@ -428,7 +428,6 @@ article>details.card>.fold{padding:10px var(--inset) 12px}
 #editorBody .card{gap:7px;padding:11px;border-radius:14px}
 #editorBody strong{color:var(--head);overflow-wrap:anywhere;font-weight:600}
 #editorBody small{overflow-wrap:anywhere}
-#editorBody .slider{grid-template-columns:2.5em minmax(0,1fr) 41px}
 #editorBody .row>small{flex:none;max-width:48%;text-align:right}
 #editorBody .card>button{justify-self:end;font-size:13px;padding:5px 9px}
 #editorError{padding:7px 13px;background:var(--cream);color:var(--gold)}
