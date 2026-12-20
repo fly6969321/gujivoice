@@ -2742,3 +2742,40 @@ test('新配置从新楼开始，删掉旧音色后旧楼仍然用之前的原�
  assert.equal(await el('cast').textContent(),'旁白 1 句');
  assert.equal(voices.length,5);assert.equal(plans.length,2);
 }));
+
+test('小米旧 WAV 刷新后复用，重新提取换为 MP3，缓存保留原始压缩字节',()=>withPanel(async(page,el)=>{
+ const {plans}=await startVoiceSession(page,el,{initial:false,auto:false});
+ // Valid silent MPEG-1 Layer III frames, 64 kbps at 32 kHz. No external audio.
+ const frame=Buffer.alloc(288);frame.writeUInt32BE(0xfffb58c0);
+ const mp3=Buffer.concat(Array(12).fill(frame));
+ const formats=[];
+ await page.route('https://api.xiaomimimo.com/**',r=>{
+   if(r.request().method()!=='POST')return r.fallback();
+   formats.push(r.request().postDataJSON().audio.format);
+   const data=(formats.length<=3?wav():mp3).toString('base64');
+   return r.fulfill({headers:{'access-control-allow-origin':'*'},json:{choices:[{message:{audio:{data}}}]}});
+ });
+ const play=async(n,id='play')=>{
+   await el('orb').tap();await page.locator('[data-tab=player]').tap();await el(id).tap();
+   await page.waitForFunction(n=>played.length===n&&GujiGramophone.getProgress().state==='ended',n,{timeout:8000});
+ };
+ await play(3);
+ await page.reload();await el('orb').waitFor({state:'visible'});
+ await page.evaluate(()=>{
+   const text='天亮了。“第一句。”“还有一句。”';
+   SillyTavern.getContext().chat[0].mes=text;document.querySelector('.mes_text').textContent=text;
+ });
+ await play(3);
+ assert.deepEqual(await page.evaluate(()=>played),[1,1,1]);
+ assert.equal(formats.length,3);assert.equal(plans.length,1);
+ await play(6,'fresh');await play(9);
+ assert.deepEqual(formats,Array(6).fill('mp3'));assert.equal(plans.length,2);
+ const durations=await page.evaluate(()=>played.slice(3));
+ assert.ok(durations.every(s=>s>.35&&s<.5));
+ assert.deepEqual(durations.slice(3),durations.slice(0,3));
+ const size=await page.evaluate(async()=>{
+   const {SpeechCache}=await import('/speech-cache.js');
+   return new SpeechCache(JSON.parse(localStorage.preferences).scope).usage();
+ });
+ assert.equal(size,mp3.length*3);
+}));

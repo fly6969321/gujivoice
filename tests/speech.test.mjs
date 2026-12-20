@@ -26,20 +26,42 @@ test('三家请求的鉴权、模型、文本、音色与官方端点分别对�
  assert.equal(mi.headers['api-key'],'demo-m');
  assert.equal(new URL(mi.url).hostname,'api.xiaomimimo.com');
  assert.deepEqual(JSON.parse(mi.body).messages,[{role:'assistant',content:'窗外有雨'}]);
- assert.equal(JSON.parse(mi.body).audio.voice,'茉莉');
+ assert.deepEqual(JSON.parse(mi.body).audio,{voice:'茉莉',format:'mp3'});
  const db=speechRequest(dialogue,'下雨了');
  assert.equal(db.headers['X-Api-Key'],'demo-d');
  assert.equal(db.headers['X-Api-Resource-Id'],'seed-tts-2.0');
  assert.equal(JSON.parse(db.body).req_params.speaker,dialogue.voice);
+ assert.equal(JSON.parse(db.body).req_params.audio_params.format,'mp3');
  const legacy=speechRequest({...dialogue,appId:'app'},'a');
  assert.equal(legacy.headers['X-Api-Resource-Id'],'seed-tts-2.0');
  assert.equal(legacy.headers['X-Api-App-Key'],'app');assert.equal(legacy.headers['X-Api-Access-Key'],'demo-d');assert.equal(legacy.headers['X-Api-Key'],undefined);
  const f=speechRequest(fish,'再见');
  assert.equal(f.headers.Authorization,'Bearer demo-f');assert.equal(JSON.parse(f.body).reference_id,fish.voice);
  assert.equal(f.headers.model,'s3-pro-free');
+ assert.equal(JSON.parse(f.body).format,'mp3');
  assert.equal('latency' in JSON.parse(f.body),false);
  assert.equal(JSON.parse(speechRequest({...fish,tone:'温柔'},'再见').body).text,'[gentle] 再见');
  assert.throws(()=>speechRequest({...fish,key:''},'再见'),/密钥/);
+});
+test('小米直连和代理都请求 MP3，Base64 原样还原，转发组件收到相同的语气指导',async t=>{
+ const calls=[];
+ const data=Uint8Array.of(0xff,0xfb,0x58,0xc0,0,1,2);
+ t.mock.method(globalThis,'fetch',async(url,opts)=>{
+   calls.push({url,body:JSON.parse(opts.body)});
+   return Response.json({choices:[{message:{audio:{data:Buffer.from(data).toString('base64')}}}]});
+ });
+ for(const route of [{},{proxy:true},{relay:true}]){
+   const bytes=await synthesize({...narrator,...route,tone:'放轻声音'},'等一等。');
+   assert.deepEqual(new Uint8Array(bytes),data);
+ }
+ const [direct,proxy,relay]=calls;
+ assert.equal(proxy.url,'/proxy/'+encodeURIComponent(direct.url));
+ assert.deepEqual(proxy.body,direct.body);
+ assert.deepEqual(direct.body.audio,{voice:narrator.voice,format:'mp3'});
+ assert.deepEqual(direct.body.messages,[{role:'user',content:'说这句话时，放轻声音。'},{role:'assistant',content:'等一等。'}]);
+ assert.equal(relay.url,'/api/plugins/jiji-music/speech');
+ assert.equal(relay.body.style,direct.body.messages[0].content);
+ assert.equal(relay.body.text,'等一等。');
 });
 test('豆包默认直连、酒馆代理和转发组件只请求 2.0，旧音色不触发 1.0 请求',async t=>{
  const calls=[];

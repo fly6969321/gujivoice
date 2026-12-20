@@ -146,6 +146,7 @@ export async function voiceList(provider,key,signal,config={}){
  }
  return {items:[...names],groups,authors,page,more:pages.some(p=>p.more),limited:pages.some(p=>p.limited),partial:pages.length<2};
 }
+const direction=style=>style?'说这句话时，'+style+'。':'';
 export function speechRequest({provider,key,voice,appId,model,tone},text){
  if(!Object.hasOwn(endpoints,provider))throw Error('请选择配音服务');
  key=cleanKey(key);
@@ -153,12 +154,13 @@ export function speechRequest({provider,key,voice,appId,model,tone},text){
  if(!voice)throw Error('请选择'+providerName(provider,model)+'音色');
  if(!text?.trim())throw Error('朗读内容为空');
  const headers={'Content-Type':'application/json'};
+ const format='mp3';
  const style=toneOf(tone);
- const instruction=style?'说这句话时，'+style+'。':'';
+ const instruction=direction(style);
  let data;
  if(provider==='mimo'){
    headers['api-key']=key;
-   data={model:'mimo-v2.5-tts',messages:[{role:'assistant',content:text}],audio:{voice,format:'wav'},stream:false};
+   data={model:'mimo-v2.5-tts',messages:[{role:'assistant',content:text}],audio:{voice,format},stream:false};
    if(instruction)data.messages.unshift({role:'user',content:instruction});
  }else if(provider==='doubao'&&model===doubao3){
    if(appId)throw Error('豆包 3.0 请使用 API Key');
@@ -166,7 +168,7 @@ export function speechRequest({provider,key,voice,appId,model,tone},text){
    if(!voice.trim()||voice==='.'||voice==='..')throw Error('请检查豆包 3.0 音色 ID');
    const url='https://voice.cn-beijing.volces.com/api/v3/text-to-speech/'+encodeURIComponent(voice)+'/streaming';
    headers['X-Api-Key']=key;
-   data={text,model_id:doubao3,output_format:{format:'mp3',sample_rate:24000}};
+   data={text,model_id:doubao3,output_format:{format,sample_rate:24000}};
    if(style)data.voice_settings={instructions:[style]};
    return {url,headers,body:JSON.stringify(data)};
  }else if(provider==='doubao'){
@@ -183,7 +185,7 @@ export function speechRequest({provider,key,voice,appId,model,tone},text){
      const r=crypto.getRandomValues(new Uint8Array(1))[0]&15;
      return (c==='x'?r:r&3|8).toString(16);
    });
-   data={user:{uid:'guji'},req_params:{text,speaker:voice,audio_params:{format:'mp3',sample_rate:24000}}};
+   data={user:{uid:'guji'},req_params:{text,speaker:voice,audio_params:{format,sample_rate:24000}}};
    if(instruction){
      data.req_params.additions=JSON.stringify({context_texts:[instruction]});
    }
@@ -191,7 +193,7 @@ export function speechRequest({provider,key,voice,appId,model,tone},text){
    headers.Authorization='Bearer '+key;
    headers.model=model||fishFreeModel;
    const cue=style&&(headers.model===fishFreeModel||/^s[23](?:\.1)?-pro$/.test(headers.model))?fishCue(style):'';
-   data={text:cue?cue+' '+text:text,reference_id:voice,format:'mp3'};
+   data={text:cue?cue+' '+text:text,reference_id:voice,format};
  }
  return {url:endpoints[provider],headers,body:JSON.stringify(data)};
 }
@@ -269,6 +271,8 @@ export async function synthesize(config,text,signal=new AbortController().signal
      const {provider,appId,voice}=config;
      const tone=toneOf(config.tone);
      const payload={provider,appId,voice,key:cleanKey(config.key),resource:headers['X-Api-Resource-Id'],text,...(tone?{tone}:{})};
+     // The music component already requests MP3 and reads MiMo directions from style.
+     if(provider==='mimo'&&tone)payload.style=direction(tone);
      res=await fetch('/api/plugins/jiji-music/speech',{...options,credentials:'same-origin',headers:auth,body:JSON.stringify(payload)});
      if(res.status===404)throw Error('未找到咕叽音乐服务端组件，请切换连接方式');
    }else res=await request(url,options,config);
