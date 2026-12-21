@@ -23,6 +23,9 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
    try{return JSON.parse(globalThis[storage].getItem(slot+name)||'{}')||{}}catch{return {}}
  }
  const saved=read('localStorage','.settings');
+ const globalKey='.cast.global';
+ let globalCast=read('localStorage',globalKey).enabled===true;
+ const castLabel=()=>globalCast?'全局':'本卡';
  // Older versions saved the paid default on any settings edit.
  const model=!saved.model||(!saved.fishModelChosen&&saved.model==='s3-pro')?fishFreeModel:saved.model;
  const legacyRoster=saved.dialogue===''&&saved.rosterOnly===true;
@@ -118,7 +121,7 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
    select.disabled=!!binding(role);
    if(!service)return;
    if(cardNarrator){
-     option(select,cardNarrator.voice,cardNarrator.name+' · 本卡');
+     option(select,cardNarrator.voice,cardNarrator.name+' · '+castLabel());
      return;
    }
    const key=channel(service),list=lists[key],id=narratorVoice();
@@ -266,7 +269,7 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
      settings[role]=service.value;
      changed();show(serviceFor(role));fill(role);
      if(!service.value)say(label+'已关闭'+(role==='dialogue'?'，角色音色表已保留':''));
-     else if(binding(role))say('本卡旁白 · '+cardNarrator.name);
+     else if(binding(role))say(castLabel()+'旁白 · '+cardNarrator.name);
    };
    $(role+'Listen').onclick=guard(()=>{
      refresh();
@@ -356,7 +359,7 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
  $('voiceStop').onclick=()=>{quiet();say('试听已停止')};
  // Only public speaker labels go into the model request. Provider voice IDs
  // and authentication stay in the local configuration used for synthesis.
- let cardKey,roster,rules,tuning;
+ let cardKey,castKey,roster,rules,tuning;
  function expandTuning(open){
    $('narratorAdjust').hidden=!open;
    $('narratorTune').setAttribute('aria-expanded',String(open));
@@ -372,7 +375,11 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
    // Running and preloaded floors share this card's playback controls.
    Object.assign(tuning,narratorTuning(reset?null:{speed:+$('narratorSpeed').value,pitch:+$('narratorPitch').value}));
    showTuning();
-   writeCast();
+   // Tuning stays on this card even when the roster is shared.
+   try{
+     const card=JSON.parse(localStorage.getItem(slot+cardKey)||'{}');
+     localStorage.setItem(slot+cardKey,JSON.stringify({...card,tuning}));
+   }catch{say('无法保存旁白语速和音高，本次打开期间仍可使用')}
    retunePreview(tuning);
  }
  $('narratorTune').onclick=()=>expandTuning($('narratorAdjust').hidden);
@@ -456,14 +463,17 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
    const c=ctx(),card=c.characters?.[c.characterId],group=c.groupId!=null&&c.groupId!=='';
    const id=group?['group',c.groupId]:card?.avatar?['card',card.avatar]:['character',c.characterId??c.chatId??c.getCurrentChatId?.()];
    const key='.cast.'+hash(JSON.stringify(id));
-   const name=group?c.groups?.find?.(g=>String(g.id)===String(c.groupId))?.name||'当前群聊':card?.name||c.name2||'当前角色卡';
+   const table=globalCast?globalKey:key;
+   const name=globalCast?'全部角色':group?c.groups?.find?.(g=>String(g.id)===String(c.groupId))?.name||'当前群聊':card?.name||c.name2||'当前角色卡';
    if($('castScope').textContent!==name)$('castScope').textContent=name;
-   if(cardKey===key)return false;
+   if(cardKey===key&&castKey===table)return false;
    cardKey=key;
-   const data=read('localStorage',cardKey);
-   tuning=narratorTuning(data.tuning);
+   castKey=table;
+   const local=read('localStorage',cardKey);
+   tuning=narratorTuning(local.tuning);
    showTuning();
    expandTuning(false);
+   const data=globalCast?read('localStorage',castKey):local;
    roster=Array.isArray(data.items)?data.items.filter(v=>v?.voice&&Object.hasOwn(providers,v.provider)):[];
    rules=$('castRules').value=data.rules||'';
    syncNarrator();
@@ -473,23 +483,43 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
  function saveCast(manual=false){
    syncNarrator();
    if(!manual)changed();
-   return writeCast(manual);
- }
- function writeCast(manual=false){
    try{
-     localStorage.setItem(slot+cardKey,JSON.stringify({items:roster,rules,tuning}));
+     const data=globalCast?{enabled:true,items:roster,rules}:{items:roster,rules,tuning};
+     localStorage.setItem(slot+castKey,JSON.stringify(data));
      if(manual)say('已保存 · '+$('castScope').textContent);
      return true;
    }catch{say('无法保存角色音色表，本次打开期间仍可使用');return false}
  }
+ const share=$('globalCast');
+ share.checked=globalCast;
+ share.onchange=()=>{
+   if(refresh()){share.checked=globalCast;return}
+   // Seed once, including other Doubao models. A deliberately emptied table
+   // is still an existing table. Commit the switch and its contents together.
+   let first;
+   try{
+     const raw=localStorage.getItem(slot+globalKey);
+     first=raw===null;
+     const data=first?{items:roster,rules}:JSON.parse(raw);
+     data.enabled=share.checked;
+     localStorage.setItem(slot+globalKey,JSON.stringify(data));
+   }catch{
+     share.checked=globalCast;
+     say('无法保存全局音色表，已保留原设置');return;
+   }
+   quiet();stop();
+   globalCast=share.checked;
+   refresh();
+   say(globalCast?(first?'已复制当前音色表和规则到全局':'已切换到全局音色表'):'已恢复 · '+$('castScope').textContent);
+ };
  $('saveCast').onclick=()=>{if(!refresh())saveCast(true)};
  $('castRules').oninput=()=>{if(!refresh()){rules=$('castRules').value;saveCast()}};
  function editCastRules(){
    refresh();
-   const owner=cardKey,original=rules;
+   const owner=castKey,original=rules;
    return {value:original,save(value){
      refresh();
-     if(owner!==cardKey||rules!==original)throw Error('角色或规则已变化，请重新打开编辑框');
+     if(owner!==castKey||rules!==original)throw Error('角色或规则已变化，请重新打开编辑框');
      if(value===original)return;
      $('castRules').value=rules=value;
      saveCast();
@@ -549,8 +579,10 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
    if(!configs.size)return;
    const prompt={speakers,rules,character:c.name2,user:c.name1};
    const separate=items.some(v=>channel(v.provider)==='doubao3');
-   const profile=hash(JSON.stringify([cardKey,prompt,items.map(v=>[channel(v.provider),v.voice])]));
-   const history='.roles.'+hash(JSON.stringify([cardKey,c.chatId??c.getCurrentChatId?.()]))+(separate?'.doubao3':'');
+   // Share only the table. Inferred identities belong to a single story and mode.
+   const mode=globalCast?'.global':'';
+   const profile=hash(JSON.stringify([cardKey,prompt,items.map(v=>[channel(v.provider),v.voice])]))+mode;
+   const history='.roles.'+hash(JSON.stringify([cardKey,c.chatId??c.getCurrentChatId?.()]))+(separate?'.doubao3':'')+mode;
    const saved=read('localStorage',history);
    // Assignments come only from earlier, unchanged floors of this chat.
    // Re-extraction must not be biased by the answer it is replacing.

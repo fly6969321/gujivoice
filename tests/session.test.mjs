@@ -6,7 +6,7 @@ import {Player} from '../player.js';
 import {Bank} from '../library.js';
 import {finalBeds} from '../score.js';
 // A minimal adapter for the ST event contract. No external data or real API.
-test('只提取一次完整正文，编辑、重摇、切卡时清理旧分支',async()=>{
+test('只提取一次完整正文，翻页静默，编辑、重摇、切卡时清理旧分支',async()=>{
  const fields=new Map(),hooks={},records=new Map(),payloads=[],played=[];
  const c={extensionSettings:{gujiGramophone:{ai:true,model:'check',base:'https://example.org/v1',auto:true}},
    eventSource:{on:(e,fn)=>hooks[e]=fn},eventTypes:new Proxy({},{get:(_,k)=>k}),
@@ -54,9 +54,17 @@ test('只提取一次完整正文，编辑、重摇、切卡时清理旧分支',
  await wait(425);assert.deepEqual(payloads,['雨夜。','听见门铃']);
  c.chat[1].mes='改过的门铃';hooks.MESSAGE_EDITED(1);hooks.MESSAGE_UPDATED(1);
  await wait(425);assert.equal(played.at(-1),'改过的门铃');
- c.chat[1]={mes:'过时的请求',swipe_id:1};hooks.MESSAGE_SWIPED(1);
+ c.chat[1]={mes:'已有的另一版',swipe_id:1};hooks.MESSAGE_SWIPED(1);
+ await wait(415);assert.ok(!payloads.includes('已有的另一版'));
+ assert.equal(GujiGramophone.getProgress().state,'idle');
+ const generateSwipe=(swipe_id,text)=>{
+   c.chat[1].swipe_id=swipe_id;hooks.MESSAGE_SWIPED(1);
+   hooks.GENERATION_STARTED('swipe');c.chat[1].mes=text;
+   hooks.MESSAGE_RECEIVED(1,'swipe');hooks.CHARACTER_MESSAGE_RENDERED(1,'swipe');hooks.GENERATION_ENDED();
+ };
+ generateSwipe(2,'过时的请求');
  await wait(415);assert.equal(payloads.at(-1),'过时的请求');
- c.chat[1]={mes:'真正的回复',swipe_id:2};hooks.MESSAGE_SWIPED(1);late();
+ generateSwipe(3,'真正的回复');late();
  await wait(440);assert.ok(!played.includes('过时的请求'));assert.equal(played.at(-1),'真正的回复');
  c.characterId=1;hooks.CHAT_CHANGED();assert.equal(GujiGramophone.getProgress().state,'idle');
  await el('play').onclick();assert.equal(payloads.filter(t=>t==='真正的回复').length,2);

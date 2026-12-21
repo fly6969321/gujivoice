@@ -2,7 +2,7 @@
 import {art,icon,arm,tape,titleNotes,deckNotes} from './art.js';
 export {art,icon};
 export const title='咕叽电台';
-const version='0.5.39';
+const version='0.5.40';
 const button=(id,pic,text,cls='ico')=>`<button type="button" id="${id}" class="${cls}" title="${text}" aria-label="${text}">${icon(pic)}</button>`;
 const expand=(id,name)=>button(id,'expand','放大编辑'+name,'expand');
 const toggle=(id,label)=>`<label class="row setting">${label}<input type="checkbox" id="${id}"></label>`;
@@ -113,7 +113,8 @@ export function mount(){
  </div>
  <div class="card" id="castCard">
  <div class="row section-head"><h3>${icon('people')}角色音色表</h3><button id="saveCast" aria-label="保存角色音色表">保存</button></div>
- <div class="row cast-context"><span class="cast-owner">${icon('person')}<span id="castScope"></span></span><small id="castCount"></small></div>
+ <div class="row cast-context"><span class="cast-owner">${icon('person')}<span id="castScope"></span></span><small id="castCount"></small>
+ ${toggle('globalCast','全局通用')}</div>
  <div id="castList"></div>
  <div class="field-group cast-rules">
  <label for="castRules">${icon('marker')}角色匹配规则</label>

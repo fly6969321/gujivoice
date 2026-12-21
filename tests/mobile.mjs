@@ -3188,3 +3188,168 @@ test('旁白调节只处理 Fish 旁白，试听实时调整和旧楼重播复�
  assert.ok(await page.evaluate(()=>played.slice(5).every(d=>Math.abs(d-1)<.001)&&hz.slice(5).every(h=>Math.abs(h-204)<3)));
  assert.equal(fish.length,2);assert.equal(voices.length,2);assert.equal(plans.length,1);
 }));
+
+test('同楼翻页只浏览已有回复，手动播放可复用录音，滑到新回复仍能接播',()=>withPanel(async(page,el)=>{
+ const {plans,voices}=await startVoiceSession(page,el,{initial:false});
+ const flip=(index,generate=false)=>page.evaluate(({index,generate})=>{
+   const c=SillyTavern.getContext(),m=c.chat[0],node=document.querySelector('.mes_text');
+   m.swipes??=['“第一版。”','“第二版。”'];
+   m.swipe_id=index;
+   node.textContent=generate?'...':(m.mes=m.swipes[index]);
+   hooks.MESSAGE_SWIPED(0);
+   if(generate){
+     hooks.GENERATION_STARTED('swipe');
+     m.swipes.push('“新的第三版。”');node.textContent=m.mes=m.swipes[index];
+     hooks.MESSAGE_RECEIVED(0,'swipe');hooks.CHARACTER_MESSAGE_RENDERED(0,'swipe');hooks.GENERATION_ENDED(1);
+   }
+ },{index,generate});
+ await flip(1);await page.waitForTimeout(600);
+ assert.equal(plans.length,0);assert.deepEqual(voices,[]);
+ await menuAction(page,el,'menuStart');
+ await page.waitForFunction(()=>started.length===1);
+ await flip(0);
+ await page.evaluate(()=>{hooks.CHARACTER_MESSAGE_RENDERED(0,'swipe');hooks.MESSAGE_UPDATED(0)});
+ await page.waitForTimeout(500);
+ assert.equal(await page.evaluate(()=>GujiGramophone.getProgress().state),'idle');
+ assert.equal(plans.length,1);
+ await flip(1);await page.waitForTimeout(500);
+ assert.deepEqual(await page.evaluate(()=>started),[0]);
+ await menuAction(page,el,'menuStart');await page.waitForFunction(()=>started.length===2);
+ assert.equal(plans.length,1);assert.equal(voices.length,1);
+ await flip(2,true);
+ await page.waitForFunction(()=>started.length===3);
+ assert.deepEqual(voices.map(v=>v[1]),['第二版。','新的第三版。']);
+ assert.equal(plans.length,2);
+}));
+
+test('同楼翻页取消未完成的旧版提取，迟到的渲染和更新不触发新请求',()=>withPanel(async(page,el)=>{
+ let release;
+ const delay=new Promise(done=>release=done);
+ const {plans,voices}=await startVoiceSession(page,el,{initial:false,delay});
+ const first=page.waitForRequest(r=>r.method()==='POST'&&r.url().includes('relay.test'));
+ await page.evaluate(()=>reply('“旧版本。”'));await first;
+ await page.evaluate(()=>{
+   const c=SillyTavern.getContext();
+   c.chat[1]={swipe_id:1,mes:'“翻到的版本。”'};
+   document.querySelector('[mesid="1"] .mes_text').textContent=c.chat[1].mes;
+   hooks.MESSAGE_SWIPED('1');hooks.MESSAGE_UPDATED(1);hooks.CHARACTER_MESSAGE_RENDERED(1,'swipe');
+ });
+ release();await page.waitForTimeout(650);
+ assert.equal(plans.length,1);assert.deepEqual(voices,[]);
+ assert.deepEqual(await page.evaluate(()=>started),[]);
+ await page.evaluate(()=>reply('“下一楼。”'));
+ await page.waitForFunction(()=>started.length===1);
+ assert.deepEqual(voices,[['白桦','下一楼。']]);
+}));
+
+test('全局音色表仅首次复制，跨卡和群聊共用，关闭恢复原表，语速音高按卡保存',()=>withPanel(async(page,el)=>{
+ const change=(id,groupId=null)=>page.evaluate(({id,groupId})=>{
+   Object.assign(SillyTavern.getContext(),{characterId:id,groupId,characters:[
+     {name:'林舟',avatar:'a.png'},{name:'许宁',avatar:'b.png'}],groups:[{id:3,name:'同学群'}]});
+   hooks.CHAT_CHANGED();
+ },{id,groupId});
+ const open=async()=>{await el('orb').tap();await page.locator('[data-tab=voices]').tap()};
+ const share=el('globalCast'),rules=el('castRules'),row=el('castList').locator('.voice-row');
+ const fields=row.locator('input'),choice=row.locator('select');
+ const add=async(name,person,rule)=>{
+   await el('voiceCatalog').selectOption(name);await el('addCast').tap();
+   await fields.first().fill(person);await rules.fill(rule);
+ };
+ const expect=async(name,person,rule)=>{
+   assert.equal(await row.count(),1);
+   assert.equal(await choice.inputValue(),name);
+   assert.equal(await fields.first().inputValue(),person);
+   assert.equal(await rules.inputValue(),rule);
+ };
+ await change(1);await open();assert.equal(await share.isChecked(),false);
+ await add('苏打','小许','给许宁的规则');
+ await change(0);await add('白桦','林舟、阿舟','旁白用白桦');
+ await el('narratorTune').tap();await el('narratorSpeed').fill('1.2');
+ await share.check();
+ await expect('白桦','林舟、阿舟','旁白用白桦');
+ assert.match(await el('narratorVoice').locator('option:checked').textContent(),/全局/);
+ await fields.first().fill('年长男NPC');await fields.last().fill('稳重');
+ await el('expandCastRules').tap();await el('castRulesDraft').fill('共用规则');await el('editorSave').tap();
+ await change(1);
+ await expect('白桦','年长男NPC','共用规则');
+ assert.equal(await fields.last().inputValue(),'稳重');
+ assert.equal(await el('narratorSpeed').inputValue(),'1');
+ await el('narratorTune').tap();await el('narratorPitch').fill('-3');
+ await change(1,3);await expect('白桦','年长男NPC','共用规则');
+ await fields.last().fill('沉稳');await el('saveCast').tap();
+ await page.reload();await change(0);await open();
+ assert.equal(await share.isChecked(),true);
+ assert.equal(await el('narratorSpeed').inputValue(),'1.2');
+ assert.equal(await fields.last().inputValue(),'沉稳');
+ await share.uncheck();await expect('白桦','林舟、阿舟','旁白用白桦');
+ assert.equal(await fields.last().inputValue(),'');
+ await change(1);await expect('苏打','小许','给许宁的规则');
+ assert.equal(await el('narratorPitch').inputValue(),'-3');
+ await share.check();await expect('白桦','年长男NPC','共用规则');
+ await row.locator('.remove').tap();await rules.fill('');
+ await share.uncheck();await change(0);await share.check();
+ assert.equal(await row.count(),0);assert.equal(await rules.inputValue(),'');
+ await share.uncheck();await change(1,3);
+ assert.equal(await row.count(),0);assert.equal(await el('castScope').textContent(),'同学群');
+ await page.reload();await change(1);await open();
+ assert.equal(await share.isChecked(),false);await expect('苏打','小许','给许宁的规则');
+}));
+
+test('全局音色表切换豆包版本后保留两套音色，窄屏开关与数量同排',()=>withPanel(async(page,el)=>{
+ await page.setViewportSize({width:320,height:740});
+ await el('orb').tap();await page.locator('[data-tab=voices]').tap();
+ await page.locator('[data-voice-site=doubao]').tap();
+ const old='zh_male_m191_uranus_bigtts',next='multi_male_taocheng_v3_uranus_bigtts';
+ const add=async id=>{await el('voiceCatalog').selectOption(id);await el('addCast').tap()};
+ await add(old);
+ await el('doubaoModel').selectOption('doubao-seed-tts-3.0');await add(next);
+ await el('globalCast').check();
+ await page.evaluate(()=>{SillyTavern.getContext().characterId=4;hooks.CHAT_CHANGED()});
+ const list=el('castList').locator('select');
+ assert.equal(await list.inputValue(),next);
+ await el('doubaoModel').selectOption('seed-tts-2.0');
+ assert.equal(await list.inputValue(),old);
+ for(const mode of [true,false]){
+   await el('globalCast').setChecked(mode);
+   assert.ok(await el('pages').evaluate(e=>e.scrollWidth<=e.clientWidth));
+   const [left,right]=await Promise.all([el('castCount').boundingBox(),el('globalCast').boundingBox()]);
+   assert.ok(left.x+left.width<right.x&&Math.abs(left.y+left.height/2-right.y-right.height/2)<2);
+ }
+ assert.equal(await list.count(),0);
+}));
+
+test('全局音色表用于新楼实际合成，跨卡不沿用上一张卡的自动分角',()=>withPanel(async(page,el)=>{
+ const {plans,voices}=await startVoiceSession(page,el,{initial:false,auto:true});
+ await el('orb').tap();await page.locator('[data-tab=voices]').tap();
+ await el('globalCast').check();
+ await el('castRules').fill('旁白用苏打。');
+ await el('castList').locator('input').first().fill('叶申');
+ await el('close').tap();
+ await page.evaluate(()=>reply('“早安。”'));
+ await page.waitForFunction(()=>started.length===1);
+ await page.evaluate(()=>{
+   SillyTavern.getContext().characterId=2;hooks.CHAT_CHANGED();
+   reply('天黑了。“晚安。”');
+ });
+ await page.waitForFunction(()=>started.length===3);
+ assert.deepEqual(voices,[['白桦','早安。'],['苏打','天黑了。'],['白桦','晚安。']]);
+ assert.equal(plans[1].cast.rules,'旁白用苏打。');
+ assert.deepEqual(plans[1].cast.speakers.map(s=>s.name),['白桦']);
+ assert.deepEqual(plans[1].cast.previous,[]);
+}));
+
+test('全局音色表无法写入时开关回退，不覆盖本卡规则',()=>withPanel(async(page,el)=>{
+ await el('orb').tap();await page.locator('[data-tab=voices]').tap();
+ await el('castRules').fill('原规则');
+ await page.evaluate(()=>{
+   const set=Storage.prototype.setItem;
+   Storage.prototype.setItem=function(k,v){
+     if(k.endsWith('.cast.global'))throw new Error('quota');
+     return set.call(this,k,v);
+   };
+ });
+ await el('globalCast').click();
+ assert.equal(await el('globalCast').isChecked(),false);
+ assert.match(await el('notice').textContent(),/无法保存全局音色表/);
+ assert.equal(await el('castRules').inputValue(),'原规则');
+}));

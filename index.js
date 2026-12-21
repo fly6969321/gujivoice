@@ -1307,7 +1307,7 @@ function init(){
  on('MESSAGE_UPDATED',id=>{
    id=Number(id);
    const item=queued.get(id);
-   const refresh=item&&!current(item)&&item.key===room();
+   const refresh=item&&!current(item)&&sameVersion(item);
    const final=awaitingFinal?.id===id&&awaitingFinal.key===room();
    invalidated();
    if((refresh||final)&&stoppedFloor!==id)upcoming(id);
@@ -1323,11 +1323,13 @@ function init(){
    if(!queued.size||!eligible())return;
    autoTimer=setTimeout(guard(prepareNext),delay);
  }
+ function sameVersion(item){
+   return item.key===room()&&item.swipe===(context().chat[item.id]?.swipe_id??0);
+ }
  function current(item){
    const msg=context().chat[item.id];
    // The host can replace a message object while rendering the same reply.
-   return queued.get(item.id)===item&&item.key===room()&&!!msg&&!msg.is_user&&!msg.is_system&&
-     item.raw===storySource(msg)&&item.swipe===(msg.swipe_id??0);
+   return queued.get(item.id)===item&&sameVersion(item)&&!!msg&&!msg.is_user&&!msg.is_system&&item.raw===storySource(msg);
  }
  function expired(item){
    if(current(item))return false;
@@ -1353,7 +1355,7 @@ function init(){
    if(!current(item)){
      if(queued.get(id)===item){
        drop(id);
-       if(item.key===room()&&stoppedFloor!==id)upcoming(id);
+       if(sameVersion(item)&&stoppedFloor!==id)upcoming(id);
        drain();
      }
      return;
@@ -1448,7 +1450,13 @@ function init(){
    else upcoming(id);
  }
  on('MESSAGE_SWIPED',id=>{
-   stoppedFloor=undefined;invalidated();upcoming(id);
+   // Switching candidates is navigation. A real new swipe starts its own
+   // generation, which clears this guard and queues the completed reply.
+   if(!streaming){
+     stoppedFloor=Number(id);
+     if(awaitingFinal?.id===stoppedFloor)awaitingFinal=null;
+   }
+   invalidated();
  });
  on('GENERATION_STARTED',(type,_args,dry)=>{
    if(dry||['quiet','impersonate'].includes(type))return;

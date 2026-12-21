@@ -362,15 +362,16 @@ article>details.card>.fold{padding:10px var(--inset) 12px}
 #voices :is(#narratorListen,#dialogueListen){min-height:34px}
 #settings .field-group>label[for]{font-size:13px}
 
-/* A roster belongs to a card or a group, never to the first voice in its list. */
-#castCard .cast-context{align-items:center;gap:10px}
+/* Keep the scope, count and toggle together even on narrow phones. */
+#castCard .cast-context{align-items:center;gap:8px}
+.cast-context .setting{flex:none;font-size:13px;gap:6px;color:var(--head)}
 .cast-owner{
  display:inline-flex;align-items:center;gap:5px;min-width:0;
  color:var(--head);font-size:13px;font-weight:600
 }
 .cast-owner svg{width:14px;height:14px}
 #castScope{min-width:0;overflow-wrap:anywhere}
-#castCount{flex:none;font-size:12px;font-variant-numeric:tabular-nums}
+#castCount{flex:none;margin-right:auto;font-size:12px;font-variant-numeric:tabular-nums}
 #castList{display:grid;gap:12px;grid-template-columns:minmax(0,1fr);border-top:1px solid var(--line);padding-top:10px}
 #castList:empty{display:none}
 #castList .voice-row{gap:7px}
