@@ -1,5 +1,5 @@
 import {hash,storySource} from './score.js';
-import {classifySpeaker,narratorFor} from './casting.js';
+import {classifySpeaker,contactSpeaker,narratorFor} from './casting.js';
 import {narratorTuning} from './prosody.js';
 import {stock,providers,providerName,voiceList,synthesize,fishFreeModel,legacyDoubaoVoice,doubao2,doubao3} from './speech.js';
 
@@ -626,6 +626,21 @@ export function bindVoices({$,root,scope,say,guard,stop,quiet,preview,headers,ct
  show(serviceFor('narrator')||settings.dialogue||'mimo');
  const enabled=()=>settings.enabled&&$('voiceOn').checked&&!!(settings.narrator||settings.dialogue);
  return {refresh,enabled,editCastRules,
+   characterVoice(name,view){
+     // Manual phone playback is independent of automatic reading. Reuse
+     // the exact roster, chat history and swipe checks used for the next floor.
+     const floor=ctx().chat.length;
+     const cast=castOptions([],floor);
+     if(!cast)return;
+     const {prompt,signature,configs}=cast;
+     // The latest floor may be ready but still waiting to start playback.
+     // Only use it if its v1/v2 IDs belong to this exact cast and story.
+     if(view?.id===floor-1&&view.result.recording?.signature===signature&&view.valid()){
+       const fresh=view.result.dialogues?.findLast(d=>d.character===name&&d.speaker);
+       if(fresh)prompt.previous.unshift(fresh);
+     }
+     return configs.get(contactSpeaker(prompt,name));
+   },
    options(floor){
      refresh();
      if(!enabled())return null;

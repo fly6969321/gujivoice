@@ -883,7 +883,12 @@ test('角色音色表跨三家服务，同一句分给两人，刷新和换卡�
  assert.equal(await page.evaluate(()=>played.length),6);
  assert.deepEqual(calls,expected);
  assert.deepEqual(resources,['seed-tts-2.0']);
+ const labels=await page.evaluate(()=>['林先生','许宁','旁白'].map(name=>GujiGramophone.resolveCharacterVoice(name)?.label));
+ assert.deepEqual(labels,['豆包 2.0 · 云舟','Fish Audio · 风铃',undefined]);
+ assert.equal(scripts.length,1);
+ assert.equal(calls.length,3);
  await page.evaluate(()=>SillyTavern.getContext().characterId=2);
+ assert.equal(await page.evaluate(()=>GujiGramophone.resolveCharacterVoice('许宁')?.label),undefined);
  await page.evaluate(()=>GujiGramophone.open());await tab('voices');
  assert.equal(await fields.count(),0);
  assert.equal(await el('castRules').inputValue(),'');
@@ -934,6 +939,10 @@ test('空表自动选角，后续楼层沿用早先音色，重摇旧楼后移�
  assert.deepEqual(calls,['苏打','苏打','冰糖']);
  assert.deepEqual(casts[1].previous,[{character:'小许',speaker:casts[0].speakers.find(v=>v.name==='苏打').id}]);
  assert.deepEqual(casts[2].previous,[]);
+ assert.equal(await page.evaluate(()=>GujiGramophone.resolveCharacterVoice('小许').label),'小米 MiMo · 冰糖');
+ await page.evaluate(()=>SillyTavern.getContext().chat[2].swipe_id=1);
+ assert.equal(await page.evaluate(()=>GujiGramophone.resolveCharacterVoice('小许')?.label),undefined);
+ assert.equal(casts.length,3);
 }));
 
 async function startVoiceSession(page,el,{initial=true,auto=true,delay,clip=wav}={}){
@@ -3352,4 +3361,47 @@ test('全局音色表无法写入时开关回退，不覆盖本卡规则',()=>wi
  assert.equal(await el('globalCast').isChecked(),false);
  assert.match(await el('notice').textContent(),/无法保存全局音色表/);
  assert.equal(await el('castRules').inputValue(),'原规则');
+}));
+
+test('微信手动合成只用台词接口，切卡、全局通用、换音色和关闭台词即时生效',()=>withPanel(async(page,el)=>{
+ const calls=[];
+ await page.route('https://guji.test/proxy/**',async route=>{
+   const req=route.request();
+   calls.push([req.headers()['api-key'],req.postDataJSON()]);
+   await route.fulfill({contentType:'audio/mpeg',body:Buffer.from([1,2,3])});
+ });
+ await el('orb').tap();await page.locator('[data-tab=voices]').tap();
+ assert.equal(await el('voiceOn').isChecked(),false);
+ await el('voiceKey').fill('test-mimo-key');await el('voiceRoute').selectOption('proxy');
+ await el('voiceCatalog').selectOption('白桦');await el('addCast').tap();
+ await el('castList').locator('input').first().fill('林舟、林先生');
+ const get=()=>page.evaluate(()=>GujiGramophone.resolveCharacterVoice('林先生')?.label);
+ const ref=await page.evaluate(()=>{
+   window.savedVoice=GujiGramophone.resolveCharacterVoice('林先生');
+   return JSON.parse(JSON.stringify(savedVoice));
+ });
+ assert.deepEqual(Object.keys(ref).sort(),['id','label']);
+ assert.equal(ref.label,'小米 MiMo · 白桦');
+ assert.equal(calls.length,0);
+ const output=await page.evaluate(async()=>{
+   const data=await savedVoice.synthesize('到家啦。',new AbortController().signal);
+   return [data.type,data.size,played.length];
+ });
+ assert.deepEqual(output,['audio/mpeg',3,0]);
+ assert.equal(calls.length,1);
+ assert.equal(calls[0][0],'test-mimo-key');
+ assert.deepEqual(calls[0][1].messages,[{role:'assistant',content:'到家啦。'}]);
+ assert.equal(calls[0][1].audio.voice,'白桦');
+ await el('globalCast').check();
+ await page.evaluate(()=>SillyTavern.getContext().characterId=2);
+ assert.equal(await get(),ref.label);
+ await assert.rejects(page.evaluate(()=>savedVoice.synthesize('失效')),/电台音色已变化/);
+ const select=el('castList').locator('select').first();
+ await select.focus();await select.selectOption('苏打');
+ assert.equal(await get(),'小米 MiMo · 苏打');
+ await el('globalCast').uncheck();assert.equal(await get(),undefined);
+ await page.evaluate(()=>SillyTavern.getContext().characterId=1);
+ assert.equal(await get(),ref.label);
+ await el('dialogueService').selectOption('');assert.equal(await get(),undefined);
+ assert.equal(calls.length,1);
 }));

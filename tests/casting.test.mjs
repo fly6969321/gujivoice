@@ -1,10 +1,19 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {story,offline,parsePlan} from '../score.js';
-import {assignLines,splitSpeech,narration,narratorFor} from '../casting.js';
+import {assignLines,splitSpeech,narration,narratorFor,contactSpeaker} from '../casting.js';
 const speakers=[{id:'v1',name:'云舟',characters:'林舟、林先生'},{id:'v2',name:'茉莉',characters:'徐宁、阿宁'}];
 const cast={speakers},open={speakers:speakers.map(({id,name})=>({id,name}))};
 const perform=(book,entries,roles=cast)=>splitSpeech({...book,dialogues:assignLines(book,roles,entries)});
+
+test('手机按完整姓名和别名优先匹配，再查聊天分角，不猜测分类、旁白或重名',()=>{
+ const roles={speakers:[...speakers,{id:'v3',characters:'旁白、男NPC、阿宁'}],
+   previous:[{character:'林舟',speaker:'v2'},{character:'阿南',speaker:'v1'}]};
+ assert.equal(contactSpeaker(roles,'林舟'),'v1');
+ assert.equal(contactSpeaker(roles,' 林先生 '),'v1');
+ assert.equal(contactSpeaker(roles,'阿南'),'v1');
+ for(const name of ['林','阿宁','男NPC','旁白','云舟','','.*',null])assert.equal(contactSpeaker(roles,name),undefined);
+});
 
 test('旁白只按当前音色表中的明确指派切换，同名需区分接口，明确绑定优先',()=>{
  const db={provider:'doubao',name:'云舟'},mi={provider:'mimo',name:'茉莉'},fish={provider:'fish',name:'云舟'};

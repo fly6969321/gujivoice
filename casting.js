@@ -107,6 +107,15 @@ function unique(list,fn){
  const hits=list.filter(fn);
  if(hits.length===1)return hits[0];
 }
+// A phone contact already identifies the speaker. No narration, NPC guessing
+// or fuzzy matching of partial names is needed.
+export function contactSpeaker(cast,character){
+ const name=label(character);
+ if(!name||name==='旁白'||npcType(name))return;
+ const pinned=cast.speakers.filter(v=>names(v.characters).includes(name));
+ if(pinned.length)return pinned.length===1?pinned[0].id:undefined;
+ return cast.previous?.find(v=>v.character===name)?.speaker;
+}
 // Resolve explicit bindings locally, including when dialogue or the secondary
 // API is off. Voice names are data, never regular expressions.
 export function narratorFor(items,rules){

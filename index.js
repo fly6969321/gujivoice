@@ -14,6 +14,7 @@ import {route,mixOutput,fadeGain,cueEnvelope} from './acoustics.js';
 import {analyzeLevel} from './levels.js';
 import {tuneNarrator} from './prosody.js';
 import {bindVoices} from './voice-panel.js';
+import {providerName,synthesize} from './speech.js';
 import {bindPacks,groupsOf} from './packs.js';
 import {extras,flags,texts,bindPreferences} from './preferences.js';
 import {bindReadingGestures} from './gestures.js';
@@ -1518,6 +1519,27 @@ function init(){
  let voice;
  globalThis.GujiGramophone=Object.freeze({
    open:()=>entry.click(),stop,
+   resolveCharacterVoice(name){
+     if(!cfg.enabled||typeof name!=='string'||!name.trim())return;
+     const key=room(),character=name.trim();
+     const resolve=()=>cfg.enabled&&room()===key&&voices.characterVoice(character,view);
+     const stamp=c=>hash(JSON.stringify([key,c.provider,c.model,c.voice]));
+     const voice=resolve();
+     if(!voice)return;
+     const id=stamp(voice);
+     // Give the phone an audio producer, never keys, private IDs or headers.
+     return Object.freeze({id,label:[providerName(voice.provider,voice.model),voice.name].filter(Boolean).join(' · '),
+       async synthesize(text,signal){
+         signal?.throwIfAborted();
+         const current=resolve();
+         if(!current||stamp(current)!==id)throw Error('电台音色已变化，请重新点语音条');
+         if(typeof text!=='string'||!text.trim()||text.length>500)throw Error('请检查微信语音内容和长度');
+         const bytes=await synthesize(current,text,signal);
+         signal?.throwIfAborted();
+         if(!cfg.enabled||room()!==key)throw Error('已取消');
+         return new Blob([bytes],{type:'audio/mpeg'});
+       }});
+   },
    setDucking(fraction=1){player.duck=clamp(fraction,0,1,1);player.levels()},
    registerVoiceAdapter(fn){if(fn!=null&&typeof fn!=='function')throw TypeError('需要语音函数');voice=fn},
    async speak({role,text,signal}){
