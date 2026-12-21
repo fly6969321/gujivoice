@@ -6,6 +6,6 @@
     "js": "index.js",
     "css": "style.css",
     "author": "fly6969321",
-    "version": "0.5.41",
+    "version": "0.5.42",
     "description": "正文逐字随读，按分类管理导入素材，支持独立旁白与多角色分句配音、空间定位、双层环境音和中转站选模。"
 }

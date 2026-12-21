@@ -2936,7 +2936,11 @@ test('手机斜体心声保留格式线索，和说出口的同一句用同一�
  assert.match(speech[1][2],/内心独白.*心虚/);assert.match(speech[3][2],/故作轻松/);assert.doesNotMatch(speech[3][2],/内心/);
  await el('orb').tap();assert.match(await el('speechList').textContent(),/叶申（心声） · 白桦/);
  assert.equal(await el('cast').textContent(),'旁白 2 句 · 台词 1 句 · 心声 1 句');
+ await page.locator('[data-tab=voices]').tap();
+ await el('dialogueTune').tap();await el('dialogueSpeed').fill('0.8');
+ await page.locator('[data-tab=player]').tap();
  await el('redo').tap();await ended(8);assert.equal(prompts.length,1);
+ assert.deepEqual(await page.evaluate(()=>played.slice(4).map(d=>Math.round(d*1000))),[800,1250,800,1250]);
  assert.equal(speech.length,4);
  await el('orb').tap();await page.locator('[data-tab=voices]').tap();
  await el('dialogueService').selectOption('');
@@ -3150,16 +3154,7 @@ test('旁白调节与音色同行，按卡保存并支持关闭、复位和窄�
  assert.equal(await el('castRules').inputValue(),'旁白用茉莉');
 }));
 
-test('旁白调节只处理 Fish 旁白，试听实时调整和旧楼重播复用原声，台词保持原速',()=>withPanel(async(page,el)=>{
- const {voices,plans}=await startVoiceSession(page,el,{initial:false,auto:false});
- const fish=[];
- await page.route('https://api.fish.audio/**',r=>{
-   const req=r.request(),headers={'access-control-allow-origin':'*'};
-   if(req.method()==='OPTIONS')return r.fulfill({status:204,headers:{...headers,'access-control-allow-methods':'GET, POST','access-control-allow-headers':req.headers()['access-control-request-headers']}});
-   if(req.method()==='GET')return r.fulfill({headers,json:{items:[{_id:'roy',title:'Roy叙述者'}],total:1}});
-   fish.push(req.postDataJSON());
-   return r.fulfill({headers,contentType:'audio/wav',body:wav()});
- });
+async function trackVoiceFrequencies(page){
  await page.evaluate(()=>{
    window.hz=[];
    const original=AudioBufferSourceNode.prototype.start;
@@ -3171,6 +3166,19 @@ test('旁白调节只处理 Fish 旁白，试听实时调整和旧楼重播复�
      return original.apply(this,args);
    };
  });
+}
+
+test('旁白调节只处理 Fish 旁白，试听实时调整和旧楼重播复用原声，台词保持原速',()=>withPanel(async(page,el)=>{
+ const {voices,plans}=await startVoiceSession(page,el,{initial:false,auto:false});
+ const fish=[];
+ await page.route('https://api.fish.audio/**',r=>{
+   const req=r.request(),headers={'access-control-allow-origin':'*'};
+   if(req.method()==='OPTIONS')return r.fulfill({status:204,headers:{...headers,'access-control-allow-methods':'GET, POST','access-control-allow-headers':req.headers()['access-control-request-headers']}});
+   if(req.method()==='GET')return r.fulfill({headers,json:{items:[{_id:'roy',title:'Roy叙述者'}],total:1}});
+   fish.push(req.postDataJSON());
+   return r.fulfill({headers,contentType:'audio/wav',body:wav()});
+ });
+ await trackVoiceFrequencies(page);
  const tab=id=>page.locator('[data-tab='+id+']').tap();
  const open=async()=>{await el('orb').tap();await tab('voices')};
  await open();await el('narratorService').selectOption('fish');
@@ -3404,4 +3412,81 @@ test('微信手动合成只用台词接口，切卡、全局通用、换音色�
  assert.equal(await get(),ref.label);
  await el('dialogueService').selectOption('');assert.equal(await get(),undefined);
  assert.equal(calls.length,1);
+}));
+
+test('台词调节和服务、试听同排，开关和重置不影响旁白，共用音色表仍按卡保存',()=>withPanel(async(page,el)=>{
+ const change=id=>page.evaluate(id=>{
+   const c=SillyTavern.getContext();
+   c.characters=[{avatar:'a.png',name:'甲'},{avatar:'b.png',name:'乙'}];
+   c.characterId=id;hooks.CHAT_CHANGED();
+ },id);
+ const values=async()=>Promise.all(['dialogueSpeed','dialoguePitch','narratorSpeed','narratorPitch'].map(id=>el(id).inputValue()));
+ const open=async()=>{await el('orb').tap();await page.locator('[data-tab=voices]').tap()};
+ await change(0);await open();
+ await el('dialogueService').selectOption('fish');
+ assert.ok(await el('dialogueAdjust').isHidden());
+ await el('dialogueTune').tap();
+ for(const width of [320,361,390]){
+   await page.setViewportSize({width,height:755});
+   const [service,button,listen]=await Promise.all(['dialogueService','dialogueTune','dialogueListen'].map(id=>el(id).boundingBox()));
+   assert.ok(button.x>=service.x+service.width&&listen.x>=button.x+button.width);
+   assert.ok(Math.abs(button.y-service.y)<3&&Math.abs(button.y-listen.y)<3);
+   assert.ok(await el('dialogueAdjust').evaluate(e=>e.scrollWidth<=e.clientWidth));
+   assert.ok(await el('pages').evaluate(e=>e.scrollWidth<=e.clientWidth));
+ }
+ await el('dialogueSpeed').fill('1.15');await el('dialoguePitch').fill('-2');
+ assert.equal(await el('dialogueSpeedOut').textContent(),'1.15×');
+ assert.equal(await el('dialoguePitchOut').textContent(),'-2 半音');
+ await el('dialogueService').selectOption('');
+ assert.ok(await el('dialogueAdjust').isHidden()&&await el('dialogueTune').isHidden());
+ await el('dialogueService').selectOption('doubao');
+ assert.equal(await el('dialogueTune').getAttribute('aria-expanded'),'false');
+ await el('narratorTune').tap();await el('narratorPitch').fill('3');
+ await el('saveCast').tap();await el('globalCast').check();
+ await change(1);assert.deepEqual(await values(),['1','0','1','0']);
+ await el('dialogueTune').tap();await el('dialogueSpeed').fill('0.9');
+ await change(0);assert.deepEqual(await values(),['1.15','-2','1','3']);
+ await el('globalCast').uncheck();await change(1);
+ assert.deepEqual(await values(),['0.9','0','1','0']);
+ await page.reload();await change(0);await open();
+ assert.deepEqual(await values(),['1.15','-2','1','3']);
+ await el('dialogueTune').tap();await el('resetDialogue').tap();
+ assert.deepEqual(await values(),['1','0','1','3']);
+}));
+
+test('台词调节试听实时变调，重播两名角色原录音无需再次提取或合成',()=>withPanel(async(page,el)=>{
+ const {voices,plans}=await startVoiceSession(page,el,{initial:false,auto:false});
+ await trackVoiceFrequencies(page);
+ const tab=id=>page.locator('[data-tab='+id+']').tap();
+ const open=async()=>{await el('orb').tap();await tab('voices')};
+ await open();await el('dialogueTune').tap();await el('dialogueSpeed').fill('0.8');
+ await el('dialogueListen').tap();await page.waitForFunction(()=>played.length===1);
+ await el('dialoguePitch').fill('-3');await page.waitForFunction(()=>played.length===2);
+ await el('voiceStop').tap();
+ assert.equal(voices.length,1);
+ assert.ok(await page.evaluate(()=>played.every(d=>Math.abs(d-1.25)<.001)&&Math.abs(hz[0]-204)<3&&Math.abs(hz[1]-172)<3));
+ await el('dialogueSpeed').fill('1.25');
+ const play=async n=>{
+   await tab('player');await el('play').tap();
+   await page.waitForFunction(n=>played.length===n&&GujiGramophone.getProgress().state==='ended',n,{timeout:8500});
+ };
+ await play(5);
+ assert.deepEqual(await page.evaluate(()=>played.slice(2).map(d=>Math.round(d*1000))),[1000,800,800]);
+ assert.ok(await page.evaluate(()=>Math.abs(hz[2]-204)<3&&hz.slice(3).every(h=>Math.abs(h-172)<3)));
+ await open();
+ if(await el('dialogueAdjust').isHidden())await el('dialogueTune').tap();
+ await el('resetDialogue').tap();await play(8);
+ assert.ok(await page.evaluate(()=>played.slice(5).every(d=>Math.abs(d-1)<.001)&&hz.slice(5).every(h=>Math.abs(h-204)<3)));
+ assert.equal(voices.length,4);assert.equal(plans.length,1);
+}));
+
+test('台词调节用于角色音色表试听，音色库试听保持原声',()=>withPanel(async(page,el)=>{
+ const {voices}=await startVoiceSession(page,el,{initial:false,auto:false});
+ await el('orb').tap();await page.locator('[data-tab=voices]').tap();
+ await el('dialogueTune').tap();await el('dialogueSpeed').fill('1.25');
+ await el('catalogListen').tap();await page.waitForFunction(()=>played.length===1);
+ await el('voiceStop').tap();
+ await el('castList').locator('.listen').first().tap();await page.waitForFunction(()=>played.length===2);
+ assert.deepEqual(await page.evaluate(()=>played.map(d=>Math.round(d*1000))),[1000,800]);
+ assert.equal(voices.length,2);
 }));

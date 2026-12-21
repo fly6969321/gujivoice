@@ -1,5 +1,5 @@
-// Narrator-only playback effects. Keep the provider's original bytes in the floor cache.
-export function narratorTuning(value){
+// Playback effects for narration and dialogue. Keep the provider's original bytes in the floor cache.
+export function voiceTuning(value){
  const speed=Number.isFinite(value?.speed)?Math.round(value.speed*20)/20:1;
  const pitch=Number.isFinite(value?.pitch)?Math.round(value.pitch):0;
  return {speed:Math.min(1.5,Math.max(.75,speed)),pitch:Math.min(6,Math.max(-6,pitch))};
@@ -61,8 +61,8 @@ function spliceAt(input,output,pos,center,hop,radius,step){
  return best;
 }
 
-export function tuneNarrator(ac,buffer,tuning){
- const {speed,pitch}=narratorTuning(tuning);
+export function tuneVoice(ac,buffer,tuning){
+ const {speed,pitch}=voiceTuning(tuning);
  if(speed===1&&!pitch)return buffer;
  const rate=buffer.sampleRate,length=Math.max(1,Math.round(buffer.length/speed));
  const channels=Array.from({length:buffer.numberOfChannels},(_,c)=>buffer.getChannelData(c));

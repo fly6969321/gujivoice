@@ -2,11 +2,17 @@
 import {art,icon,arm,tape,titleNotes,deckNotes} from './art.js';
 export {art,icon};
 export const title='咕叽电台';
-const version='0.5.41';
+const version='0.5.42';
 const button=(id,pic,text,cls='ico')=>`<button type="button" id="${id}" class="${cls}" title="${text}" aria-label="${text}">${icon(pic)}</button>`;
 const expand=(id,name)=>button(id,'expand','放大编辑'+name,'expand');
 const toggle=(id,label)=>`<label class="row setting">${label}<input type="checkbox" id="${id}"></label>`;
 const range=(id,label,max,min=0,step=1)=>`<label class="slider">${label}<input type="range" min="${min}" max="${max}" step="${step}" id="${id}"><output id="${id}Out"></output></label>`;
+const tuneButton=(role,label)=>`<button id="${role}Tune" class="voice-tune" aria-expanded="false" aria-controls="${role}Adjust" aria-label="${label}语速和音高">语速<span> · </span>音高</button>`;
+const tunePanel=(role,label)=>`<div id="${role}Adjust" class="voice-adjust" role="group" aria-label="${label}调节" hidden>
+ ${range(role+'Speed','语速',1.5,.75,.05)}
+ ${range(role+'Pitch','音高',6,-6)}
+ ${button('reset'+role[0].toUpperCase()+role.slice(1),'again','恢复'+label+'默认语速和音高')}
+</div>`;
 export function mount(){
  const extensions=document.querySelector('#extensions_settings2')||document.querySelector('#extensions_settings')||document.body;
  const wrapper=document.createElement('div'),drawer=document.createElement('div'),entry=document.createElement('div');
@@ -73,15 +79,13 @@ export function mount(){
  <div class="row"><strong>${icon('book')}旁白</strong><select id="narratorService" aria-label="旁白服务"></select><button id="narratorListen">试听</button></div>
  <div id="narratorControls" class="voice-picker">
  <div class="row"><select id="narratorVoice" aria-label="旁白音色"></select>
- <button id="narratorTune" aria-expanded="false" aria-controls="narratorAdjust">语速 · 音高</button></div>
+ ${tuneButton('narrator','旁白')}</div>
  <input id="narratorId" aria-label="旁白音色 ID" placeholder="音色 ID" hidden>
- <div id="narratorAdjust" hidden>
- ${range('narratorSpeed','语速',1.5,.75,.05)}
- ${range('narratorPitch','音高',6,-6)}
- ${button('resetNarrator','again','恢复旁白默认语速和音高')}
- </div></div></div>
+ ${tunePanel('narrator','旁白')}</div></div>
  <div class="voice-row">
- <div class="row"><strong>${icon('mic')}台词</strong><select id="dialogueService" aria-label="台词服务"></select><button id="dialogueListen">试听</button></div>
+ <div class="row"><strong>${icon('mic')}台词</strong><select id="dialogueService" aria-label="台词服务"></select>
+ ${tuneButton('dialogue','台词')}<button id="dialogueListen">试听</button></div>
+ ${tunePanel('dialogue','台词')}
  </div>
  <div class="row"><input id="voiceLine" placeholder="自定义试听句（可选）" aria-label="自定义试听句"><button id="voiceStop">停止试听</button></div>
  </div>

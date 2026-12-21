@@ -1,5 +1,5 @@
 import {analyzeLevel} from './levels.js';
-import {tuneNarrator} from './prosody.js';
+import {tuneVoice} from './prosody.js';
 import {timing,fadeGain} from './acoustics.js';
 import {within} from './deadline.js';
 import {synthesize} from './speech.js';
@@ -121,7 +121,9 @@ export class Narration{
    state.ready=audio.then(async track=>{
      const raw=await decode(this.ac,this.options,s,text,track,signal);
      signal.throwIfAborted();
-     const buffer=s.role==='narrator'?tuneNarrator(this.ac,raw,this.options.narratorTuning):raw;
+     // Apply the listener's adjustment after synthesis, keeping each line's
+     // original delivery and the cached audio independent of the controls.
+     const buffer=tuneVoice(this.ac,raw,this.options.tuning?.[s.role]);
      state.skip=this.options.cache?buffer.duration*(start-s.start)/(s.end-s.start):0;
      // Measure before scheduling, so a run of queued sentences stays gapless.
      state.scale=buffer.getChannelData?analyzeLevel(buffer).scale:1;
