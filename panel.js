@@ -2,7 +2,7 @@
 import {art,icon,arm,tape,titleNotes,deckNotes} from './art.js';
 export {art,icon};
 export const title='咕叽电台';
-const version='0.5.38';
+const version='0.5.39';
 const button=(id,pic,text,cls='ico')=>`<button type="button" id="${id}" class="${cls}" title="${text}" aria-label="${text}">${icon(pic)}</button>`;
 const expand=(id,name)=>button(id,'expand','放大编辑'+name,'expand');
 const toggle=(id,label)=>`<label class="row setting">${label}<input type="checkbox" id="${id}"></label>`;
@@ -164,6 +164,7 @@ export function mount(){
  <output for="orbSize" id="orbSizeOut"></output><input type="checkbox" id="orbEnabled"></div>
  </div>
  <div class="field-group">${toggle('auto','新回复自动提取并接播')}</div>
+ <div class="field-group">${toggle('backgroundPlay','后台播放')}</div>
  <div class="field-group">${toggle('doubleTap','双击正文打开随读菜单')}</div>
  </div>
  <details class="card"><summary>${icon('marker')}高亮与正文过滤</summary><div class="fold">

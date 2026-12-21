@@ -1427,6 +1427,89 @@ function visibility(page,hidden){
    document.dispatchEvent(new Event('visibilitychange'));
  },hidden);
 }
+async function backgroundSetting(page,el,enabled=true){
+ await el('orb').tap();await page.locator('[data-tab=settings]').tap();
+ await el('backgroundPlay').setChecked(enabled);
+ await el('close').tap();
+}
+test('后台播放默认关闭，可立即保存，切换开关不干预手动暂停',()=>withPanel(async(page,el)=>{
+ const state=()=>page.evaluate(()=>GujiGramophone.getProgress().state);
+ assert.equal(await el('backgroundPlay').isChecked(),false);
+ await el('orb').tap();await el('play').tap();
+ await page.waitForFunction(()=>GujiGramophone.getProgress().state==='playing');
+ await visibility(page,true);await visibility(page,false);
+ assert.equal(await state(),'paused');
+ await backgroundSetting(page,el);
+ await visibility(page,true);await visibility(page,false);
+ assert.equal(await state(),'paused');
+ await page.reload();await el('orb').waitFor({state:'visible'});
+ assert.equal(await el('backgroundPlay').isChecked(),true);
+ assert.equal(await el('auto').isChecked(),false);
+ await el('orb').tap();await el('play').tap();
+ await page.waitForFunction(()=>GujiGramophone.getProgress().state==='playing');
+ await backgroundSetting(page,el,false);
+ assert.equal(await state(),'playing');
+ await visibility(page,true);
+ assert.equal(await state(),'paused');
+}));
+test('后台播放继续当前配音和自动接播，回前台不重复合成',()=>withPanel(async(page,el)=>{
+ await backgroundSetting(page,el);
+ const {plans,voices}=await startVoiceSession(page,el);
+ await visibility(page,true);
+ await page.evaluate(()=>reply('“下一楼。”'));
+ await page.waitForFunction(()=>started.length===4&&GujiGramophone.getProgress().state==='ended',null,{timeout:9500});
+ await visibility(page,false);await page.waitForTimeout(450);
+ assert.deepEqual(await page.evaluate(()=>started),[0,0,0,1]);
+ assert.equal(plans.length,2);assert.equal(voices.length,4);
+}));
+test('后台播放允许已手动发起的提取完成后播放，不擅自开启新楼接播',()=>withPanel(async(page,el)=>{
+ await backgroundSetting(page,el);
+ let release;
+ const delay=new Promise(done=>release=done);
+ const {plans,voices}=await startVoiceSession(page,el,{initial:false,auto:false,delay});
+ const first=page.waitForRequest(r=>r.method()==='POST'&&r.url().includes('relay.test'));
+ await page.evaluate(()=>reply('“听我说。”'));
+ await menuAction(page,el,'menuStart',1);await first;
+ await visibility(page,true);release();
+ await page.waitForFunction(()=>started.length===1&&GujiGramophone.getProgress().state==='ended');
+ await page.evaluate(()=>reply('“不接播。”'));
+ await page.waitForTimeout(550);await visibility(page,false);
+ assert.deepEqual(await page.evaluate(()=>started),[1]);
+ assert.equal(plans.length,1);assert.deepEqual(voices,[['白桦','听我说。']]);
+}));
+test('后台播放在首句合成期间切出，首句就绪后照常播放',()=>withPanel(async(page,el)=>{
+ await backgroundSetting(page,el);
+ const {plans,voices}=await startVoiceSession(page,el,{initial:false,auto:false});
+ let release;
+ const delay=new Promise(done=>release=done);
+ await page.route('https://api.xiaomimimo.com/**',async r=>{
+   if(r.request().method()==='POST')await delay;
+   return r.fallback();
+ });
+ const first=page.waitForRequest(r=>r.method()==='POST'&&r.url().includes('xiaomimimo'));
+ await page.evaluate(()=>reply('“等你。”'));
+ await menuAction(page,el,'menuStart',1);await first;
+ await visibility(page,true);release();
+ await page.waitForFunction(()=>started.length===1);
+ assert.equal(await page.evaluate(()=>GujiGramophone.getProgress().state),'playing');
+ await visibility(page,false);
+ assert.equal(plans.length,1);assert.deepEqual(voices,[['白桦','等你。']]);
+}));
+test('后台播放遇浏览器挂起音频，回前台提示继续并沿用原进度',()=>withPanel(async(page,el)=>{
+ await backgroundSetting(page,el);
+ await page.evaluate(()=>{
+   const original=AudioBufferSourceNode.prototype.start;
+   AudioBufferSourceNode.prototype.start=function(...args){window.testAudio=this.context;return original.apply(this,args)};
+ });
+ const {plans}=await startVoiceSession(page,el,{auto:false});
+ await visibility(page,true);await page.evaluate(()=>testAudio.suspend());
+ await visibility(page,false);
+ assert.equal(await page.evaluate(()=>GujiGramophone.getProgress().state),'paused');
+ assert.match(await el('notice').textContent(),/点播放继续/);
+ await menuAction(page,el,'menuToggle');
+ await page.waitForFunction(()=>started.length>=2);
+ assert.equal(plans.length,1);
+}));
 for(const auto of [false,true]){
  test((auto?'自动':'手动')+'提取转后台不丢结果，主动播放沿用同一次分角',()=>withPanel(async(page,el)=>{
    let release;
@@ -2558,7 +2641,8 @@ test('手机端首区收紧，保留分隔线及按钮尺寸，不波及素材�
      if(id==='sounds'){
        assert.equal(await card.evaluate(e=>getComputedStyle(e).rowGap),'10px');continue;
      }
-     assert.ok(height<=({player:195,voices:237,settings:170})[id],id+' '+height);
+     // One extra settings row for background playback, with the same compact spacing.
+     assert.ok(height<=({player:195,voices:237,settings:211})[id],id+' '+height);
      const line=card.locator('.mode,.voice-row + .voice-row,.field-group').first();
      assert.deepEqual(await line.evaluate(e=>[getComputedStyle(e).paddingTop,getComputedStyle(e).borderTopWidth]),['6px','1px']);
      const control=el(({player:'play',voices:'narratorListen',settings:'doubleTap'})[id]);

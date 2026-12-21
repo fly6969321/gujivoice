@@ -61,6 +61,16 @@ test('导入偏好不修改连接或联网权限，导出排除敏感凭据',()=
  assert.equal(data.speed,10);assert.equal(data.master,100);
  for(const key of ['scope','key','fs','model','ai','net'])assert.equal(key in data,false);
 });
+test('后台播放默认关闭，备份可单独保存，旧备份和非布尔值不改变开关',()=>{
+ const prefs={...extras,auto:false};
+ const restore=(settings,cfg=prefs)=>readPrefs({format:'guji-audio-1',settings},cfg);
+ assert.equal(prefs.backgroundPlay,false);
+ const enabled=restore(portable({...prefs,backgroundPlay:true}));
+ assert.equal(enabled.backgroundPlay,true);
+ assert.equal(enabled.auto,false);
+ assert.equal(restore({},enabled).backgroundPlay,true);
+ assert.equal(restore({backgroundPlay:'false'}).backgroundPlay,false);
+});
 test('按行过滤简单正则，拒绝高复杂度表达式，不改变字位坐标',()=>{
  const input='楼层\n状态栏：睡前\n正文';
  const out=maskStory(input,{omitLines:'/^状态栏.*$/gm'});

@@ -99,6 +99,7 @@ function init(){
  if(!previous.readMode&&cfg.speed===360)cfg.speed=defaults.speed;
  cfg.speed=clamp(Math.round(cfg.speed),10,1500,60);
  const target=id=>buildTarget(id,cfg);
+ const backgroundBlocked=()=>document.hidden&&cfg.backgroundPlay!==true;
  // Retain inactive, user-authored text without loading it into the editor or requests.
  const oldPrompts=Array.isArray(previous.promptPresets)?previous.promptPresets
    .filter(p=>typeof p?.rules==='string').map(({name,rules})=>({name,rules})):[];
@@ -379,6 +380,8 @@ function init(){
  }
  function paint(why){
    const p=player,playing=p.state==='playing',total=p.book?.total||0,at=Math.floor(p.position);
+   // A tap to resume can settle after the tab has already been hidden.
+   if(why==='play'&&backgroundBlocked()){p.pause();return}
    if(why){
      const pic=playing?'pause':'play';
      $('play').innerHTML=icon(pic);updateButtons();
@@ -400,8 +403,10 @@ function init(){
        if(updated.identity!==active.identity){disarm('正文已变化，已停止播放');return}
        active={...updated,chatLength:active.chatLength};
      }
-     if(!reader.view)reader.attach(active.floor,cfg);
-     reader.draw(at,playing&&menu.hidden&&$('layer').hidden&&!browsingChat);
+     if(!document.hidden){
+       if(!reader.view)reader.attach(active.floor,cfg);
+       reader.draw(at,playing&&menu.hidden&&$('layer').hidden&&!browsingChat);
+     }
    }
    const current=p.book?.rows.find(r=>r.end>at)||p.book?.rows.at(-1);
    const header=active?active.id+' 楼'+(current?' · 第 '+current.line+' 段':''):'';
@@ -661,9 +666,8 @@ function init(){
      const audioError=await audio;
      if(!valid())return;
      finishWork(owner);
-     // A reply can finish while Android has backgrounded this tab. Keep the
-     // exact plan and tapped character, but never start sound behind the screen.
-     if(audioError||document.hidden||player.ac?.state==='suspended'||player.ac?.state==='interrupted'){
+     // Keep the plan and tapped character if the page or browser blocks audio.
+     if(audioError||backgroundBlocked()||player.ac?.state==='suspended'||player.ac?.state==='interrupted'){
        const data={result,voice};
        const item={...queueItem(goal.id),identity:goal.identity,book:goal.book,controller,
          data,job:Promise.resolve(data),blocked:true,offset};
@@ -777,6 +781,7 @@ function init(){
    }else if(active?.id>=0)player.hold=true;
  }
  $('auto').onchange=()=>{setAuto($('auto').checked);persist()};
+ $('backgroundPlay').onchange=()=>{cfg.backgroundPlay=$('backgroundPlay').checked;persist()};
  $('doubleTap').onchange=()=>{
    cfg.doubleTap=$('doubleTap').checked;
    resetGestures();prefs.refresh();persist();
@@ -1312,7 +1317,7 @@ function init(){
  let streaming=false,pending,beforeGeneration,stoppedFloor;
  const activeVoice=()=>active&&voices.enabled()&&
    (player.state==='idle'||player.state==='loading'||player.state==='playing'&&player.speech?.segments.length);
- function eligible(){return cfg.enabled&&cfg.auto&&!streaming&&!document.hidden&&player.state!=='paused'}
+ function eligible(){return cfg.enabled&&cfg.auto&&!streaming&&!backgroundBlocked()&&player.state!=='paused'}
  function drain(delay=300){
    clearTimeout(autoTimer);
    if(!queued.size||!eligible())return;
@@ -1393,7 +1398,7 @@ function init(){
      }
      if(expired(item))return;
      finishWork(signal);
-     if(document.hidden&&!activeVoice()&&player.state!=='paused'){
+     if(backgroundBlocked()&&!activeVoice()&&player.state!=='paused'){
        item.blocked=true;readyToPlay(id);return;
      }
      if(!eligible()||activeVoice()){
@@ -1409,7 +1414,7 @@ function init(){
      new Promise(resolve=>setTimeout(()=>resolve(false),250))]);
    item.opening=false;
    if(expired(item))return;
-   if(document.hidden){item.blocked=true;readyToPlay(id);return}
+   if(backgroundBlocked()){item.blocked=true;readyToPlay(id);return}
    if(!eligible()||activeVoice())return;
    if(!permitted){
      item.blocked=true;
@@ -1481,8 +1486,19 @@ function init(){
    streaming=false;beforeGeneration=pending=undefined;invalidated();drain();
  });
  document.addEventListener('visibilitychange',()=>{
-   if(!document.hidden){drain();return}
-   resetGestures();endPreview();clearTimeout(autoTimer);
+   if(!document.hidden){
+     if(player.state==='playing'){
+       // The OS may have suspended Web Audio even though the user opted in.
+       if(['suspended','interrupted'].includes(player.ac?.state)){
+         player.pause();
+         if(player.state==='paused')say('浏览器已暂停音频，点播放继续');
+       }else{lastPaint=-1;paint()}
+     }
+     drain();return;
+   }
+   resetGestures();endPreview();
+   if(!backgroundBlocked())return;
+   clearTimeout(autoTimer);
    if(player.state==='playing')player.pause();
    else if(player.state==='loading')player.deferStart();
    else if(player.state==='ended'){
