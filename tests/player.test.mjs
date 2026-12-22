@@ -307,3 +307,62 @@ test('只有配乐和环境音经过自动压低，旁白与台词有各自实�
  assert.equal(narrator.gain.value,.2);assert.equal(dialogue.gain.value,0);
  assert.equal(music.gain.value,.15);assert.equal(ambient.gain.value,.22);
 });
+
+test('震动只跟实际播放的动作，认导入素材、在线选音和本句锚点，保留显式设置',async t=>{
+ const saved=Object.getOwnPropertyDescriptor(navigator,'vibrate'),p=harness(),calls=[];
+ Object.defineProperty(navigator,'vibrate',{configurable:true,value:ms=>{calls.push(ms);return true}});
+ t.after(()=>{p.interrupt();if(saved)Object.defineProperty(navigator,'vibrate',saved);else delete navigator.vibrate});
+ await p.unlock();
+ p.cfg.vibration=true;p.cfg.buzzMs=150;
+ p.state='playing';p.book=story(['😀手机突然震了两下，他翻页。']);
+ const play=(cue,item={})=>{
+   const count=calls.length;
+   const c={id:'ref-8d6',kind:'fx',line:1,at:1,...cue};
+   const sound=p.source(c,{buffer:{duration:2},scale:1,offset:0,item},c.kind!=='fx');
+   sound.src.onended();
+   return calls.slice(count);
+ };
+ assert.deepEqual(play({anchorLength:7}),[150]);
+ assert.deepEqual(play({at:11,anchorLength:2}),[]);
+ assert.deepEqual(play({matched:'knock'}),[150]);
+ assert.deepEqual(play({},{name:'SFX_重击_O'}),[150]);
+ assert.deepEqual(play({},{keys:['SFX_手机振动_O']}),[150]);
+ assert.deepEqual(play({id:'net',q:'cell phone vibrating on desk'}),[150]);
+ assert.deepEqual(play({id:'net',q:'heavy door slam'}),[150]);
+ assert.deepEqual(play({id:'net',q:'thunder',spatial:'far'}),[]);
+ assert.deepEqual(play({id:'net',q:'gentle door knock'}),[]);
+ assert.deepEqual(play({kind:'ambient',vibrate:true},{name:'雷声'}),[]);
+ assert.deepEqual(play({kind:'music'},{vibration:80}),[]);
+ for(const name of ['脚步','衣料摩擦','消息提示音','手机铃声','风铃','汽笛声','ringtone','telephone ring']){
+   assert.deepEqual(play({},{name}),[],name);
+ }
+ assert.deepEqual(play({vibrate:true}),[150]);
+ assert.deepEqual(play({},{vibration:80}),[80]);
+ assert.deepEqual(play({vibrate:false},{name:'手机震动',vibration:80}),[]);
+ p.cfg.vibration=false;
+ assert.deepEqual(play({vibrate:true}),[]);
+});
+
+test('震动在音效延迟后触发，暂停时冻结，跳读和停止不会补震',async t=>{
+ const saved=Object.getOwnPropertyDescriptor(navigator,'vibrate'),p=harness(),calls=[];
+ Object.defineProperty(navigator,'vibrate',{configurable:true,value:ms=>{if(ms)calls.push(ms);return true}});
+ t.after(()=>{p.interrupt();if(saved)Object.defineProperty(navigator,'vibrate',saved);else delete navigator.vibrate});
+ t.mock.timers.enable({apis:['setTimeout']});
+ await p.unlock();
+ p.cfg.vibration=true;p.cfg.buzzMs=90;
+ const cue={kind:'fx',id:'net',q:'phone vibration',at:0,line:1,delay:.3};
+ await p.load(story(['手机震动，他接起电话。']),[cue],{},false,new AbortController().signal);
+ p.ac.currentTime=.1;p.pause();t.mock.timers.tick(1000);
+ assert.deepEqual(calls,[]);
+ await p.resume();p.ac.currentTime=.29;t.mock.timers.tick(190);
+ assert.deepEqual(calls,[]);
+ p.ac.currentTime=.31;t.mock.timers.tick(20);
+ assert.deepEqual(calls,[90]);
+ p.pause();await p.resume();t.mock.timers.tick(500);
+ assert.deepEqual(calls,[90]);
+ p.playEffect(cue,{buffer:{duration:1},offset:0,scale:1});p.seek(2);
+ p.ac.currentTime=.71;t.mock.timers.tick(400);
+ p.playEffect(cue,{buffer:{duration:1},offset:0,scale:1});p.interrupt();
+ p.ac.currentTime=1.1;t.mock.timers.tick(400);
+ assert.deepEqual(calls,[90]);
+});

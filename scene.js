@@ -35,6 +35,7 @@ const events=[
 const human={'cheering':'children cheering','crowd murmur':'children chatter','crowd laughter':'children laughing'};
 const door=/开门|推门|吱呀|嘎吱|门轴|door.*(?:open|creak)|(?:open|creak).*door/i;
 const queryById={
+ phoneBuzz:'phone vibration',
  knock:'door knock',doorOpen_1:'door open',doorClose_1:'door close',lock:'door lock',walk:'footsteps',thunder:'thunder',
  bookFlip1:'page turn',bookOpen:'opening book',cup:'cup table',cloth1:'cloth rustle',cloth2:'bed sheets',ping:'notification',
  rain:'rain',window:'rain window',waves:'waves',fire:'fireplace',wind:'wind',crickets:'crickets',birds:'birds',forest:'forest',town:'cafe ambience'

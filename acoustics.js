@@ -42,7 +42,7 @@ export function attributes(raw){
  if(raw.kind==='fx'){
    if(raw.wait===true)extra.wait=true;
    if(Number(raw.delay)>0)extra.delay=limit(raw.delay,0,4,0);
-   if(raw.vibrate!==undefined)extra.vibrate=raw.vibrate===true;
+   if(typeof raw.vibrate==='boolean')extra.vibrate=raw.vibrate;
  }
  if(raw.kind==='ambient'&&Number(raw.layer)===2)extra.layer=2;
  return extra;
@@ -144,7 +144,56 @@ export function route(ac,src,dest,cue,cfg,start,duration){
    else release();
  }};
 }
+
+// A browser can accept a request without the device producing a physical pulse.
+function vibrate(pattern){
+ try{
+   if(typeof globalThis.navigator?.vibrate!=='function')return 'unsupported';
+   if(pattern!==0&&globalThis.document?.hidden)return 'hidden';
+   return navigator.vibrate(pattern)?'accepted':'denied';
+ }catch{return 'failed'}
+}
+export function testVibration(ms){
+ const duration=Math.round(limit(ms,10,250,55));
+ return vibrate([duration,120,duration]);
+}
 export function buzz(cfg,ms=0){
- if(!cfg.vibration||typeof globalThis.navigator?.vibrate!=='function')return false;
- try{return navigator.vibrate(ms===0?0:Math.round(limit(ms,10,350,55)))}catch{return false}
+ return !!cfg.vibration&&vibrate(ms===0?0:Math.round(limit(ms,10,350,55)))==='accepted';
+}
+
+// IDs of imports are hashes, and every online effect has the same "net" ID.
+// Only inspect the selected sound and its own anchor, never a whole paragraph.
+const impact=/(?:敲|叩)(?:击|打|响|了敲|了叩)?(?:木|房|铁|大|玻璃)?门|摔门|砸门|撞门|重重.{0,4}关.{0,3}门|拍桌|砸桌|重击|撞击|碰撞|猛烈撞|爆炸|爆破|枪声|枪响|开枪|炸雷|雷声|雷鸣|打雷|\b(?:knocks?|knocking|slam(?:s|med|ming)?|thunder(?:clap)?|explosions?|gunshots?|gunfire|collision|heavy (?:hit|impact|thud))\b/i;
+const gentle=/轻轻|轻微|轻叩|轻敲|轻关|远处|隐约|\b(?:soft|gentle|distant|faint|quiet)\b/i;
+export const phoneBuzz=/(?:手机|电话|来电|手表|手环|消息|闹钟).{0,8}(?:[震振](?:动|了|响|颤)|嗡嗡)|(?:[震振]动|嗡嗡).{0,5}(?:手机|电话)|\b(?:(?:cell|smart)?phone|mobile|cell)[\s_-]+(?:\w+[\s_-]+){0,2}(?:vibrat\w*|buzz\w*)\b|\b(?:vibrat\w*|buzz\w*)[\s_-]+(?:cell|smart)?phone\b/i;
+function vibratesOnCue(cue,item,book){
+ if(cue.kind!=='fx')return false;
+ if(typeof cue.vibrate==='boolean')return cue.vibrate;
+ if(item?.vibration>0)return true;
+ const row=book?.rows?.[cue.line-1],start=row?cue.at-row.start:0;
+ const anchor=row&&cue.anchorLength?Array.from(row.text).slice(start,start+Math.min(24,cue.anchorLength)).join(''):'';
+ const labels=[item?.name,...(item?.keys||[]),cue.q,cue.backup,anchor].filter(Boolean)
+   .map(s=>String(s).replace(/[_-]/g,' '));
+ if(cue.matched==='phoneBuzz'||labels.some(s=>phoneBuzz.test(s)))return true;
+ if(cue.spatial==='far'||labels.some(s=>gentle.test(s)))return false;
+ return ['knock','thunder','doorClose_1'].includes(cue.matched||cue.id)||labels.some(s=>impact.test(s));
+}
+
+// Delay against the audio clock so a paused effect cannot buzz early or twice.
+export function cueVibration(ac,cfg,cue,item,book,start,length){
+ if(!cfg.vibration||!vibratesOnCue(cue,item,book))return;
+ let timer,pending=true;
+ const pause=()=>clearTimeout(timer);
+ function resume(){
+   if(!pending)return;
+   const remaining=start-ac.currentTime;
+   if(cfg.vibration&&ac.state==='running'&&remaining>.005){
+     timer=setTimeout(resume,Math.ceil(remaining*1000));
+     return;
+   }
+   pending=false;
+   if(ac.state==='running'&&remaining>-length)buzz(cfg,item?.vibration||cfg.buzzMs||55);
+ }
+ resume();
+ return {pause,resume};
 }

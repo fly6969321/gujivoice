@@ -136,3 +136,13 @@ test('本轮声音使用本地和联网动作音，均忽略模型的单条音�
  assert.ok(result.every(c=>!('gain' in c||'volume' in c)));
  assert.deepEqual(result.map(c=>[c.id,c.seconds]),[['steps',2],['net',2.8],['net',2.2]]);
 });
+
+test('本地手机震动音与提示铃声分开，否定和普通来电不匹配震动音',()=>{
+ const assets=[{name:'SFX_手机振动_O',kind:'fx',id:'ref-a'},{name:'消息提示',kind:'fx',id:'ref-b'}];
+ const actions=text=>offline(story([text]),{},assets).map(c=>c.id);
+ assert.deepEqual(actions('口袋里的手机突然震了两下。'),['ref-a']);
+ assert.deepEqual(actions('手机嗡嗡振动。'),['ref-a']);
+ assert.deepEqual(actions('手机没有震动。'),[]);
+ assert.deepEqual(actions('手机响了。'),['ref-b']);
+ assert.deepEqual(actions('消息提示音响了。'),['ref-b']);
+});

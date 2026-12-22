@@ -3,7 +3,7 @@ import {narration} from './casting.js';
 import {sceneCue,bestLocal} from './fit.js';
 import {fillScene,eventQuery} from './scene.js';
 import {matchAsset,modelLabel,groupOf,assetPace,paceOf} from './assets.js';
-import {attributes,locationHint} from './acoustics.js';
+import {attributes,locationHint,phoneBuzz} from './acoustics.js';
 import {tavernRequest,rateLimited} from './sites.js';
 // 全部定位按可见正文的 Unicode 字符计算。模型只提供句子锚点，不负责数字计数。
 export const channels = {music:'纯音乐',ambient:'环境音',fx:'动作音'};
@@ -127,7 +127,8 @@ export function parsePlan(raw,book,assets,online) {
  return cues.sort((a,b)=>a.at-b.at);
 }
 const actions=[
- [/闷雷|雷声|雷鸣/,'thunder'],[/(?:敲|叩)(?:了敲|了叩|响|了?[一两二三几123]下)?(?:房|木|卧室)?门|(?:敲|叩)(?=了?[一两二三几123](?:下|声|次))(?<=门(?:板|上|边|框|扇|外|前|轻|地|用力|缓缓|指节|指尖){0,8}[敲叩])/,'knock'],
+ [/(?:手机|手表|手环|电话)(?:又|忽然|突然|猛地|随即|接连|不停地?|一下子|嗡嗡地?|轻轻地?|微微|开始|在(?:口袋|桌上|手中|掌心|兜里)里?){0,4}[震振](?:动|响|了|颤)/,'phoneBuzz'],
+ [/闷雷|雷声|雷鸣/,'thunder'],[/(?:敲|叩)(?:了敲|了叩|响了?|了?[一两二三几123]下)?(?:房|木|卧室)?门|(?:敲|叩)(?=了?[一两二三几123](?:下|声|次))(?<=门(?:板|上|边|框|扇|外|前|轻|地|用力|缓缓|指节|指尖){0,8}[敲叩])/,'knock'],
  [/反锁|落锁|门锁|拧动钥匙/,'lock'], [/(?:推|拉|打)开[了那扇这道木房间卧室大铁玻璃防盗前后家]{0,5}门|开门|门(?:就|忽然|突然|缓缓|自己|又|已经){0,3}开了/,'doorOpen_1'],
  [/(?:关|合|带)上[了那扇这道木房间卧室大铁玻璃防盗前后家]{0,5}门|关门|门关了|(?:把|将)(?:房|木|卧室)?门(?:轻轻|随手|缓缓|轻轻地)?(?:带|合|关)上/,'doorClose_1'],[/脚步声|走近|走了过来/,'walk'],
  [/翻(?:了|过|开)?(?:一|几|书)?页/,'bookFlip1'],[/翻开.{0,3}书/,'bookOpen'],[/衣料|衣服窸窣|披上外套/,'cloth1'],
@@ -162,6 +163,7 @@ const moods=[
  ['still',/日常|安静|平静|轻柔|舒缓|平和|轻音乐|宁静|calm|peaceful/i]
 ];
 const sounds={
+ phoneBuzz,
  knock:/敲门|叩门|knock/i,walk:/脚步|走路|footstep|walking/i,lock:/门锁|上锁|lock/i,
  doorOpen_1:/开门|推门|door.*open|open.*door/i,doorClose_1:/关门|摔门|door.*clos|clos.*door/i,
  thunder:/雷声|打雷|thunder/i,bookFlip1:/翻页|翻书|page.*turn/i,cup:/杯子|杯碟|茶杯|cup/i,
@@ -224,6 +226,7 @@ export function offline(book,previous={},assets=[]){
      for(const [re,id] of actions){
        const m=re.exec(t);
        if(!m||!audible(t.slice(0,m.index),m[0]))continue;
+       if(id==='ping'&&phoneBuzz.test(t))continue;
        if(id==='walk'&&/没(?:有)?(?:再)?响起|始终没|并未响起/.test(t.slice(m.index+m[0].length)))continue;
        add(row,id,base+m.index);
      }

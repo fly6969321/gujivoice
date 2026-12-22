@@ -3490,3 +3490,74 @@ test('台词调节用于角色音色表试听，音色库试听保持原声',()=
  assert.deepEqual(await page.evaluate(()=>played.map(d=>Math.round(d*1000))),[1000,800]);
  assert.equal(voices.length,2);
 }));
+
+test('震动测试在点按时发出双脉冲，时长和开关独立保存，关闭时立即停止',()=>withPanel(async(page,el)=>{
+ const open=async()=>{
+   await el('orb').tap();await page.locator('[data-tab=settings]').tap();
+   await el('settings').locator('summary').filter({hasText:'空间音效与震动'}).tap();
+ };
+ await page.evaluate(()=>{
+   window.pulses=[];
+   Object.defineProperty(navigator,'vibrate',{value:pattern=>{pulses.push(pattern);return true}});
+ });
+ await open();
+ assert.equal(await el('vibration').isChecked(),false);
+ await el('buzzMs').fill('200');await el('buzzTest').tap();
+ assert.deepEqual(await page.evaluate(()=>pulses),[[200,120,200]]);
+ assert.match(await el('notice').textContent(),/静音/);
+ assert.equal(await el('vibration').isChecked(),false);
+ await el('vibration').check();
+ assert.equal(await page.evaluate(()=>JSON.parse(localStorage.preferences).vibration),true);
+ await el('buzzTest').tap();await el('vibration').uncheck();
+ assert.deepEqual(await page.evaluate(()=>pulses.slice(-2)),[[200,120,200],0]);
+ await el('vibration').check();await page.reload();await open();
+ assert.ok(await el('vibration').isChecked());
+ assert.equal(await el('buzzMs').inputValue(),'200');
+}));
+
+test('震动测试区分浏览器未提供接口、拒绝和抛错',()=>withPanel(async(page,el)=>{
+ await el('orb').tap();await page.locator('[data-tab=settings]').tap();
+ await el('settings').locator('summary').filter({hasText:'空间音效与震动'}).tap();
+ for(const [state,message] of [['missing',/不支持/],['denied',/拒绝/],['error',/失败/]]){
+   await page.evaluate(state=>{
+     Object.defineProperty(navigator,'vibrate',{configurable:true,value:state==='missing'?undefined:()=>{
+       if(state==='error')throw new Error('blocked');
+       return false;
+     }});
+   },state);
+   await el('buzzTest').tap();
+   assert.match(await el('notice').textContent(),message);
+ }
+}));
+
+test('震动随导入的手机振动声播放，本轮试听和重播也生效，关掉后只播放声音',()=>withPanel(async(page,el)=>{
+ await page.evaluate(()=>{
+   const text='手机突然震了两下。他望了眼窗外，又低头看了看桌上的手机。';
+   SillyTavern.getContext().chat[0].mes=text;
+   document.querySelector('.mes_text').textContent=text;
+   window.pulses=[];
+   Object.defineProperty(navigator,'vibrate',{value:ms=>{if(ms)pulses.push(ms);return true}});
+ });
+ await el('orb').tap();await page.locator('[data-tab=sounds]').tap();
+ const content='SFX_手机振动_O=https://guji.test/audio/buzz.mp3';
+ await el('packInput').setInputFiles({name:'声音.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({content}))});
+ await el('packLink').tap();await el('packStatus').filter({hasText:'新增 1'}).waitFor();
+ await page.locator('[data-tab=settings]').tap();
+ await el('settings').locator('summary').filter({hasText:'空间音效与震动'}).tap();
+ await el('vibration').check();await el('buzzMs').fill('160');
+ const play=async (button,n)=>{
+   await page.locator('[data-tab=player]').tap();await el(button).tap();
+   await page.waitForFunction(n=>played.length===n,n);
+   await el('orb').tap();
+ };
+ await play('play',1);
+ assert.deepEqual(await page.evaluate(()=>pulses),[160]);
+ await el('list').getByRole('button',{name:'试听',exact:true}).tap();
+ await page.waitForFunction(()=>played.length===2);
+ assert.deepEqual(await page.evaluate(()=>pulses),[160,160]);
+ await play('redo',3);
+ assert.deepEqual(await page.evaluate(()=>pulses),[160,160,160]);
+ await page.locator('[data-tab=settings]').tap();await el('vibration').uncheck();
+ await play('redo',4);
+ assert.deepEqual(await page.evaluate(()=>pulses),[160,160,160]);
+}));

@@ -1,7 +1,7 @@
 import {within} from './deadline.js';
 import {Narration} from './narration.js';
 import {soundKey} from './fit.js';
-import {route,timing,buzz,mixOutput,fadeGain,fadeOut,cueEnvelope} from './acoustics.js';
+import {route,timing,buzz,cueVibration,mixOutput,fadeGain,fadeOut,cueEnvelope} from './acoustics.js';
 import {finalBeds,clamp} from './score.js';
 export const keyOf=c=>{
  const key=c.id==='net'?soundKey(c):c.id;
@@ -68,18 +68,15 @@ export class Player{
    const {vol,pan,disconnect}=route(a,src,this.buses[bus],c,this.cfg,start,len);
    cueEnvelope(vol.gain,clip.scale,this.cfg,bus,start,loop?Infinity:len);
    const item={c,clip,vol,src,pan,ends:start+len};
-   src.onended=()=>{clearTimeout(item.timer);this.fx.delete(item);disconnect(item.stopped)};
+   src.onended=()=>{item.pulse?.pause();this.fx.delete(item);disconnect(item.stopped)};
    if(!loop&&(c.seconds||packFx))src.start(start,clip.offset,len);
    else src.start(start,clip.offset);
-   if(!loop&&this.cfg.vibration&&(c.vibrate??(clip.item?.vibration||/^(?:thunder|knock|lock|ping|doorClose_1)$/.test(c.id)))){
-     const trigger=()=>{if(this.state==='playing')buzz(this.cfg,clip.item?.vibration||this.cfg.buzzMs||55)};
-     if(c.delay)item.timer=setTimeout(trigger,c.delay*1000);else trigger();
-   }
+   if(!loop)item.pulse=cueVibration(a,this.cfg,c,clip.item,this.book,start,len);
    return item;
  }
  stopItem(item,seconds){
    if(!item)return;
-   clearTimeout(item.timer);item.stopped=true;
+   item.pulse?.pause();item.stopped=true;
    const now=this.ac.currentTime;
    fadeGain(item.vol.gain,0,now,seconds);
    item.src.stop(now+seconds+.015);
@@ -353,6 +350,7 @@ export class Player{
  pause(){
    if(this.state!=='playing')return;
    this.tick();if(this.state==='ended')return;
+   for(const item of this.fx)item.pulse?.pause();
    this.state='paused';buzz(this.cfg);this.ac.suspend().catch(()=>{});this.paint('pause');
  }
  async resume(){
@@ -361,6 +359,7 @@ export class Player{
    if(this.state!=='paused')return;
    if(this.pendingStart){this.begin();return}
    this.last=this.ac.currentTime;this.state='playing';
+   for(const item of this.fx)item.pulse?.resume();
    if(this.resumeAt!=null){this.fire(this.resumeAt-1,this.resumeAt);this.resumeAt=null}
    this.paint('play');
  }

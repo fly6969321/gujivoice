@@ -1,4 +1,4 @@
-import {buzz,fadeDefaults,timing} from './acoustics.js';
+import {buzz,testVibration,fadeDefaults,timing} from './acoustics.js';
 import {clamp} from './score.js';
 import {title} from './panel.js';
 
@@ -110,7 +110,22 @@ export function bindPreferences({$,cfg,persist,entry,guard,say,apply}){
    input.onchange=()=>{update();input.value=cfg[k];persist()};
  }
  $('fadeReset').onclick=()=>{Object.assign(cfg,fadeDefaults);refresh();persist()};
- $('buzzTest').onclick=()=>say(buzz({vibration:true},cfg.buzzMs)?'已发送测试震动':'浏览器或设备不支持震动');
+ $('vibration').onchange=()=>{
+   const enabled=$('vibration').checked;
+   if(!enabled)buzz(cfg);
+   cfg.vibration=enabled;
+   persist();
+ };
+ $('buzzTest').onclick=()=>{
+   const result=testVibration(cfg.buzzMs);
+   say({
+     accepted:'已请求震动两次，没震请检查静音或勿扰',
+     unsupported:'当前浏览器不支持网页震动',
+     hidden:'请在酒馆前台测试震动',
+     denied:'浏览器拒绝了震动请求',
+     failed:'震动请求失败，请检查浏览器限制'
+   }[result]);
+ };
  $('prefsOut').onclick=()=>{
    const file=new Blob([JSON.stringify({format:'guji-audio-1',settings:portable(cfg)},null,2)],{type:'application/json'});
    const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=title+'-偏好.json';a.click();
