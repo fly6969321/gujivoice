@@ -582,7 +582,8 @@ function init(){
    if(force&&canRecord){
      const previous=await within(signal,3000,'读取改稿超时',()=>bank.getScore(takeKey)).catch(()=>null);
      signal.throwIfAborted();
-     speechEdits=previous?.draft;
+     // An empty draft means the user explicitly restored the originals.
+     speechEdits=previous?.draft??previous?.speechEdits;
    }
    const recording=canRecord?voice.snapshot(dialogues):undefined;
    const result={replayKey,plan,dialogues,speechEdits,recording,status:model?'已提取':'本地素材'};

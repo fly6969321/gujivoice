@@ -2121,6 +2121,14 @@ test('配音改稿只在重新提取时合成，普通重播仍用原声，聊�
  await el('editorClose').tap();await el('fresh').tap();await page.waitForFunction(()=>started.length>6);
  assert.equal(plans.length,2);assert.deepEqual(voices.slice(3),[['茉莉','天已经亮了。'],['白桦','早上好！'],['苏打','还有一句。']]);
  assert.match(await el('speechList').textContent(),/天已经亮了。.*早上好！/s);
+ // A second re-extraction (e.g. after changing a voice) must not undo the edit.
+ await el('orb').tap();await el('fresh').tap();await page.waitForFunction(()=>started.length>9);
+ assert.deepEqual(voices.slice(6),voices.slice(3,6));
+ await el('orb').tap();await el('expandQueue').tap();
+ await el('editorBody').getByText('恢复原句',{exact:true}).first().tap();
+ await el('editorSave').tap();await el('editor').waitFor({state:'hidden'});
+ await el('fresh').tap();await page.waitForFunction(()=>started.length>12);
+ assert.deepEqual(voices.slice(9),[['茉莉','天亮了。'],['白桦','早上好！'],['苏打','还有一句。']]);
 }));
 
 test('本轮声音去掉单条音量后仍能调整联网搜索词，旧草稿不会写入新楼',()=>withPanel(async(page,el)=>{
