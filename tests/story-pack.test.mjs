@@ -5,11 +5,12 @@ import {Bank} from '../library.js';
 import {story,offline,analyze} from '../score.js';
 import {normalizeCue} from '../arrange.js';
 
-test('预设震动列的 N/A、na 和 auto 不能变成下载地址的一部分',()=>{
- const raw=['N/A','na','auto-30-[10,50]-70-20'].map((v,i)=>'SFX_铃'+i+'_L=https://example.org/'+i+'.mp3=作者=70='+v).join('\n');
+test('旧预设的震动列被丢弃，不影响下载地址、作者和音量',()=>{
+ const raw=['N/A','na','auto-30-[10,50]-70-20','0','[0,80]','80'].map((v,i)=>'SFX_铃'+i+'_L=https://example.org/'+i+'.mp3=作者=70='+v).join('\n');
  const out=packLines(raw);
- assert.deepEqual(out.errors,[]);
+ assert.deepEqual(out.errors,[]);assert.equal(out.items.length,6);
  out.items.forEach((item,i)=>{
+   assert.ok(!Object.hasOwn(item,'vibration'));
    assert.equal(item.url,'https://example.org/'+i+'.mp3');assert.equal(item.volume,70);assert.equal(item.author,'作者');
  });
 });

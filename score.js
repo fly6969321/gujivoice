@@ -3,7 +3,7 @@ import {narration} from './casting.js';
 import {sceneCue,bestLocal} from './fit.js';
 import {fillScene,eventQuery} from './scene.js';
 import {matchAsset,modelLabel,groupOf,assetPace,paceOf} from './assets.js';
-import {attributes,locationHint,phoneBuzz} from './acoustics.js';
+import {attributes,locationHint} from './acoustics.js';
 import {tavernRequest,rateLimited} from './sites.js';
 // 全部定位按可见正文的 Unicode 字符计算。模型只提供句子锚点，不负责数字计数。
 export const channels = {music:'纯音乐',ambient:'环境音',fx:'动作音'};
@@ -162,6 +162,7 @@ const moods=[
  ['sunday',/晴|早晨|阳光|欢快|开心|明媚|轻快|雀跃|笑出声|嬉笑|happy|sunny/i],
  ['still',/日常|安静|平静|轻柔|舒缓|平和|轻音乐|宁静|calm|peaceful/i]
 ];
+const phoneBuzz=/(?:手机|电话|来电|手表|手环|消息|闹钟).{0,8}(?:[震振](?:动|了|响|颤)|嗡嗡)|(?:[震振]动|嗡嗡).{0,5}(?:手机|电话)|\b(?:(?:cell|smart)?phone|mobile|cell)[\s_-]+(?:\w+[\s_-]+){0,2}(?:vibrat\w*|buzz\w*)\b|\b(?:vibrat\w*|buzz\w*)[\s_-]+(?:cell|smart)?phone\b/i;
 const sounds={
  phoneBuzz,
  knock:/敲门|叩门|knock/i,walk:/脚步|走路|footstep|walking/i,lock:/门锁|上锁|lock/i,

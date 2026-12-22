@@ -42,17 +42,16 @@ export function packLines(content){
      if((!direct&&eq<1)||!name||name.length>90)throw Error('资源名称缺失或过长');
      if(seen.has(name))throw Error('重名 · '+name);
      const cols=direct?[line]:line.slice(eq+1).split('=').map(v=>v.trim());
-     let volume=100,vibration,author='';
+     let volume=100,author='';
      if(cols.length>=4&&/^(?:\d+(?:\.\d+)?|)$/.test(cols.at(-2))&&/^(?:\d+|\[[\d,\s]+\]|n\/?a|auto-[\d,\s\[\]-]+|)$/i.test(cols.at(-1))){
-       const pattern=cols.pop();volume=Math.min(150,Number(cols.pop()||100));author=cols.pop();
-       if(/^\d+$/.test(pattern))vibration=Math.min(350,Number(pattern));
-       else if(/^\[[01],/.test(pattern))vibration=Math.min(350,Number(pattern.split(',')[1].replace(']',''))||0);
+       // Discard the trailing pattern column in legacy sound packs.
+       cols.pop();volume=Math.min(150,Number(cols.pop()||100));author=cols.pop();
      }else if(!cols[0].includes('?')&&cols.length===3){
        volume=Math.max(0,Math.min(150,Number(cols.pop())||100));author=cols.pop();
      }else if(!cols[0].includes('?')&&cols.length===2)author=cols.pop();
      const url=link||publicLink(cols.join('='));
      const kind=/^music[_ -]/i.test(name)?'music':/^ambiance[_ -]/i.test(name)?'ambient':/^sfx[_ -]/i.test(name)?'fx':classify(name+'.mp3',4).kind;
-     items.push({name,url,author,volume,vibration,kind});seen.add(name);
+     items.push({name,url,author,volume,kind});seen.add(name);
    }catch(e){errors.push('第 '+(i+1)+' 行 · '+e.message)}
  }
  return {items,errors};
@@ -132,7 +131,6 @@ function entry(raw,groupMap){
    enabled:meta?meta.enabled:raw.enabled!==false,...(meta?.muted?{muted:true}:{}),
    loop:raw.loop===true||/_L$/i.test(origin)||(!/_O$/i.test(origin)&&!!meta?.loop),
    author:field(raw.author),volume:Number.isFinite(raw.volume)?Math.max(0,Math.min(raw.volume,150)):100,
-   ...(Number.isFinite(raw.vibration)?{vibration:Math.max(0,Math.min(350,raw.vibration))}:{}),
    ...(Number.isFinite(raw.duration)&&raw.duration>0?{duration:raw.duration}:{}),
    ...(/^[0-9a-f]{64}$/.test(raw.digest)?{sourceDigest:raw.digest}:{})};
 }

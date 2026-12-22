@@ -43,7 +43,7 @@ test('音效预设只取选中列表，保留带等号的 URL，过滤本机和�
  const {items,errors}=packLines(profiles[0][1]);
  assert.equal(items.length,1);assert.equal(errors.length,3);
  assert.equal(items[0].url,'https://example.org/01.wav?t=abc=');assert.equal(items[0].author,'小明');
- assert.equal(items[0].volume,55);assert.equal(items[0].vibration,80);
+ assert.equal(items[0].volume,55);assert.ok(!Object.hasOwn(items[0],'vibration'));
 });
 test('过滤前后 UTF-16 字位不变，当前字支持代理对',()=>{
  const input='开场【文】🌸甲【略】标题【完】乙【尾】状态';
@@ -89,4 +89,13 @@ test('列表支持原始 HTTPS 链接与带等号的参数，损坏的 JSON 明�
  assert.throws(()=>profilesFrom('{"incomplete":'),/格式不完整/);
  assert.throws(()=>profilesFrom({api_url:'https://backend.example/api',token:'example'}),/音频资源/);
  assert.equal(packLines('https://localhost/test.mp3\nhttp://example.org/hi.mp3').items.length,0);
+});
+
+test('旧备份里的动作震动设置不再导入或导出，空间与混响保持独立',()=>{
+ const legacy={...extras,vibration:true,buzzMs:185,fxSpace:false,reverb:true};
+ const restored=readPrefs({format:'guji-audio-1',settings:legacy},extras);
+ for(const settings of [portable(legacy),restored]){
+   assert.ok(!Object.hasOwn(settings,'vibration')&&!Object.hasOwn(settings,'buzzMs'));
+   assert.equal(settings.fxSpace,false);assert.equal(settings.reverb,true);
+ }
 });

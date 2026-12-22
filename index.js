@@ -10,7 +10,7 @@ import {trimEditor} from './trim.js';
 import {mount,icon,placeReadMenu,title} from './panel.js';
 import {Bank,search,measure,providers,sourceLabel,searchProvider,audioKey} from './library.js';
 import {sites,chosenSite,bindSites,siteKey,rateLimited} from './sites.js';
-import {route,mixOutput,fadeGain,cueEnvelope,cueVibration} from './acoustics.js';
+import {route,mixOutput,fadeGain,cueEnvelope} from './acoustics.js';
 import {analyzeLevel} from './levels.js';
 import {tuneVoice} from './prosody.js';
 import {bindVoices} from './voice-panel.js';
@@ -109,7 +109,8 @@ function init(){
    if(oldPrompts.length)values.promptPresets=oldPrompts;
    context().extensionSettings[moduleName]=values;context().saveSettingsDebounced();
  }
- if(upgrading||migrateMix||!previous.scope||!previous.readMode)persist();
+ const obsoleteHaptics=Object.hasOwn(previous,'vibration')||Object.hasOwn(previous,'buzzMs');
+ if(upgrading||migrateMix||obsoleteHaptics||!previous.scope||!previous.readMode)persist();
  const history=[];
  const record=t=>{
    if(/正在识别|正在入库/.test(t))return;
@@ -374,7 +375,7 @@ function init(){
        cue.skipped&&!error?'已错过触发字':''].filter(Boolean).join(' · ');
      const ops=[];
      if(active?.id===id&&(live||active.pendingReplay)&&player.state!=='loading'){
-       ops.push([error?'重试试听':'试听',()=>previewCue(cue,view.book)],['第 '+cue.line+' 段',()=>live?jump(cue.at):start(id,false,false,cue.at)]);
+       ops.push([error?'重试试听':'试听',()=>previewCue(cue)],['第 '+cue.line+' 段',()=>live?jump(cue.at):start(id,false,false,cue.at)]);
      }
      row(l,kind+' · '+name,note+(extra?'\n'+extra:''),ops);
    }
@@ -749,10 +750,10 @@ function init(){
  $('readMode').value=cfg.readMode;
  $('readMode').onchange=()=>{cfg.readMode=$('readMode').value;redraw();persist()};
  const refreshRanges=[];
- for(const k of ['master','narratorVolume','dialogueVolume','music','ambient','fx','mb','orbSize','hiAlpha','buzzMs']){
+ for(const k of ['master','narratorVolume','dialogueVolume','music','ambient','fx','mb','orbSize','hiAlpha']){
    const el=$(k);
    function setRange(){
-     bar(el,cfg[k]);$(k+'Out').textContent=cfg[k]+(k==='mb'?' M':k==='orbSize'?' px':k==='buzzMs'?' ms':'%');
+     bar(el,cfg[k]);$(k+'Out').textContent=cfg[k]+(k==='mb'?' M':k==='orbSize'?' px':'%');
    }
    setRange();refreshRanges.push(setRange);
    function updateRange(){
@@ -945,7 +946,7 @@ function init(){
    if(item.link&&!item.trim)lastHeard={ref:item.ref,bytes:clip.bytes};
    say('试听中 · '+item.name);
  }
- async function previewCue(cue,book){
+ async function previewCue(cue){
    if(cue.id==='stop')throw Error('淡出指令没有试听音频');
    const signal=audition();say('正在准备带效果的试听…');
    const key=keyOf(cue),existing=player.clips.get(key);
@@ -961,11 +962,8 @@ function init(){
    const graph=route(ac,src,previewOutput(cue.kind),cue,cfg,start,seconds);
    src.buffer=clip.buffer;preview=src;
    cueEnvelope(graph.vol.gain,clip.scale,cfg,cue.kind,start,seconds);
-   src.start(start,clip.offset,seconds);
-   const pulse=cueVibration(ac,cfg,cue,clip.item,book,start,seconds);
-   if(pulse)signal.addEventListener('abort',pulse.pause,{once:true});
-   src.onended=()=>{pulse?.pause();graph.disconnect(preview!==src);if(preview===src){preview=null;say('试听结束')}};
-   say('效果试听 · '+clip.item.name);
+   src.onended=()=>{graph.disconnect(preview!==src);if(preview===src){preview=null;say('试听结束')}};
+   src.start(start,clip.offset,seconds);say('效果试听 · '+clip.item.name);
  }
  $('testRead').onclick=guard(()=>{
    const idx=selectedId();reader.clear();

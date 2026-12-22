@@ -2,7 +2,7 @@
 import {art,icon,arm,tape,titleNotes,deckNotes} from './art.js';
 export {art,icon};
 export const title='咕叽电台';
-const version='0.5.43';
+const version='0.5.44';
 const button=(id,pic,text,cls='ico')=>`<button type="button" id="${id}" class="${cls}" title="${text}" aria-label="${text}">${icon(pic)}</button>`;
 const expand=(id,name)=>button(id,'expand','放大编辑'+name,'expand');
 const toggle=(id,label)=>`<label class="row setting">${label}<input type="checkbox" id="${id}"></label>`;
@@ -179,9 +179,8 @@ export function mount(){
  <label>排除片段<textarea id="omitLines" rows="3" placeholder="每行一个关键词、起止标记或正则"></textarea></label>
  <button id="testRead">预览过滤结果</button><pre id="cleanResult" hidden></pre>
  </div></details>
- <details class="card"><summary>${icon('headphones')}空间音效与震动</summary><div class="fold">
+ <details class="card"><summary>${icon('headphones')}空间音效</summary><div class="fold">
  <div class="cluster switches">${toggle('spatial','空间定位')}${toggle('musicSpace','配乐方位')}${toggle('ambientSpace','环境方位')}${toggle('fxSpace','动作方位')}${toggle('reverb','房间混响')}</div>
- <div class="cluster">${toggle('vibration','动作震动')}${range('buzzMs','震动时长',250,10,5)}<button id="buzzTest">测试震动</button></div>
  </div></details>
  <div class="card"><h3 class="section-head">${icon('cloud')}独立副 API</h3><div class="field-group">${toggle('ai','由副 API 提取本轮声音')}
  </div>

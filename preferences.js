@@ -1,14 +1,14 @@
-import {buzz,testVibration,fadeDefaults,timing} from './acoustics.js';
+import {fadeDefaults,timing} from './acoustics.js';
 import {clamp} from './score.js';
 import {title} from './panel.js';
 
 export const extras={...fadeDefaults,enabled:true,backgroundPlay:false,spatial:true,musicSpace:true,ambientSpace:true,fxSpace:true,
- reverb:true,vibration:false,buzzMs:55,master:90,narratorVolume:85,dialogueVolume:85,doubleTap:true,hiBg:'#357773',hiInk:'#ffffff',hiAlpha:100,
+ reverb:true,master:90,narratorVolume:85,dialogueVolume:85,doubleTap:true,hiBg:'#357773',hiInk:'#ffffff',hiAlpha:100,
  orbEnabled:true,orbSize:38,orbX:1,orbY:.68,readFrom:'',readTo:'',omitLines:''};
-export const flags=['enabled','backgroundPlay','doubleTap','spatial','musicSpace','ambientSpace','fxSpace','reverb','vibration','orbEnabled'];
+export const flags=['enabled','backgroundPlay','doubleTap','spatial','musicSpace','ambientSpace','fxSpace','reverb','orbEnabled'];
 export const texts=['hiBg','hiInk','readFrom','readTo','omitLines'];
 const ranges={speed:[10,1500],master:[0,100],narratorVolume:[0,100],dialogueVolume:[0,100],music:[0,100],ambient:[0,100],fx:[0,100],
- hiAlpha:[0,100],orbSize:[28,56],buzzMs:[10,250]};
+ hiAlpha:[0,100],orbSize:[28,56]};
 const keys=[...flags,...texts,...Object.keys(ranges),...Object.keys(fadeDefaults),'auto','readMode','night','rules'];
 export function portable(cfg){
  return Object.fromEntries(keys.map(k=>[k,cfg[k]]));
@@ -110,22 +110,6 @@ export function bindPreferences({$,cfg,persist,entry,guard,say,apply}){
    input.onchange=()=>{update();input.value=cfg[k];persist()};
  }
  $('fadeReset').onclick=()=>{Object.assign(cfg,fadeDefaults);refresh();persist()};
- $('vibration').onchange=()=>{
-   const enabled=$('vibration').checked;
-   if(!enabled)buzz(cfg);
-   cfg.vibration=enabled;
-   persist();
- };
- $('buzzTest').onclick=()=>{
-   const result=testVibration(cfg.buzzMs);
-   say({
-     accepted:'已请求震动两次，没震请检查静音或勿扰',
-     unsupported:'当前浏览器不支持网页震动',
-     hidden:'请在酒馆前台测试震动',
-     denied:'浏览器拒绝了震动请求',
-     failed:'震动请求失败，请检查浏览器限制'
-   }[result]);
- };
  $('prefsOut').onclick=()=>{
    const file=new Blob([JSON.stringify({format:'guji-audio-1',settings:portable(cfg)},null,2)],{type:'application/json'});
    const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=title+'-偏好.json';a.click();

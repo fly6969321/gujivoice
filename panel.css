@@ -362,7 +362,7 @@ article>details.card>.fold{padding:10px var(--inset) 12px}
 #voices .voice-row .row{gap:6px}
 #voices .voice-row .row>select{padding-left:7px}
 #voices :is(#narratorListen,#dialogueListen,.listen,#voiceStop),#sounds :is(.group-head button,#pastePack),
-#settings :is(#testRead,#buzzTest,#apiTest){font-size:13px}
+#settings :is(#testRead,#apiTest){font-size:13px}
 #voices :is(#narratorListen,#dialogueListen){min-height:34px}
 #settings .field-group>label[for]{font-size:13px}
 
