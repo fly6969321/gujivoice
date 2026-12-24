@@ -257,3 +257,27 @@ test('配音按设备、楼层和字位独立保存，重提取、清空后迟�
  assert.equal(await cache.usage(),0);
  assert.equal(await newer.get('narrator-0-3','hello'),null);
 });
+
+test('面板外警告共用一张电台提示卡，原文只按纯文本显示，打开面板或切换聊天即收起',async t=>{
+ const calls=[];
+ globalThis.toastr={warning:text=>calls.push(text)};
+ t.after(()=>{delete globalThis.toastr});
+ await $('play').onclick();stop();$('close').click();
+ const card=$('radioToast'),detail='合成语音超时，本楼这部分继续随读';
+ const report=(speaker='旁白',body=detail)=>player.onVoiceError(speaker+' · '+body,{speaker,detail:body});
+ report();
+ assert.equal(card.hidden,false);
+ assert.equal($('toastName').textContent,'旁白');
+ assert.equal($('toastText').textContent,detail);
+ assert.equal($('notice').textContent,'旁白 · '+detail);
+ assert.ok($('logs').textContent.includes('旁白 · '+detail));
+ report('甲','<b>网络异常</b>');
+ assert.equal(root.querySelectorAll('#radioToast').length,1);
+ assert.equal($('toastText').textContent,'<b>网络异常</b>');
+ assert.equal($('toastText').childElementCount,0);
+ $('toastClose').click();assert.ok(card.hidden);
+ report();open();assert.ok(card.hidden);
+ report('乙');assert.ok(card.hidden);assert.equal($('notice').textContent,'乙 · '+detail);
+ $('close').click();report();hooks.CHAT_CHANGED();
+ assert.ok(card.hidden);assert.deepEqual(calls,[]);
+});

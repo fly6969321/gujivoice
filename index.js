@@ -78,7 +78,7 @@ function localKeys(cfg,say){
 }
 function init(){
  const c=context();if(!c||document.getElementById('guji-gramophone'))return;
- const {root,$,host,entry,close}=mount();
+ const {root,$,host,entry,close,toast}=mount();
  const previous=c.extensionSettings?.[moduleName]||{};
  const scope=previous.scope||Math.random().toString(36).slice(2)+Date.now();
  const cfg={...defaults,scope};
@@ -180,9 +180,9 @@ function init(){
    phase(id,signal,'读取素材库');
    await within(signal,10000,'读取素材库超时，请重试',()=>ready);
  }
- function warn(text){
+ function warn(text,voice){
    say(text);
-   if($('layer').hidden)globalThis.toastr?.warning?.(text,title);
+   if($('layer').hidden)toast.show(text,voice);
  }
  const guard=fn=>async(...args)=>{try{await fn(...args)}catch(e){if(e.name!=='AbortError')warn(message(e))}};
  function message(e){
@@ -788,6 +788,7 @@ function init(){
  // Power changes must not wait for Save or depend on validating unrelated
  // fields. Preserve the user's auto, model and voice preferences for later.
  function disable(){
+   toast.hide();
    cfg.enabled=false;
    if(beforeGeneration)beforeGeneration.disabled=true;
    stop();
@@ -943,7 +944,7 @@ function init(){
  });
  entry.addEventListener('click',voices.refresh);
  root.querySelector('[data-tab="voices"]').addEventListener('click',voices.refresh);
- player.onVoiceError=msg=>warn(msg);
+ player.onVoiceError=warn;
  player.onError=e=>{
    if(player.state==='loading'||!active)return;
    const id=active.id;
@@ -1314,7 +1315,7 @@ function init(){
  const events=c.eventTypes||c.event_types;
  const on=(key,cb)=>{if(events?.[key])c.eventSource?.on(events[key],cb)};
  on('CONNECTION_PROFILE_LOADED',siteControls.refresh);
- on('CHAT_CHANGED',()=>{voices.refresh();previousFloor=null;streaming=false;beforeGeneration=pending=undefined;$('cleanResult').textContent='';$('cleanResult').hidden=true;stop();stoppedFloor=undefined;scan();say(cfg.enabled&&cfg.auto?'已切换聊天，等待新回复':'已切换聊天')});
+ on('CHAT_CHANGED',()=>{toast.hide();voices.refresh();previousFloor=null;streaming=false;beforeGeneration=pending=undefined;$('cleanResult').textContent='';$('cleanResult').hidden=true;stop();stoppedFloor=undefined;scan();say(cfg.enabled&&cfg.auto?'已切换聊天，等待新回复':'已切换聊天')});
  on('CHARACTER_DELETED',()=>stop());
  const invalidated=()=>{
    resetGestures();

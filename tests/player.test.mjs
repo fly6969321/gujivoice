@@ -323,3 +323,20 @@ test('旧设置和缓存的震动指令不会在动作音播放、暂停或定�
  p.pause();await p.resume();p.seek(0,true);p.interrupt();
  assert.deepEqual(calls,[]);
 });
+
+test('旁白超时保留完整提示和单独的说话人，随读继续',async t=>{
+ const p=harness(),notifications=[];
+ const line='窗外下起了雨。';
+ t.mock.method(globalThis,'fetch',async()=>{throw Error('测试不应请求外部服务')});
+ p.onVoiceError=(text,parts)=>notifications.push({text,...parts});
+ try{
+   await p.unlock();
+   const first={start:0,text:line,ready:Promise.reject(Error('合成语音超时'))};
+   await p.load(story([line]),[],{},false,new AbortController().signal,0,{...voicePlan,first});
+   const detail='合成语音超时，本楼这部分继续随读';
+   assert.deepEqual(notifications,[{text:'旁白 · '+detail,speaker:'旁白',detail}]);
+   assert.equal(p.voiceError,'旁白 · '+detail);
+   p.ac.currentTime=.5;p.tick();
+   assert.ok(p.position>0);
+ }finally{p.interrupt()}
+});

@@ -2,7 +2,7 @@
 import {art,icon,arm,tape,titleNotes,deckNotes} from './art.js';
 export {art,icon};
 export const title='咕叽电台';
-const version='0.5.47';
+const version='0.5.48';
 const button=(id,pic,text,cls='ico')=>`<button type="button" id="${id}" class="${cls}" title="${text}" aria-label="${text}">${icon(pic)}</button>`;
 const expand=(id,name)=>button(id,'expand','放大编辑'+name,'expand');
 const toggle=(id,label)=>`<label class="row setting">${label}<input type="checkbox" id="${id}"></label>`;
@@ -13,6 +13,34 @@ const tunePanel=(role,label)=>`<div id="${role}Adjust" class="voice-adjust" role
  ${range(role+'Pitch','音高',6,-6)}
  ${button('reset'+role[0].toUpperCase()+role.slice(1),'again','恢复'+label+'默认语速和音高')}
 </div>`;
+// A burst of warnings shares one card. The panel log keeps each full message.
+function bindToast($){
+ const card=$('radioToast'),label=$('toastSpeaker'),body=$('toastText');
+ let timer;
+ function hide(){
+   clearTimeout(timer);
+   card.hidden=true;
+ }
+ function schedule(){
+   clearTimeout(timer);
+   if(!card.hidden)timer=setTimeout(hide,4000);
+ }
+ function show(text,voice){
+   label.hidden=!voice?.speaker;
+   $('toastName').textContent=voice?.speaker||'';
+   body.textContent=voice?.detail??text;
+   card.hidden=false;
+   body.scrollTop=0;
+   schedule();
+ }
+ $('toastClose').onclick=hide;
+ card.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse')clearTimeout(timer)});
+ card.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse')schedule()});
+ card.addEventListener('pointerdown',()=>clearTimeout(timer));
+ for(const event of ['pointerup','pointercancel','lostpointercapture'])card.addEventListener(event,schedule);
+ return {show,hide};
+}
+
 export function mount(){
  const extensions=document.querySelector('#extensions_settings2')||document.querySelector('#extensions_settings')||document.body;
  const wrapper=document.createElement('div'),drawer=document.createElement('div'),entry=document.createElement('div');
@@ -211,13 +239,24 @@ export function mount(){
  <p id="editorError" role="alert" hidden></p>
  <div class="row duo editor-actions"><button id="editorCancel">取消</button><button id="editorSave" class="save">保存</button></div>
  </dialog></div>
+ <div id="radioToast" hidden>
+   <span class="toastMascot">${art}</span>
+   <div class="toastHeading">
+     <strong>${title}</strong>
+     <span id="toastSpeaker" hidden>${icon('mic')}<span id="toastName"></span></span>
+     ${titleNotes}
+   </div>
+   ${button('toastClose','close','关闭电台提示')}
+   <div id="toastText" role="status" aria-atomic="true"></div>
+ </div>
 `;
  const $=id=>root.getElementById(id);
- entry.onclick=()=>{$('layer').hidden=false;$('main').focus()};
+ const toast=bindToast($);
+ entry.onclick=()=>{toast.hide();$('layer').hidden=false;$('main').focus()};
  const close=()=>{if(!$('editor').open){$('layer').hidden=true;entry.blur?.()}};
  $('close').onclick=close;
  $('layer').onclick=e=>{if(e.target===$('layer'))close()};
- root.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.isComposing)close();e.stopPropagation()});
+ root.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.isComposing){toast.hide();close()}e.stopPropagation()});
  for(const tab of root.querySelectorAll('[data-tab]'))tab.onclick=()=>{
    for(const other of root.querySelectorAll('[data-tab]')){
      other.classList.toggle('on',other===tab);
@@ -226,7 +265,7 @@ export function mount(){
    }
    $('pages').scrollTop=0;
  };
- return {root,$,host,entry,close};
+ return {root,$,host,entry,close,toast};
 }
 
 // Keep the menu close to the chosen character without covering the tap.
