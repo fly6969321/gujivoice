@@ -1049,6 +1049,110 @@ test('旧版仅音色表恢复台词服务，按本卡规则选音色，未匹�
  await play();
  assert.equal(voices.length,1);assert.equal(plans.at(-1).cast,undefined);
 }));
+test('电台总开关无需点保存，关闭后新楼、同楼重生成和手动重提均不发请求，刷新保持关闭',()=>withPanel(async(page,el)=>{
+ const {plans,voices}=await startVoiceSession(page,el,{initial:false});
+ const tab=id=>page.locator('[data-tab='+id+']').tap();
+ await el('orb').tap();await tab('settings');await el('enabled').uncheck();await el('close').tap();
+ await page.evaluate(()=>reply('有人敲门。“请进。”'));
+ await page.waitForTimeout(800);
+ assert.deepEqual([plans.length,voices.length],[0,0]);
+ assert.equal(await el('orb').isVisible(),false);
+ assert.equal(await page.locator('.guji-floor').count(),0);
+ assert.equal(await page.evaluate(()=>JSON.parse(localStorage.preferences).enabled),false);
+ await page.evaluate(()=>{
+   hooks.GENERATION_STARTED('regenerate');
+   const msg=SillyTavern.getContext().chat[1];
+   msg.mes='...';hooks.GENERATION_ENDED();
+   document.querySelector('[mesid="1"] .mes_text').textContent=msg.mes='“重写。”';
+   hooks.MESSAGE_UPDATED(1);hooks.CHARACTER_MESSAGE_RENDERED(1);
+   GujiGramophone.open();
+ });
+ await tab('player');await el('fresh').evaluate(b=>b.click());await el('play').evaluate(b=>b.click());
+ await page.waitForTimeout(520);
+ assert.equal(await el('speechList').textContent(),'');
+ assert.deepEqual([plans.length,voices.length],[0,0]);
+ await page.reload();await page.waitForFunction(()=>!!window.GujiGramophone);
+ await page.evaluate(()=>{hooks.MESSAGE_RECEIVED(0);GujiGramophone.open()});
+ await tab('settings');assert.equal(await el('enabled').isChecked(),false);
+ assert.equal(await el('auto').isChecked(),true);assert.equal(await el('ai').isChecked(),true);
+ await page.waitForTimeout(450);assert.equal(plans.length,0);
+ await el('enabled').check();await el('close').tap();
+ assert.ok(await el('orb').isVisible());
+ await page.evaluate(()=>{
+   hooks.GENERATION_STARTED('normal');
+   document.querySelector('.mes_text').textContent=SillyTavern.getContext().chat[0].mes='“新的回复。”';
+   hooks.MESSAGE_RECEIVED(0);hooks.GENERATION_ENDED();
+ });
+ await page.waitForFunction(()=>played.length===1);
+ assert.equal(plans.length,1);assert.deepEqual(voices,[['白桦','新的回复。']]);
+}));
+
+test('电台总开关关闭会中止在途副 API，迟到结果不能生成方案、合成或接播',()=>withPanel(async(page,el)=>{
+ const {plans,voices}=await startVoiceSession(page,el,{initial:false});
+ await page.evaluate(()=>{
+   const orig=fetch;
+   window.fetch=(url,opts)=>{
+     if(!String(url).includes('relay.test'))return orig(url,opts);
+     window.fetch=orig;window.inflight=opts.signal;
+     return new Promise(done=>window.releasePlan=()=>done(Response.json({content:JSON.stringify({
+       cues:[],voices:[{line:1,quote:1,speaker:'v1'}]
+     })})));
+   };
+   reply('“先别播。”');
+ });
+ await page.waitForFunction(()=>!!window.inflight);
+ await el('orb').tap();await page.locator('[data-tab=settings]').tap();await el('enabled').uncheck();
+ assert.ok(await page.evaluate(()=>inflight.aborted));
+ await page.evaluate(()=>{releasePlan();hooks.CHARACTER_MESSAGE_RENDERED(1);reply('“这楼也不播。”')});
+ await page.waitForTimeout(560);
+ assert.equal(await el('planSource').textContent(),'');
+ assert.equal(await el('speechList').textContent(),'');
+ assert.equal(await el('floorPlan').textContent(),'');
+ assert.equal(await page.evaluate(()=>GujiGramophone.getProgress().state),'idle');
+ assert.deepEqual([plans.length,voices.length],[0,0]);
+}));
+
+test('电台总开关中止正在合成的首句，清空排队楼层，重新开启不补播',()=>withPanel(async(page,el)=>{
+ const {plans,voices}=await startVoiceSession(page,el,{initial:false});
+ await page.evaluate(()=>{
+   const orig=window.fetch;
+   window.fetch=(url,opts)=>{
+     if(!String(url).startsWith('https://api.xiaomimimo.com'))return orig(url,opts);
+     window.fetch=orig;window.firstSpeech=opts.signal;
+     return new Promise(done=>window.releaseSpeech=()=>done(new Response('late')));
+   };
+   reply('雨停了。“第一楼。”');
+ });
+ await page.waitForFunction(()=>!!window.firstSpeech);
+ await el('orb').tap();await page.locator('[data-tab=settings]').tap();
+ await page.evaluate(()=>reply('“排队的第二楼。”'));
+ await el('enabled').uncheck();
+ assert.ok(await page.evaluate(()=>firstSpeech.aborted));
+ await page.evaluate(()=>releaseSpeech());
+ await el('enabled').check();
+ await page.evaluate(()=>hooks.CHARACTER_MESSAGE_RENDERED(2));
+ await page.waitForTimeout(600);
+ assert.equal(plans.length,1);assert.deepEqual(voices,[]);
+ assert.equal(await page.evaluate(()=>GujiGramophone.getProgress().state),'idle');
+ assert.equal(await el('speechList').textContent(),'');
+}));
+
+test('电台总开关在流式回复中关闭再开启，迟到的结束和渲染事件不重启旧楼',()=>withPanel(async(page,el)=>{
+ const {plans,voices}=await startVoiceSession(page,el,{initial:false});
+ await el('orb').tap();await page.locator('[data-tab=settings]').tap();
+ await page.evaluate(()=>{hooks.GENERATION_STARTED('regenerate');hooks.MESSAGE_RECEIVED(0)});
+ await el('enabled').uncheck();await el('enabled').check();
+ await page.evaluate(()=>{
+   document.querySelector('.mes_text').textContent=SillyTavern.getContext().chat[0].mes='“旧的回复。”';
+   hooks.GENERATION_ENDED();hooks.CHARACTER_MESSAGE_RENDERED(0);
+ });
+ await page.waitForTimeout(520);
+ assert.equal(plans.length,0);assert.deepEqual(voices,[]);
+ await page.evaluate(()=>reply('“下一楼。”'));
+ await page.waitForFunction(()=>started.length>0);
+ assert.equal(plans.length,1);assert.deepEqual(voices,[['白桦','下一楼。']]);
+}));
+
 test('首句合成期间关闭随读配音会中止请求，不再预合成后续台词',()=>withPanel(async(page,el)=>{
  const {voices,plans}=await startVoiceSession(page,el,{initial:false,auto:false});
  await page.evaluate(()=>{

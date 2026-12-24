@@ -290,7 +290,7 @@ function init(){
  }
  const script=(book,result)=>({...book,dialogues:result.dialogues,speechEdits:result.speechEdits});
  function present(goal,result,voice,beds){
-   if(!goal.valid())return;
+   if(!cfg.enabled||!goal.valid())return;
    const lines=rolePlan(script(goal.book,result),voice);
    const sounds=soundPlan(goal.book,result.plan,beds);
    view={id:goal.id,valid:goal.valid,result,book:goal.book,lines,sounds,total:goal.book.total,reports:new Map(),durations:new Map()};
@@ -473,6 +473,7 @@ function init(){
    if(!cfg.enabled)throw Error('请先在设置中启用'+title);
  }
  async function preparePlan(goal,beds,signal,force,voice){
+   requireEnabled();
    const result=await extractPlan(goal,beds,signal,force,voice);
    signal.throwIfAborted();
    if(!goal.valid())throw Error('楼层已变化');
@@ -541,6 +542,7 @@ function init(){
        if(canRecord&&!recording){
          result.recording=voice.snapshot(result.dialogues);
          await saveTake(goal,result,beds,signal,previous.edited);
+         signal.throwIfAborted();
        }
        present(goal,result,voice,beds);
        return result;
@@ -724,6 +726,7 @@ function init(){
    const text=id+' 楼 · 已取消提取';say(text);
  }
  $('fresh').onclick=guard(()=>{
+   requireEnabled();
    if(work?.timed)return cancelExtraction(work.id);
    const id=view?.id??selectedId();
    if(view&&!view.valid())throw Error('楼层已变化，请重新选择');
@@ -776,6 +779,20 @@ function init(){
  const checks=[...flags,'auto','ai','net','useFs','useOv'],fields=[...texts,'base','key','fs','rules'];
  for(const k of checks)$(k).checked=cfg[k];
  for(const k of fields)$(k).value=cfg[k];
+ // Power changes must not wait for Save or depend on validating unrelated
+ // fields. Preserve the user's auto, model and voice preferences for later.
+ function disable(){
+   cfg.enabled=false;
+   if(beforeGeneration)beforeGeneration.disabled=true;
+   stop();
+   findCtl?.abort();clearSoundTest();
+ }
+ $('enabled').onchange=()=>{
+   if($('enabled').checked)cfg.enabled=true;
+   else disable();
+   persist();prefs.refresh();scan();
+   say(cfg.enabled?'已启用'+title:'已关闭'+title);
+ };
  function setAuto(enabled){
    cfg.auto=enabled;
    if(!enabled){
@@ -790,7 +807,8 @@ function init(){
    resetGestures();prefs.refresh();persist();
  };
  const prefs=bindPreferences({$,cfg,persist,entry,guard,say,apply(data){
-   stop();Object.assign(cfg,data);player.levels(0);toggleTheme();setSpeed(cfg.speed,false);
+   if(data.enabled)stop();else disable();
+   Object.assign(cfg,data);player.levels(0);toggleTheme();setSpeed(cfg.speed,false);
    $('readMode').value=cfg.readMode;refreshRanges.forEach(fn=>fn());
    for(const k of checks)if(k in data)$(k).checked=cfg[k];
    for(const k of texts)$(k).value=cfg[k];
@@ -844,8 +862,8 @@ function init(){
    const changed=cfg.fs!==val.fs||cfg.useFs!==val.useFs||cfg.useOv!==val.useOv;
    if((run||queued.size)&&(cfg.rules!==val.rules||cfg.site!==val.site||cfg.model!==val.model||cfg.ai!==val.ai||cfg.net!==val.net||cfg.base!==val.base||changed||cfg.key!==val.key))disarm();
    if(changed){findCtl?.abort();results=[];drawResults();endPreview()}
-   if(changed||!val.enabled||['readFrom','readTo','omitLines'].some(k=>cfg[k]!==val[k]))stop();
-   if(!val.enabled)findCtl?.abort();
+   if(!val.enabled)disable();
+   else if(changed||['readFrom','readTo','omitLines'].some(k=>cfg[k]!==val[k]))stop();
    testCtl?.abort();
    resetGestures();Object.assign(cfg,val);prefs.refresh();scan();
    persist();
@@ -880,6 +898,7 @@ function init(){
    headers:()=>context().getRequestHeaders?.(),
    bar,retunePreview:tuning=>adjustAudition?.(tuning),
    async preview(fetchAudio,role,button,tuning){
+     requireEnabled();
      const signal=audition();
      button.textContent='停止';
      let timer;
@@ -1289,7 +1308,7 @@ function init(){
  const events=c.eventTypes||c.event_types;
  const on=(key,cb)=>{if(events?.[key])c.eventSource?.on(events[key],cb)};
  on('CONNECTION_PROFILE_LOADED',siteControls.refresh);
- on('CHAT_CHANGED',()=>{voices.refresh();previousFloor=null;streaming=false;beforeGeneration=pending=undefined;$('cleanResult').textContent='';$('cleanResult').hidden=true;stop();stoppedFloor=undefined;scan();say(cfg.auto?'已切换聊天，等待新回复':'已切换聊天')});
+ on('CHAT_CHANGED',()=>{voices.refresh();previousFloor=null;streaming=false;beforeGeneration=pending=undefined;$('cleanResult').textContent='';$('cleanResult').hidden=true;stop();stoppedFloor=undefined;scan();say(cfg.enabled&&cfg.auto?'已切换聊天，等待新回复':'已切换聊天')});
  on('CHARACTER_DELETED',()=>stop());
  const invalidated=()=>{
    resetGestures();
@@ -1351,7 +1370,7 @@ function init(){
    say(note);paintOrb();
  }
  async function prepareNext(retry){
-   if(!retry&&!eligible())return;
+   if(!cfg.enabled||(!retry&&!eligible()))return;
    const item=retry||[...queued.values()].sort((a,b)=>a.id-b.id)[0];
    if(!item)return;
    const {id}=item;
@@ -1465,6 +1484,7 @@ function init(){
    if(dry||['quiet','impersonate'].includes(type))return;
    dismissMenu();
    streaming=true;pending=undefined;stoppedFloor=undefined;awaitingFinal=null;
+   if(!cfg.enabled){beforeGeneration={disabled:true};return}
    const chat=context().chat,last=chat.length-1;
    beforeGeneration={type,key:room(),last,raw:storySource(chat[last]),swipe:chat[last]?.swipe_id};
    if(['swipe','regenerate','continue'].includes(type)){
@@ -1476,13 +1496,20 @@ function init(){
  on('MESSAGE_RECEIVED',received);
  on('GENERATION_ENDED',()=>{
    const before=beforeGeneration,chat=context().chat,last=chat.length-1;
+   // A reply that was still streaming when disabled must not be picked up
+   // again by the host's final render event after a quick off/on cycle.
+   if(!cfg.enabled||before?.disabled){
+     stoppedFloor=Number(pending??last);
+     streaming=false;beforeGeneration=pending=undefined;
+     return;
+   }
    const changed=before&&before.key===room()&&(last>before.last||last===before.last&&
      (before.raw!==storySource(chat[last])||before.swipe!==chat[last]?.swipe_id));
    const id=pending??(changed?last:null);
    streaming=false;beforeGeneration=pending=undefined;invalidated();
    // Regeneration can finish before its placeholder is replaced. Only accept
    // an update for that exact floor, never edits elsewhere in the chat.
-   if(cfg.enabled&&cfg.auto&&before?.type==='regenerate'&&before.key===room()&&
+   if(cfg.auto&&before?.type==='regenerate'&&before.key===room()&&
      before.last>=0&&stoppedFloor!==before.last&&['','...'].includes(storySource(chat[before.last]).trim())){
      awaitingFinal={key:before.key,id:before.last};
    }
@@ -1545,6 +1572,7 @@ function init(){
    setDucking(fraction=1){player.duck=clamp(fraction,0,1,1);player.levels()},
    registerVoiceAdapter(fn){if(fn!=null&&typeof fn!=='function')throw TypeError('需要语音函数');voice=fn},
    async speak({role,text,signal}){
+     requireEnabled();
      if(!voice)throw Error('尚未接入语音服务');
      return voice({role,text,signal});
    },
