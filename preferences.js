@@ -37,12 +37,19 @@ export function bindPreferences({$,cfg,persist,entry,guard,say,apply}){
    return {size,x:(viewport?.offsetLeft||0)+6,y:(viewport?.offsetTop||0)+6,
      dx:Math.max(1,w-size-12),dy:Math.max(1,h-size-12)};
  }
- function place(){
+ let frame=null,lastSize,lastX,lastY;
+ function place(box){
    if(orb.hidden)return;
-   const {size,x,y,dx,dy}=bounds();
-   orb.style.width=orb.style.height=size+'px';
-   orb.style.left=(x+dx*clamp(cfg.orbX,0,1,1))+'px';
-   orb.style.top=(y+dy*clamp(cfg.orbY,0,1,.68))+'px';
+   const {size,x,y,dx,dy}=box||bounds();
+   const left=x+dx*clamp(cfg.orbX,0,1,1),top=y+dy*clamp(cfg.orbY,0,1,.68);
+   if(size!==lastSize)orb.style.width=orb.style.height=size+'px';
+   if(left!==lastX)orb.style.left=left+'px';
+   if(top!==lastY)orb.style.top=top+'px';
+   lastSize=size;lastX=left;lastY=top;
+ }
+ function reposition(){
+   if(orb.hidden||frame!==null)return;
+   frame=requestAnimationFrame(()=>{frame=null;place()});
  }
  function syncOrb(){
    orb.hidden=!cfg.enabled||!cfg.orbEnabled;
@@ -77,9 +84,9 @@ export function bindPreferences({$,cfg,persist,entry,guard,say,apply}){
    const mx=e.clientX-start.x,my=e.clientY-start.y;
    if(!drag&&Math.hypot(mx,my)<7)return;
    drag=true;
-   const {x,y,dx,dy}=bounds();
+   const box=bounds(),{x,y,dx,dy}=box;
    cfg.orbX=clamp((start.left+mx-x)/dx,0,1);
-   cfg.orbY=clamp((start.top+my-y)/dy,0,1);place();
+   cfg.orbY=clamp((start.top+my-y)/dy,0,1);place(box);
  };
  orb.onpointerup=orb.onpointercancel=orb.onlostpointercapture=e=>{
    if(!start||start.id!==e.pointerId)return;
@@ -100,9 +107,9 @@ export function bindPreferences({$,cfg,persist,entry,guard,say,apply}){
  orb.onkeydown=e=>{
    if(e.key==='ContextMenu'||e.key==='F10'&&e.shiftKey){e.preventDefault();entry.click()}
  };
- globalThis.addEventListener?.('resize',place);
- viewport?.addEventListener('resize',place);
- viewport?.addEventListener('scroll',place);
+ globalThis.addEventListener?.('resize',reposition);
+ viewport?.addEventListener('resize',reposition);
+ viewport?.addEventListener('scroll',reposition);
  for(const k of Object.keys(fadeDefaults)){
    const input=$('fade'+k);
    const update=()=>{if(input.value!=='')cfg[k]=timing({[k]:input.value},k)};

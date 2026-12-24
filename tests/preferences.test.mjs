@@ -1,0 +1,37 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {bindPreferences,extras} from '../preferences.js';
+
+test('键盘连续改变可见区域每帧只定位一次，隐藏和无变化时不写样式，拖动仍即时响应',t=>{
+ const frames=[],nodes={},writes=[];
+ let height=810,reads=0;
+ const view=Object.assign(new EventTarget(),{width:390});
+ Object.defineProperty(view,'height',{get(){reads++;return height}});
+ globalThis.document={getElementById:()=>null};
+ globalThis.visualViewport=view;
+ globalThis.requestAnimationFrame=fn=>frames.push(fn)-1;
+ t.after(()=>{delete globalThis.document;delete globalThis.visualViewport;delete globalThis.requestAnimationFrame});
+ const $=id=>nodes[id]??=Object.assign(new EventTarget(),{setAttribute(){}});
+ const orb=$('orb');
+ orb.style=new Proxy({},{set(obj,key,val){writes.push(key);obj[key]=val;return true}});
+ orb.getBoundingClientRect=()=>({left:parseFloat(orb.style.left),top:parseFloat(orb.style.top)});
+ const cfg={...extras},fire=()=>view.dispatchEvent(new Event('resize'));
+ const prefs=bindPreferences({$,cfg,guard:f=>f,persist(){}});
+ const initial=orb.style.top;
+ writes.length=0;reads=0;
+ height=690;fire();height=425;fire();view.dispatchEvent(new Event('scroll'));
+ assert.equal(reads,0);assert.equal(frames.length,1);
+ frames.shift()();
+ assert.equal(reads,1);assert.deepEqual(writes,['top']);
+ assert.notEqual(orb.style.top,initial);
+ fire();frames.shift()();assert.equal(writes.length,1);
+ fire();cfg.orbEnabled=false;prefs.syncOrb();height=810;
+ frames.shift()();fire();
+ assert.equal(frames.length,0);assert.equal(reads,2);
+ cfg.orbEnabled=true;prefs.syncOrb();assert.equal(orb.style.top,initial);
+ const pos={button:0,pointerId:1,clientX:350,clientY:500};
+ const oldLeft=parseFloat(orb.style.left);
+ orb.onpointerdown(pos);orb.onpointermove({...pos,clientX:310});
+ assert.equal(parseFloat(orb.style.left),oldLeft-40);
+ assert.equal(reads,4);
+});

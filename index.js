@@ -134,7 +134,7 @@ function init(){
  const queued=new Map();
  let revision=0,autoTimer,awaitingFinal,preview=null,preCtl,previewCtx;
  const reader=new Reader();
- let chat,observer,resetGestures,selection;
+ let chat,floorChat,observer,resetGestures,selection;
  const menu=$('readMenu');
  let lastPaint=-1,browsingChat=false,testCtl,work;
 
@@ -222,7 +222,7 @@ function init(){
    orb.setAttribute('aria-label',orb.title);
    if(selection)refreshReadMenu();
  }
- function updateButtons(){paintOrb();chat?.querySelectorAll('.guji-floor').forEach(updateFloor)}
+ function updateButtons(){paintOrb();floorChat?.querySelectorAll('.guji-floor').forEach(updateFloor)}
  function addButtons(mes){
    const id=Number(mes.getAttribute('mesid')),msg=context().chat[id];
    const bar=mes.querySelector('.mes_buttons')||mes.querySelector('.ch_name');
@@ -246,13 +246,19 @@ function init(){
  function scan(){
    const current=document.getElementById('chat');
    if(current!==chat){
-     observer?.disconnect();chat=current;
-     if(chat){
-       prefs.refresh();
-       observer?.observe(chat,{subtree:true,childList:true,attributes:true,attributeFilter:['mesid']});
-     }
+     chat=current;
+     if(chat)prefs.refresh();
    }
-   chat?.querySelectorAll('.mes[mesid]').forEach(addButtons);
+   // Only the per-message controls need to follow DOM replacements.
+   // Floating mode and power-off leave the transcript unobserved.
+   const target=cfg.enabled&&!cfg.orbEnabled?chat:null;
+   if(target!==floorChat){
+     observer?.disconnect();
+     floorChat?.querySelectorAll('.guji-floor').forEach(el=>el.remove());
+     floorChat=target;
+     if(floorChat)observer?.observe(floorChat,{subtree:true,childList:true,attributes:true,attributeFilter:['mesid']});
+   }
+   floorChat?.querySelectorAll('.mes[mesid]').forEach(addButtons);
  }
  function redraw(){
    if(!active?.floor||!['playing','paused'].includes(player.state))return;

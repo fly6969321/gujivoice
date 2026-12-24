@@ -44,6 +44,34 @@ test('旧版默认隐藏的小鸡首次升级后可见，保留已生效的规�
  open();assert.equal($('layer').hidden,false);$('close').click();
  assert.equal($('layer').hidden,true);
 });
+test('悬浮小鸡开启或电台关闭时停止跟踪楼层，切回楼层按钮后接管新节点',async()=>{
+ const chat=document.getElementById('chat'),probe=document.createElement('div');
+ let scans=0;
+ const find=probe.querySelectorAll.bind(probe);
+ probe.querySelectorAll=selector=>{if(selector==='.mes[mesid]')scans++;return find(selector)};
+ const insert=async()=>{chat.append(probe);await wait(0);probe.remove()};
+ try{
+   await insert();assert.equal(scans,0);
+   $('orbToggle').click();
+   assert.equal(chat.querySelectorAll('.guji-floor').length,1);
+   const bar=chat.querySelector('.mes_buttons');
+   bar.replaceWith(bar.cloneNode(false));
+   await wait(0);
+   assert.equal(chat.querySelectorAll('.guji-floor').length,1);
+   $('enabled').click();
+   assert.equal(chat.querySelectorAll('.guji-floor').length,0);
+   await insert();assert.equal(scans,0);
+   $('enabled').click();
+   assert.equal(chat.querySelectorAll('.guji-floor').length,1);
+   $('orbToggle').click();
+   assert.equal(chat.querySelectorAll('.guji-floor').length,0);
+   await insert();assert.equal(scans,0);
+ }finally{
+   probe.remove();
+   if(!$('enabled').checked)$('enabled').click();
+   if($('orb').hidden)$('orbToggle').click();
+ }
+});
 test('配音页替换手动编排，初始关闭，不影响随读与重新提取',async()=>{
  try{
    const ids=Array.from(root.querySelectorAll('[id]'),el=>el.id);
