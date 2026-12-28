@@ -1,5 +1,6 @@
 import {toneOf,fishCue} from './tone.js';
 import {stock} from './voices.js';
+import {apiRequest} from './deadline.js';
 
 export const providers={mimo:'小米 MiMo',doubao:'豆包 2.0',fish:'Fish Audio'};
 export const doubao2='seed-tts-2.0',doubao3='doubao-seed-tts-3.0';
@@ -197,7 +198,11 @@ export function speechRequest({provider,key,voice,appId,model,tone},text){
  }
  return {url:endpoints[provider],headers,body:JSON.stringify(data)};
 }
+function speechTimeout(provider,model,detail){
+ return Object.assign(Error(providerName(provider,model)+' · '+detail),{speechTimeout:true});
+}
 function httpError(provider,status,model){
+ if([408,504,524].includes(status))return speechTimeout(provider,model,'接口返回超时 HTTP '+status);
  if(provider==='fish'&&model&&status===402){
    const hint=model===fishFreeModel?'请检查限免活动及账号权限':'余额不足，可在配音页选 '+fishFreeModel;
    return Error('Fish Audio · '+model+' · HTTP 402 · '+hint);
@@ -256,10 +261,14 @@ export async function audioBytes(provider,res,model){
  for(const chunk of chunks){result.set(chunk,at);at+=chunk.length}
  return result.buffer;
 }
-export async function synthesize(config,text,signal=new AbortController().signal){
+// One cancellation scope for the request and the complete audio body.
+// As with plan generation, a slow response must not expire on a local timer.
+export function synthesize(config,text,signal){
+ return apiRequest(signal,attempt=>requestSpeech(config,text,attempt));
+}
+async function requestSpeech(config,text,signal){
  const {url,headers,body}=speechRequest(config,text);
- const options={method:'POST',headers,body,credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',
-   signal:AbortSignal.any([signal,AbortSignal.timeout(50000)])};
+ const options={method:'POST',headers,body,credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal};
  try{
    let res;
    if(config.relay&&config.provider!=='fish'){
@@ -280,7 +289,7 @@ export async function synthesize(config,text,signal=new AbortController().signal
  }catch(e){
    signal.throwIfAborted();
    if(e.name==='TypeError')throw Error(providerName(config.provider,config.model)+' 连接失败，请检查网络或在配音页切换连接方式');
-   if(e.name==='TimeoutError')throw Error(providerName(config.provider,config.model)+' 合成超时');
+   if(e.name==='TimeoutError')throw speechTimeout(config.provider,config.model,'语音连接超时');
    throw e;
  }
 }

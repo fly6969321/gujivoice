@@ -10,8 +10,7 @@ export {splitSpeech};
 const slot=s=>s.speaker||s.role;
 function render(config,s,text,signal){
  if(config.replayOnly)throw Error('原音色已更换，请重新提取');
- return within(signal,50000,'合成语音超时',
-   attempt=>synthesize(s.tone?{...config,tone:s.tone}:config,text,attempt));
+ return synthesize(s.tone?{...config,tone:s.tone}:config,text,signal);
 }
 export const configFor=(options,s)=>s.speaker?options.cast?.configs.get(s.speaker):options[s.role];
 
@@ -131,8 +130,11 @@ export class Narration{
      if(start===s.start||this.options.cache)this.durations.set(start,buffer.duration);
    }).catch(e=>{
      if(signal.aborted||this.signal.aborted)return;
-     this.failed.add(slot(s));
-     this.fail(s.role,e.message,s.character||config.name);
+     // A gateway timeout belongs to this sentence. Do not resubmit it or
+     // suppress later lines (including cached audio) from the same speaker.
+     state.failed=true;
+     if(!e.speechTimeout)this.failed.add(slot(s));
+     this.fail(s.role,e.message,s.character||config.name,!!e.speechTimeout);
    });
  }
  // Keep the provider queue ordered. Audio downloads run independently.
@@ -211,7 +213,7 @@ export class Narration{
    const segment=this.segments[i];
    if(!segment||this.failed.has(slot(segment))||i===this.index&&this.playing)return false;
    const state=this.pending.get(i);
-   return state?.start===pos&&!state.source;
+   return state?.start===pos&&!state.failed&&!state.source;
  }
  get currentRole(){return this.playing?this.segments[this.index]?.role:null}
  get currentCharacter(){return this.playing?this.segments[this.index]?.character:''}
@@ -232,7 +234,7 @@ export class Narration{
    }
    const state=this.pending.get(this.index);
    // A failed look-ahead for the same role must not desync the current recording.
-   if(!state||!state.buffer&&this.failed.has(slot(current)))return Math.min(next,current.end);
+   if(!state||state.failed)return Math.min(next,current.end);
    if(!state.buffer)return old;
    if(!this.playing){
      this.schedule(state,now);

@@ -1112,6 +1112,40 @@ test('电台总开关关闭会中止在途副 API，迟到结果不能生成方�
  assert.deepEqual([plans.length,voices.length],[0,0]);
 }));
 
+test('语音下载跨过五十秒后切回前台，继续等原请求并播放同角色的下一句',()=>withPanel(async(page,el)=>{
+ const {plans,voices}=await startVoiceSession(page,el,{initial:false});
+ await page.evaluate(()=>{
+   const orig=window.fetch;
+   window.fetch=async(url,opts)=>{
+     const res=await orig(url,opts);
+     if(!String(url).startsWith('https://api.xiaomimimo.com'))return res;
+     window.fetch=orig;
+     const read=res.arrayBuffer.bind(res);
+     res.arrayBuffer=()=>{
+       window.waitingSpeech=opts.signal;
+       return new Promise(resolve=>window.completeSpeech=()=>resolve(read()));
+     };
+     return res;
+   };
+   reply('接通了。听得到。');
+ });
+ await page.waitForFunction(()=>!!window.waitingSpeech);
+ const aborted=await page.evaluate(()=>{
+   const now=Date.now;
+   try{
+     Date.now=()=>now()+180000;
+     document.dispatchEvent(new Event('visibilitychange'));
+     return waitingSpeech.aborted;
+   }finally{Date.now=now}
+ });
+ assert.equal(aborted,false);
+ assert.equal(await page.evaluate(()=>played.length),0);
+ await page.evaluate(()=>completeSpeech());
+ await page.waitForFunction(()=>played.length===2&&GujiGramophone.getProgress().state==='ended');
+ assert.equal(plans.length,1);assert.deepEqual(voices.map(v=>v[1]),['接通了。','听得到。']);
+ assert.doesNotMatch(await el('notice').textContent(),/超时/);
+}));
+
 test('电台总开关中止正在合成的首句，清空排队楼层，重新开启不补播',()=>withPanel(async(page,el)=>{
  const {plans,voices}=await startVoiceSession(page,el,{initial:false});
  await page.evaluate(()=>{
@@ -2077,9 +2111,13 @@ test('同一段正常人声在音色试听、正文和原声重播都保留原�
      if(dest===this.context.destination){
        const meter=this.context.createAnalyser();meter.fftSize=2048;connect.call(this,meter);
        const data=new Float32Array(meter.fftSize);
+       // At onset the analyser window still contains pre-roll silence.
+       let onset;
        window.readVoice=()=>{
          meter.getFloatTimeDomainData(data);
-         return Math.sqrt(data.reduce((sum,x)=>sum+x*x,0)/data.length);
+         const level=Math.sqrt(data.reduce((sum,x)=>sum+x*x,0)/data.length);
+         if(level>0)onset??=meter.context.currentTime;
+         return meter.context.currentTime-onset>=data.length/meter.context.sampleRate?level:0;
        };
      }
      return connect.call(this,dest,...args);

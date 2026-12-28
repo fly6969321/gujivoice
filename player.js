@@ -198,9 +198,9 @@ export class Player{
    const current=this.signal;
    this.voiceError='';
    if(voice){
-     this.speech=new Narration(book,{...voice,byParagraph:true,buses:this.buses,mix:this.cfg,bed:this.bed?.gain},this.ac,current,this.position,(role,msg,name)=>{
+     this.speech=new Narration(book,{...voice,byParagraph:true,buses:this.buses,mix:this.cfg,bed:this.bed?.gain},this.ac,current,this.position,(role,msg,name,lineOnly)=>{
        const speaker=name||(role==='dialogue'?'台词':'旁白');
-       const detail=msg+'，本楼这部分继续随读';
+       const detail=msg+(lineOnly?'，仅跳过这句配音':'，本楼这部分继续随读');
        this.voiceError=speaker+' · '+detail;
        this.onVoiceError?.(this.voiceError,{speaker,detail});
      });

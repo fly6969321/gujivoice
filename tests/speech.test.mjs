@@ -488,3 +488,65 @@ test('损坏的合成结果不落盘，缓存写入失败仍能播放',async t=>
  assert.equal(writes,1);assert.equal(warnings,1);
  assert.equal(ac.sources.length,1);assert.equal(failed.length,1);
 });
+
+test('语音等待响应头和下载都没有固定时限，长时间后返回同一条录音',async t=>{
+ t.mock.timers.enable({apis:['setTimeout','Date']});
+ const deadlines=t.mock.method(AbortSignal,'timeout');
+ const next=()=>new Promise(done=>setImmediate(done));
+ for(const cfg of [fish,{...dialogue,proxy:true},{...narrator,relay:true}]){
+   let headers,body,attempt,calls=0;
+   const mock=t.mock.method(globalThis,'fetch',(_,options)=>{
+     attempt=options.signal;calls++;
+     return new Promise(done=>headers=()=>done({ok:true,headers:new Headers({'content-type':'audio/mpeg'}),
+       arrayBuffer:()=>new Promise(resolve=>body=resolve)}));
+   });
+   const ctl=new AbortController(),errors=[];
+   const book=story(['“再等一会儿。”']),ac=mockAudio();
+   const track=new Narration(book,{dialogue:cfg,byParagraph:true},ac,ctl.signal,0,(_,msg)=>errors.push(msg));
+   const job=track.prepareRange(0,book.total,()=>{});
+   await next();t.mock.timers.tick(600000);
+   assert.equal(attempt.aborted,false);
+   headers();await next();t.mock.timers.tick(600000);
+   assert.equal(attempt.aborted,false);
+   body(new ArrayBuffer(10));await job;
+   assert.deepEqual(errors,[]);assert.equal(calls,1);
+   track.advance(0,.1,1);assert.equal(ac.sources.length,1);
+   mock.mock.restore();ctl.abort();
+ }
+ assert.equal(deadlines.mock.callCount(),0);
+});
+
+test('语音下载不响应取消信号时，停止仍即时退出，不重发或接收迟到结果',async t=>{
+ let finish,attempt;
+ t.mock.method(globalThis,'fetch',async(_,options)=>{
+   attempt=options.signal;
+   return {ok:true,headers:new Headers({'content-type':'audio/mpeg'}),arrayBuffer:()=>new Promise(done=>finish=done)};
+ });
+ const ctl=new AbortController();
+ const job=synthesize(fish,'测试',ctl.signal);
+ await new Promise(done=>setImmediate(done));
+ assert.equal(typeof finish,'function');
+ ctl.abort();
+ await assert.rejects(job,{name:'AbortError'});
+ assert.equal(attempt.aborted,true);
+ finish(new ArrayBuffer(10));
+});
+
+test('网关超时只跳过当句，同一角色的下句仍能出声，不重发失败句',async t=>{
+ const sent=[],errors=[],ac=mockAudio();
+ t.mock.method(globalThis,'fetch',async(_,options)=>{
+   sent.push(JSON.parse(options.body).text);
+   return sent.length===1?new Response(null,{status:504}):audio();
+ });
+ const book=story(['“早。”“好。”']);
+ book.dialogues=[{line:1,start:0,end:4,speaker:'v1',character:'林舟'},{line:1,start:4,end:8,speaker:'v1',character:'林舟'}];
+ const cast={configs:new Map([['v1',fish]])};
+ const track=new Narration(book,{cast,byParagraph:true},ac,signal,0,(...args)=>errors.push(args));
+ await track.prepareRange(0,book.total,()=>{});
+ assert.deepEqual(sent,['早。','好。']);
+ assert.deepEqual(errors,[['dialogue','Fish Audio · 接口返回超时 HTTP 504','林舟',true]]);
+ assert.equal(track.awaitingStart(0),false);
+ assert.equal(track.advance(0,5,0),4);
+ track.advance(4,5,1);
+ assert.equal(track.currentCharacter,'林舟');assert.equal(ac.sources.length,1);
+});
