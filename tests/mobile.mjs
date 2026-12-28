@@ -2064,6 +2064,47 @@ test('楼尾环境音按最新秒数收尾，双层同步淡至静音',()=>withP
  assert.equal(after,0);
 }));
 
+test('同一段正常人声在音色试听、正文和原声重播都保留原音量',()=>withPanel(async(page,el)=>{
+ const clip=()=>{
+   const b=wav();
+   for(let i=44;i<b.length;i+=2)b.writeInt16LE(b.readInt16LE(i)*3,i);
+   return b;
+ };
+ const {voices}=await startVoiceSession(page,el,{initial:false,auto:false,clip});
+ await page.evaluate(()=>{
+   const connect=AudioNode.prototype.connect;
+   AudioNode.prototype.connect=function(dest,...args){
+     if(dest===this.context.destination){
+       const meter=this.context.createAnalyser();meter.fftSize=2048;connect.call(this,meter);
+       const data=new Float32Array(meter.fftSize);
+       window.readVoice=()=>{
+         meter.getFloatTimeDomainData(data);
+         return Math.sqrt(data.reduce((sum,x)=>sum+x*x,0)/data.length);
+       };
+     }
+     return connect.call(this,dest,...args);
+   };
+ });
+ await el('orb').tap();
+ const tab=id=>page.locator('[data-tab='+id+']').tap();
+ await tab('player');await el('mixer').locator(':scope > summary').tap();
+ for(const id of ['master','narratorVolume','dialogueVolume']){
+   await el(id).fill('100');await el(id).dispatchEvent('change');
+ }
+ await tab('voices');await el('dialogueListen').tap();
+ await page.waitForFunction(()=>window.readVoice?.()>.25);
+ const preview=await page.evaluate(()=>readVoice());
+ await el('voiceStop').tap();
+ for(const count of [4,7]){
+   await tab('player');await el('play').tap();
+   await page.waitForFunction(()=>GujiGramophone.getProgress().state==='playing');
+   await page.waitForFunction(v=>Math.abs(readVoice()-v)<.01,preview);
+   await page.waitForFunction(n=>played.length===n&&GujiGramophone.getProgress().state==='ended',count,{timeout:8500});
+   if(count===4)await el('orb').tap();
+ }
+ assert.equal(voices.length,4);
+}));
+
 test('随读中拖动环境音和总音量直接改变输出，松手也同步且不重播',()=>withPanel(async(page,el)=>{
  await page.evaluate(()=>{
    const connect=AudioNode.prototype.connect;

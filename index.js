@@ -11,7 +11,7 @@ import {mount,icon,placeReadMenu,title} from './panel.js';
 import {Bank,search,measure,providers,sourceLabel,searchProvider,audioKey} from './library.js';
 import {sites,chosenSite,bindSites,siteKey,rateLimited} from './sites.js';
 import {route,mixOutput,fadeGain,cueEnvelope} from './acoustics.js';
-import {analyzeLevel} from './levels.js';
+import {analyzeLevel,speechScale} from './levels.js';
 import {tuneVoice} from './prosody.js';
 import {bindVoices} from './voice-panel.js';
 import {providerName,synthesize} from './speech.js';
@@ -918,7 +918,7 @@ function init(){
        let level,started;
        function playSample(){
          const buffer=tuning?tuneVoice(previewCtx,original,tuning):original;
-         const scale=analyzeLevel(buffer).scale,now=previewCtx.currentTime;
+         const scale=speechScale(buffer),now=previewCtx.currentTime;
          // Crossfade at the same relative position without another TTS request.
          const progress=preview?(now-started)/preview.buffer.duration:0;
          if(progress>=1)return;

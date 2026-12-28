@@ -1,4 +1,4 @@
-import {analyzeLevel} from './levels.js';
+import {speechScale} from './levels.js';
 import {tuneVoice} from './prosody.js';
 import {timing,fadeGain} from './acoustics.js';
 import {within} from './deadline.js';
@@ -126,7 +126,7 @@ export class Narration{
      const buffer=tuneVoice(this.ac,raw,this.options.tuning?.[s.role]);
      state.skip=this.options.cache?buffer.duration*(start-s.start)/(s.end-s.start):0;
      // Measure before scheduling, so a run of queued sentences stays gapless.
-     state.scale=buffer.getChannelData?analyzeLevel(buffer).scale:1;
+     state.scale=buffer.getChannelData?speechScale(buffer):1;
      state.buffer=buffer;
      if(start===s.start||this.options.cache)this.durations.set(start,buffer.duration);
    }).catch(e=>{

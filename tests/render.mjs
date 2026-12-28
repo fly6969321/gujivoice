@@ -79,14 +79,14 @@ test('只有台词压低底声，连读不回弹，结束后恢复当前设置�
 
 // Decode a known fixture through the same preparation path as a TTS response.
 // Render one channel at a time so dialogue ducking is never mixed into the comparison.
-async function channelLevel(kind,input,channels=1,volume=100,legacyGain=1){
+async function channelLevel(kind,input,channels=1,volume=100,legacyGain=1,master=100){
  const ac=new OfflineAudioContext(2,rate,rate),buffer=ac.createBuffer(channels,rate,rate);
  for(let i=0;i<channels;i++){
    const data=buffer.getChannelData(i);
    for(let k=0;k<data.length;k++)data[k]=input*Math.SQRT2*Math.sin(2*Math.PI*440*k/rate);
  }
  const speech=['narrator','dialogue'].includes(kind);
- const cfg={master:100,[speech?kind+'Volume':kind]:volume,[kind+'In']:.05,[kind+'Out']:.05};
+ const cfg={master,[speech?kind+'Volume':kind]:volume,[kind+'In']:.05,[kind+'Out']:.05};
  const player=new Player(cfg,null,()=>{});
  const bus=ac.createGain();
  player.ac=ac;player.buses[kind]=bus;
@@ -95,7 +95,7 @@ async function channelLevel(kind,input,channels=1,volume=100,legacyGain=1){
    const book=story([kind==='dialogue'?'“嗨。”':'嗨。']);
    ac.decodeAudioData=async()=>buffer;
    const track=new Narration(book,{[kind]:{},buses:player.buses,mix:cfg,byParagraph:true,
-     first:{start:0,text:'嗨。',ready:Promise.resolve(new ArrayBuffer(1))}},ac,new AbortController().signal,0,assert.fail);
+     first:{start:0,text:'嗨。',ready:Promise.resolve({bytes:new ArrayBuffer(1)})}},ac,new AbortController().signal,0,assert.fail);
    await track.prepareRange(0,book.total,()=>{});
    track.schedule(track.pending.get(0),0);
  }else{
@@ -103,17 +103,30 @@ async function channelLevel(kind,input,channels=1,volume=100,legacyGain=1){
  }
  return rms((await ac.startRendering()).getChannelData(0),.3,.8);
 }
-test('相同滑杆时五路输出一致，不受单声道、录音电平、素材包默认音量影响',async t=>{
- const kinds=['music','ambient','fx','narrator','dialogue'];
+test('弱人声与三路素材沿用同一校准目标，素材不受录音电平和声道数影响',async t=>{
+ const kinds=['music','ambient','fx'];
  let reference;
  for(const input of [.04,.2]){
    const levels=[];
-   for(const kind of kinds)for(const n of [1,2])levels.push(await channelLevel(kind,input,n));
+   const tracks=input===.04?[...kinds,'narrator','dialogue']:kinds;
+   for(const kind of tracks)for(const n of [1,2])levels.push(await channelLevel(kind,input,n));
    t.diagnostic('input '+input+' '+levels.map(x=>x.toFixed(5)).join(' '));
    assert.ok(levels[0]>.05);
    assert.ok(Math.max(...levels)-Math.min(...levels)<.0001);
    if(input===.04)reference=levels[0];
    else assert.ok(Math.abs(reference-levels[0])<.0001);
+ }
+});
+test('正常人声在满格时不被拉低，旁白台词都跟随各自滑杆和总音量',async()=>{
+ for(const role of ['narrator','dialogue']){
+   const full=await channelLevel(role,.2);
+   assert.ok(full>=.2&&full<.26);
+   assert.ok(Math.abs(full-await channelLevel(role,.2,2))<.0001);
+   const half=await channelLevel(role,.2,1,50);
+   assert.ok(Math.abs(half/full-.5)<.001);
+   assert.ok(Math.abs(await channelLevel(role,.2,1,50,1,50)/full-.25)<.001);
+   assert.equal(await channelLevel(role,.2,1,100,1,0),0);
+   assert.equal(await channelLevel(role,.2,1,0),0);
  }
 });
 test('旧方案单条音量不再影响输出，校准后只跟随混音滑杆',async()=>{

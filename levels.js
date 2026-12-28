@@ -86,3 +86,10 @@ export function analyzeLevel(buffer,range){
  const scale=rms>0&&peak>=.002?Math.min(peakLimit/peak,gain):1;
  return {scale,rms,peak,clipped:clipped/(count*channels),first:first===to?0:first};
 }
+
+// Phone plays the provider's audio at unity. Only lift quiet speech toward
+// the mix target. Decoding and pitch shifts can produce peaks above full scale.
+export function speechScale(buffer){
+ const {scale,peak}=analyzeLevel(buffer);
+ return Math.max(scale,1/Math.max(1,peak));
+}

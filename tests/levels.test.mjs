@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {analyzeLevel} from '../levels.js';
+import {analyzeLevel,speechScale} from '../levels.js';
 import {measure} from '../library.js';
 import {excerpt} from '../excerpt.js';
 
@@ -63,4 +63,18 @@ test('剪辑、选段试听和素材播放按实际片段校准，保留原始�
  close(cut.scale,measure(cut.buffer,'music').scale);
  assert.notEqual(cut.scale,clip.scale);
  close(cut.buffer.getChannelData(0)[725]/cut.buffer.getChannelData(0)[225],2);
+});
+
+test('人声仅补轻声，保留正常音量，静音、满幅与变调后的超幅峰值有保护',()=>{
+ const wave=buffer(1,24000,24000),data=wave.getChannelData(0);
+ assert.equal(speechScale(wave),1);
+ for(const amplitude of [.02,.5,1,1.25]){
+   for(let i=0;i<data.length;i++)data[i]=amplitude*Math.sin(2*Math.PI*200*i/24000);
+   const before=data.slice(),scale=speechScale(wave);
+   if(amplitude===.02){
+     assert.ok(scale>1&&scale<=12);
+     close(scale,analyzeLevel(wave).scale);
+   }else close(scale,1/Math.max(1,amplitude));
+   assert.deepEqual(data,before);
+ }
 });
