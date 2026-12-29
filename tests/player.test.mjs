@@ -54,7 +54,7 @@ test('声部、暂停、变速与跳段不补播',async()=>{
   assert.equal(Object.keys(p.loops).length,0);
  }finally{p.interrupt()}
 });
-test('同场续播不重开音轨，停止时清掉两层',async()=>{
+test('楼尾等接播时音轨淡出，下一楼仍能沿用配乐和环境音',async()=>{
  const p=harness();
  try{
    await p.unlock();
@@ -62,11 +62,15 @@ test('同场续播不重开音轨，停止时清掉两层',async()=>{
    const s=new AbortController().signal;
    await p.load(b,offline(b,{},catalogue),{},true,s);
    p.ac.currentTime=3;p.tick();assert.equal(p.state,'ended');
-   const prev=finalBeds(p.cues);
-   await p.load(story(['他们坐在窗边。']),[],prev,true,s);
    assert.equal(p.ac.log.length,2);
-   assert.ok(p.ac.log.every(n=>n.until===undefined));
-   p.interrupt();assert.ok(p.ac.log.every(n=>n.until>3));
+   assert.deepEqual(p.loops,{});
+   assert.ok(p.ac.log.every(n=>n.until>3&&Number.isFinite(n.until)));
+   const prev=finalBeds(p.cues,p.startState,p.position);
+   p.ac.currentTime=30;
+   await p.load(story(['他们坐在窗边。']),[],prev,true,s);
+   assert.equal(p.ac.log.length,4);
+   assert.ok(p.ac.log.slice(2).every(n=>n.until===undefined&&n.when===30));
+   p.interrupt();assert.ok(p.ac.log.slice(2).every(n=>n.until>30));
  }finally{p.interrupt()}
 });
 test('同一首音乐和双层环境音延续时，旧音量不能覆盖校准或中断淡入',async()=>{
@@ -193,14 +197,15 @@ test('正常跟读小幅迟到可播放，超过时限和切换楼层不补播',
  }
 });
 
-test('长剧情动作按片段淡出，循环素材只在指定时长内循环，单次素材不重复',async()=>{
+test('瞬时动作与等待动作都只播一次，预设循环标记和秒数不会触发重复',async()=>{
  const p=harness();
  try{
    await p.unlock();
    const play=(length,loop,params={})=>p.source({kind:'fx',id:'p206',gain:.8,...params},
      {item:{preset:true,loop},buffer:{duration:length},scale:1,offset:0},false);
    const long=play(63,true);assert.equal(long.ends,12);assert.equal(long.src.loop,false);
-   const repeated=play(1,true,{seconds:4});assert.equal(repeated.ends,4);assert.equal(repeated.src.loop,true);
+   const short=play(1,true,{seconds:4});assert.equal(short.ends,1);assert.equal(short.src.loop,false);
+   const wait=play(1,true,{seconds:4,wait:true,at:0,until:10});assert.equal(wait.ends,1);assert.equal(wait.src.loop,false);
    const once=play(1,false,{seconds:4});assert.equal(once.ends,1);assert.equal(once.src.loop,false);
  }finally{p.interrupt()}
 });
@@ -387,5 +392,46 @@ test('中途跳入、延迟加载和楼末接播时只在有效区间内循环�
    const job=p.load(book,[c],{},false,new AbortController().signal,5);
    finish();await job;assert.equal(p.ranges.size,1);assert.equal(p.position,5);
    p.interrupt();
+ }finally{p.interrupt()}
+});
+test('等待动作只等实际一遍，普通长动作在段尾收声，跨段动作按末字停',async()=>{
+ const p=harness();
+ try{
+   await p.unlock();p.cfg.speed=60;
+   const book=story(['甲乙丙','丁戊己']);
+   const cues=[{kind:'fx',id:'once',at:0,wait:true,seconds:20,until:6},
+     {kind:'fx',id:'long',at:1,line:1},{kind:'fx',id:'span',at:1,until:5}];
+   p.bank.resolve=async c=>({item:{preset:true,loop:true},buffer:{id:c.id,duration:c.id==='long'?30:.4},scale:1,offset:0});
+   await p.load(book,cues,{},true,new AbortController().signal);
+   assert.equal(p.waitUntil,.4);assert.equal(p.ac.log[0].loop,false);
+   p.ac.currentTime=.2;p.tick();assert.equal(p.position,0);
+   p.ac.currentTime=1.5;p.tick();assert.equal(p.ac.log.length,3);
+   const long=p.ac.log.find(n=>n.buffer.id==='long'),span=p.ac.log.find(n=>n.buffer.id==='span');
+   assert.ok(span.loop);assert.ok(!long.loop);
+   p.ac.currentTime=3.5;p.tick();assert.ok(long.until>=3.5);assert.equal(span.until,undefined);
+   p.ac.currentTime=5.5;p.tick();assert.ok(span.until>=5.5);
+   assert.equal(p.ac.log.length,3);
+ }finally{p.interrupt()}
+});
+test('下一段合成未完成时不反复播放上一段的动作，恢复后只接入仍有效的范围',async t=>{
+ const p=harness(),book=story(['甲乙。','丙丁。']);
+ let resume,n=0;
+ t.mock.method(globalThis,'fetch',async()=>{
+   if(++n===2)await new Promise(resolve=>resume=resolve);
+   return speechData();
+ });
+ try{
+   await p.unlock();p.ac.decodeAudioData=async()=>({id:'voice',duration:1});
+   const fx={id:'fx',kind:'fx',at:0,until:5},room={id:'room',kind:'ambient',at:0,until:3};
+   await p.load(book,[fx,room],{},true,new AbortController().signal,0,voicePlan);
+   await nextTask();
+   const first=p.ranges.get(fx),bed=p.loops.ambient;
+   p.ac.currentTime=1.1;p.tick();assert.ok(p.entering);
+   assert.ok(first.src.until>1);assert.ok(bed.src.until>1);
+   assert.equal(p.ranges.size,0);assert.deepEqual(p.loops,{});
+   p.ac.currentTime=100;p.tick();assert.equal(p.ranges.size,0);
+   resume();await nextTask();p.tick();
+   const second=p.ranges.get(fx);assert.ok(second);assert.notEqual(first,second);
+   p.ac.currentTime=100.8;p.tick();assert.ok(second.src.until>100);assert.equal(p.ranges.size,0);
  }finally{p.interrupt()}
 });

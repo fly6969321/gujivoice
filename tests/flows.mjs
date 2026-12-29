@@ -169,7 +169,7 @@ test('单框编辑与清空恢复默认，测试仅发示例且不传模型参�
  try{
    open();tab('settings');
    $('site').value='manual';$('site').onchange();
-   $('base').value='https://example.org/v1';$('base').oninput();$('model').value='test-model';
+   $('base').value='https://relay.invalid/v1';$('base').oninput();$('model').value='test-model';
    $('rules').value='定制本轮音效';
    globalThis.fetch=async(url,opts)=>{
      sent.push(JSON.parse(opts.body));
@@ -185,6 +185,8 @@ test('单框编辑与清空恢复默认，测试仅发示例且不传模型参�
    $('rules').value='  ';await $('save').onclick();
    assert.match($('rules').value,/轻音乐/);
    assert.equal(ctx.extensionSettings.gujiGramophone.rules,$('rules').value);
+   // Leave the shared panel offline before removing the mock relay.
+   $('ai').checked=false;await $('save').onclick();
    tab('voices');
    assert.equal(sent.length,1);
    assert.equal($('voiceOn').checked,false);
@@ -262,6 +264,7 @@ test('面板外警告共用一张电台提示卡，原文只按纯文本显示�
  const calls=[];
  globalThis.toastr={warning:text=>calls.push(text)};
  t.after(()=>{delete globalThis.toastr});
+ t.mock.method(globalThis,'fetch',async()=>Response.json({content:'{"cues":[]}'}));
  await $('play').onclick();stop();$('close').click();
  const card=$('radioToast'),detail='合成语音超时，本楼这部分继续随读';
  const report=(speaker='旁白',body=detail)=>player.onVoiceError(speaker+' · '+body,{speaker,detail:body});

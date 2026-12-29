@@ -30,7 +30,7 @@ export function soundPlan(book,plan,beds={}){
    }
    const row=book.rows[cue.line-1];
    const anchor=cue.continued||!cue.anchorLength?'':Array.from(row.text).slice(at-row.start,at-row.start+Math.min(12,cue.anchorLength)).join('');
-   spans.push({cue,end,anchor});
+   spans.push({cue,end,anchor,...(kind==='fx'&&!sustained(cue)&&!cue.wait?{rowEnd:row?.end}:{})});
  }
  return spans.reverse();
 }
@@ -52,7 +52,7 @@ export function timingPlan(total,speed,lines,durations,sounds,lookup){
    const raw=item?.duration;
    const file=raw>0?Math.max(0,raw-(c.startSec||0)):0;
    const expected=file?Math.min(c.seconds||Infinity,file):c.seconds;
-   const seconds=report?.seconds||(item?.loop&&item.preset&&c.seconds?c.seconds:expected);
+   const seconds=report?.seconds||expected;
    const blocking=c.wait&&!voiced[c.at];
    actions.set(c,{seconds,blocking,known:!!report?.seconds});
    if(blocking&&seconds&&!report?.error)pauses.set(c.at,Math.max(pauses.get(c.at)||0,seconds+(c.delay||0)));
@@ -68,17 +68,19 @@ export function timingPlan(total,speed,lines,durations,sounds,lookup){
    }
    return lo;
  };
- return sounds.map(({cue:c,end,anchor})=>{
+ return sounds.map(({cue:c,end,anchor,rowEnd})=>{
    const {at}=c;
    if(c.kind!=='fx'||sustained(c)){
      const spanSeconds=clock[end]-clock[at];
      return {cue:c,anchor,range:rangeLabel(at,end),duration:'约 '+secondsLabel(spanSeconds),
        ...(sustained(c)?{spanSeconds}:{})};
    }
-   const {seconds,blocking,known}=actions.get(c);
+   const {seconds:raw,blocking,known}=actions.get(c);
+   const left=rowEnd!=null?Math.max(0,clock[rowEnd]-clock[at]-(c.delay||0)):Infinity;
+   const seconds=raw&&Math.min(raw,left);
    const stop=seconds&&!blocking?endAt(at,seconds+(c.delay||0)):at+1;
    const range=seconds?rangeLabel(at,stop):'触发 '+rangeLabel(at,Math.min(total,at+(c.anchorLength||1)));
-   const duration=seconds?(known?'':'预计 ')+secondsLabel(seconds):'时长待加载';
+   const duration=seconds?(known&&raw===seconds?'':'预计 ')+secondsLabel(seconds):left===0?'延迟超过本段':'时长待加载';
    return {cue:c,anchor,range:(stop>at+1?'约':'')+range,duration};
  });
 }

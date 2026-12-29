@@ -10,7 +10,7 @@ import {excerpt} from '../excerpt.js';
 const walk={kind:'fx',id:'walk',line:1,word:'脚步'};
 test('副模型用原文标记起止，跨段、对白、重复结尾和非 BMP 字符按阅读位置计数',async t=>{
  const book=story(['🌙脚步响起。','“别停。”','经过窗前，又经过窗前🌸。','最后停了。']);
- const cues=[{...walk,endLine:3,endWord:'窗前',endOccurrence:2,seconds:1,wait:true,delay:1}];
+ const cues=[{...walk,endLine:3,endWord:'窗前',endOccurrence:2,seconds:1,delay:1}];
  t.mock.method(globalThis,'fetch',async(_,options)=>{
    const [system]=JSON.parse(options.body).messages;
    assert.match(system.content,/endLine、endWord/);
@@ -36,7 +36,7 @@ test('起止词重复可独立定位，歧义、缺失、倒序的结束词不�
    assert.equal(c.until,undefined);assert.equal(c.seconds,1);assert.ok(c.endUnresolved);
  }
  assert.equal(make({endWord:'靠近',endOccurrence:2}).until,book.total-1);
- assert.equal(make({endLine:1}).until,book.total);
+ assert.equal(make({endLine:1}).until,undefined);
  assert.equal(make({endLine:1,endWord:'脚步',endOccurrence:2}).until,make({}).at+2);
 });
 test('在线连续动作按范围估算时长，配音就绪后只更新时长，短素材不缩短字位',()=>{
@@ -66,4 +66,21 @@ test('持续动作与同源单响分开缓存，长录音不被截成短片，�
  const trim=excerpt(span,{item:{trim:true},buffer,offset:0});
  assert.equal(trim.loopEnd,undefined);
  assert.equal(excerpt({...span,startSec:10},{item:{},buffer}).offset,10);
+});
+test('等待优先于动作起止词，结束段缺词或错段不扩大到后面的剧情',()=>{
+ const book=story(['脚步响起。','窗边停了。','后来又走到门口。']);
+ const raw={...walk,endLine:2,endWord:'停了',wait:true,seconds:9};
+ for(const c of [parsePlan({cues:[raw]},book,catalogue,false)[0],readPlan(JSON.stringify([raw]),book,catalogue,false)[0]]){
+   assert.equal(c.wait,true);assert.equal(c.until,undefined);
+   const [line]=timingPlan(book.total,60,[],null,soundPlan(book,[c]),()=>({item:{loop:true,preset:true,duration:.75}}));
+   assert.equal(line.duration,'预计 0.75 秒');
+   assert.equal(line.range,'第 1 字');
+ }
+ for(const end of [{endLine:2},{endWord:'门口'},{endLine:2,endWord:'门口'}]){
+   const [c]=parsePlan({cues:[{...walk,...end}]},book,catalogue,false);
+   assert.equal(c.until,undefined);assert.ok(c.endUnresolved);
+ }
+ const long={...walk,line:1,at:0,seconds:25};
+ const [row]=timingPlan(book.total,60,[],null,soundPlan(book,[long]),()=>({report:{seconds:25}}));
+ assert.equal(row.duration,'预计 5 秒');assert.match(row.range,/第 1–5 字/);
 });

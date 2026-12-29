@@ -69,11 +69,11 @@ export function normalizeCue(raw,book,assets,online){
  const cue={kind,id,line,at,q,pan:clamp(raw.pan,-1,1,0),...attributes(raw)};
  if(Number.isInteger(raw.anchorLength)&&raw.anchorLength>0)cue.anchorLength=Math.min(raw.anchorLength,book.total-at);
  if(net&&validTraits(raw.traits))cue.traits=validTraits(raw.traits);
- if(!stop&&(raw.until!=null||raw.endLine!=null||kind==='fx'&&raw.endWord)){
+ if(!stop&&!cue.wait&&(raw.until!=null||(kind==='fx'?raw.endWord:raw.endLine!=null))){
    const until=raw.until!=null?Number(raw.until):kind==='fx'?actionEnd(book,raw,at):book.rows[Number(raw.endLine)-1]?.end;
    if(!Number.isInteger(until)||until<=at||until>book.total)throw Error('结束位置应在触发位置之后，且不能超过本楼');
    cue.until=until;
-   delete cue.wait;delete cue.delay;
+   delete cue.delay;
  }
  if(kind==='fx'&&!cue.until&&raw.seconds>0&&Number.isFinite(+raw.seconds))cue.seconds=+raw.seconds;
  if(kind==='fx'&&raw.startSec!=null&&Number.isFinite(+raw.startSec)&&+raw.startSec>=0)cue.startSec=+raw.startSec;

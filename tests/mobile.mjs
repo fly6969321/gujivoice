@@ -3739,7 +3739,7 @@ test('持续动作从副 API 到正文跨段循环，显示真实字位，旧楼
    const [system,data]=r.request().postDataJSON().messages;
    prompts.push(system.content);
    const [{id}]=JSON.parse(data.content).available;
-   const cues=[{id,kind:'fx',line:1,word:'脚步',endLine:3,endWord:'门前',seconds:.2,wait:true}];
+   const cues=[{id,kind:'fx',line:1,word:'脚步',endLine:3,endWord:'门前',seconds:.2}];
    return r.fulfill({headers:{'access-control-allow-origin':'*'},json:{content:JSON.stringify({cues,voices:[]})}});
  });
  await el('orb').tap();await page.locator('[data-tab=sounds]').tap();
@@ -3789,4 +3789,81 @@ test('无循环标记的短音频在六路重叠下无缺口，过终点后静�
    return [check(0,1.99,.3),check(2.01,2.99,.1),check(3.01,4,0)];
  });
  assert.deepEqual(result,[true,true,true]);
+}));
+
+test('旧版手改配音提示词原样升级，默认分段只在确认后加入，测试请求只带返回格式',()=>withPanel(async(page,el)=>{
+ const old='  只保留我的内容。\n\n动作随我写的节奏。  \n';
+ await page.evaluate(rules=>localStorage.setItem('preferences',JSON.stringify({
+   controlsVersion:1,orbEnabled:true,site:'manual',base:'https://relay.test/v1',model:'fixture',rules,
+   promptPresets:[{name:'旧版',rules:'存档'}]
+ })),old);
+ const sent=[];
+ await page.route('https://relay.test/**',r=>{
+   const req=r.request(),headers={'access-control-allow-origin':'*'};
+   if(req.method()==='OPTIONS')return r.fulfill({status:204,headers:{...headers,'access-control-allow-methods':'GET, POST','access-control-allow-headers':req.headers()['access-control-request-headers']}});
+   sent.push(req.postDataJSON().messages[0].content);
+   return r.fulfill({headers,json:{content:'{"cues":[]}'}});
+ });
+ const open=async()=>{await page.reload();await el('orb').tap();await page.locator('[data-tab=settings]').tap()};
+ await open();assert.equal(await el('rules').inputValue(),old);
+ await el('save').tap();await open();assert.equal(await el('rules').inputValue(),old);
+ await el('apiTest').tap();
+ await page.waitForFunction(()=>document.querySelector('#guji-gramophone').shadowRoot.getElementById('notice').textContent.includes('测试成功'));
+ assert.equal(sent[0].split('\n\n【返回格式】')[0],old);
+ assert.doesNotMatch(sent[0],/只选符合|跨句|已绑定的人|双[方]|模板/);
+ const draft=el('rulesDraft'),ref=el('editorBody').locator('.rule-reference');
+ const toggle=ref.locator('summary'),pick=ref.locator('select'),append=ref.locator('button');
+ const openRef=async()=>{await el('expandRules').tap();await toggle.tap()};
+ await page.setViewportSize({width:320,height:640});
+ await openRef();assert.equal(await pick.inputValue(),'持续动作');
+ assert.equal(await draft.inputValue(),old);
+ assert.ok(await ref.evaluate(v=>v.scrollWidth<=v.clientWidth));
+ await pick.selectOption('人物分角');assert.equal(await draft.inputValue(),old);
+ await append.tap();assert.ok((await draft.inputValue()).includes('【人物分角】'));
+ await el('editorCancel').tap();assert.equal(await el('rules').inputValue(),old);
+ await openRef();await append.tap();
+ const merged=await draft.inputValue();
+ assert.ok(merged.startsWith(old+'\n\n【持续动作】'));
+ assert.doesNotMatch(merged,/【人物分角】|【选音与定位】/);
+ await toggle.tap();assert.ok(await append.isDisabled());
+ await el('editorSave').tap();await open();
+ assert.equal(await el('rules').inputValue(),merged);
+ const stored=await page.evaluate(()=>JSON.parse(localStorage.getItem('preferences')));
+ assert.equal(stored.rules,merged);
+ assert.deepEqual(stored.promptPresets,[{name:'旧版',rules:'存档'}]);
+}));
+
+test('等待音仅一遍，段末和楼末都能收声，自动接播等候期间没有残留音频',()=>withPanel(async page=>{
+ const result=await page.evaluate(async()=>{
+   const {Player,keyOf}=await import('/player.js');
+   const {story,parsePlan}=await import('/score.js');
+   const rate=48000,ac=new OfflineAudioContext(1,rate*5,rate);
+   const p=new Player({fxIn:0,fxOut:0,ambientIn:0,ambientOut:0,musicIn:0,musicOut:0,speed:60},null,()=>{});
+   p.ac=ac;
+   const make=(kind,id)=>({kind,id,name:id,loop:true,preset:true});
+   const assets=[make('fx','hit'),make('fx','steps'),make('ambient','wind'),make('music','bed')];
+   const book=story(['响走','静']);
+   const plan=parsePlan({cues:[
+     {kind:'fx',id:'hit',word:'响',wait:true,seconds:8,endLine:2,endWord:'静',line:1},
+     {kind:'fx',id:'steps',word:'走',endLine:1,line:1},
+     {kind:'ambient',id:'wind',endLine:1,line:1},
+     {kind:'music',id:'bed',line:1}
+   ]},book,assets,false);
+   p.state='playing';p.book=book;p.last=0;p.hold=true;p.cues=plan;p.lastPreload=0;
+   for(const c of plan){
+     const item=assets.find(it=>it.id===c.id);
+     p.buses[c.kind]=ac.destination;
+     const buf=ac.createBuffer(1,rate*(item.id==='steps'?4:.25),rate);
+     buf.getChannelData(0).fill(.05);
+     p.clips.set(keyOf(c),{buffer:buf,item,scale:1,offset:0});
+   }
+   p.syncLoops(0);p.fire(-1,0);
+   const wait=p.waitUntil;
+   const ticks=[1.25,2.25,3.25].map(t=>ac.suspend(t)),done=ac.startRendering();
+   for(const tick of ticks){await tick;p.tick();await ac.resume()}
+   const data=(await done).getChannelData(0);
+   const sample=t=>Math.round(data[Math.round(t*rate)]*100);
+   return [wait,p.state,...[.15,.5,1.5,2.5,3.5,4.9].map(sample)];
+ });
+ assert.deepEqual(result,[.25,'ended',15,10,15,5,0,0]);
 }));

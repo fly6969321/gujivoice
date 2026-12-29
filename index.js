@@ -4,7 +4,8 @@ import {primeSpeech} from './narration.js';
 import {SpeechCache} from './speech-cache.js';
 import {assignLines,lineKey} from './casting.js';
 import {bindEditors} from './editor.js';
-import {channels,story,storySource,hash,rules,previousRules,finalBeds,completePlan,analyze,requestPlan,parsePlan,request,clamp} from './score.js';
+import {rules,upgradeRules,editedRules} from './prompts.js';
+import {channels,story,storySource,hash,finalBeds,completePlan,analyze,requestPlan,parsePlan,request,clamp} from './score.js';
 import {bindMaterials} from './materials.js';
 import {trimEditor} from './trim.js';
 import {mount,icon,placeReadMenu,title} from './panel.js';
@@ -25,7 +26,7 @@ import {Player,keyOf,clipReport,setActionLoop} from './player.js';
 const context=()=>globalThis.SillyTavern?.getContext?.();
 const moduleName='gujiGramophone';
 const defaults={...extras,controlsVersion:1,speed:60,readMode:'highlight',site:'',siteModels:{},music:85,ambient:85,fx:85,mb:100,auto:false,night:false,
- ai:false,net:false,useFs:true,useOv:true,disabledGroups:[],base:'',model:'',rules,hidden:[]};
+ ai:false,net:false,useFs:true,useOv:true,disabledGroups:[],base:'',model:'',rules,rulesVersion:1,hidden:[]};
 function messageNode(id){return document.querySelector('#chat .mes[mesid="'+id+'"] .mes_text')}
 function room(){
  const c=context(),char=c.characters?.[c.characterId];
@@ -94,7 +95,7 @@ function init(){
  // 0.2.0 saved false even when the user had never touched the floating button.
  const upgrading=!previous.controlsVersion;
  if(upgrading)cfg.orbEnabled=true;
- if(typeof cfg.rules!=='string'||!cfg.rules.trim()||cfg.rules===previousRules)cfg.rules=rules;
+ cfg.rules=previous.rulesVersion?editedRules(cfg.rules):upgradeRules(cfg.rules);
  if(!Array.isArray(cfg.disabledGroups))cfg.disabledGroups=[];
  if(!cfg.site)cfg.site=previous.base?'manual':sites(c)[0].id;
  if(!previous.readMode&&cfg.speed===360)cfg.speed=defaults.speed;
@@ -332,7 +333,7 @@ function init(){
      timeline();say(view.id+(draft?' 楼 · 改稿已保存，点重新提取后生效':' 楼 · 已保存声音，重播时生效'));
    },
    saveRules(value){
-     $('rules').value=cfg.rules=value;
+     $('rules').value=cfg.rules=editedRules(value,cfg.rules);
      persist();say('配音提示词已保存，下次提取生效');
    }
  });
@@ -434,7 +435,7 @@ function init(){
    $('time').textContent=total?status[p.state]||role:'';
    if(why==='play'&&queued.size)drain();
    if(why==='ended'&&p.hold){
-     say(queued.size?'本楼读完，准备接播':'本楼读完，音乐和环境音延续到下一楼');
+     say(queued.size?'本楼读完，准备接播':'本楼已播完，等待下一楼');
      drain();
    }
  }
@@ -648,7 +649,7 @@ function init(){
      else for(const id of queued.keys())if(id<goal.id)drop(id);
    }
    const keep=!!(carry&&active&&goal.key===active.key&&goal.id>active.id&&player.state!=='paused');
-   const beds=keep?Object.fromEntries(Object.entries(player.loops).map(([k,v])=>[k,v.c])):{};
+   const beds=keep?finalBeds(player.cues,player.startState,player.position):{};
    endPreview();run?.abort();
    const controller=run=new AbortController(),signal=controller.signal;
    if(prepared)signal.addEventListener('abort',()=>prepared.controller.abort(),{once:true});
@@ -854,7 +855,8 @@ function init(){
  entry.addEventListener('click',siteControls.refresh);
  entry.addEventListener('click',timeline);
  function fromForm(){
-   return {...cfg,...siteControls.read(),...Object.fromEntries(fields.map(k=>[k,$(k).value.trim()])),...Object.fromEntries(checks.map(k=>[k,$(k).checked]))};
+   return {...cfg,...siteControls.read(),...Object.fromEntries(fields.map(k=>[k,k==='rules'?editedRules($(k).value,cfg.rules):$(k).value.trim()])),
+     ...Object.fromEntries(checks.map(k=>[k,$(k).checked]))};
  }
  $('save').onclick=guard(()=>{
    const val=fromForm();
@@ -864,7 +866,6 @@ function init(){
      if(!val.model)throw Error('请先选择或填写副模型');
    }
    maskStory('',{omitLines:val.omitLines});
-   if(!val.rules)val.rules=rules;
    $('rules').value=val.rules;
    setAuto(val.auto);
    const changed=cfg.fs!==val.fs||cfg.useFs!==val.useFs||cfg.useOv!==val.useOv;
@@ -1004,7 +1005,7 @@ function init(){
  });
  $('apiTest').onclick=guard(async()=>{
    requireEnabled();
-   const conf=fromForm();if(!conf.rules)conf.rules=rules;
+   const conf=fromForm();
    chosenSite(context(),conf.site);
    if(!conf.model||conf.site==='manual'&&!conf.base)throw Error('请先选好中转站和模型');
    if(testCtl&&!testCtl.signal.aborted){

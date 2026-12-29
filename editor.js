@@ -1,6 +1,7 @@
 import {icon} from './art.js';
 import {lineKey} from './casting.js';
-import {channels,queryText,rules} from './score.js';
+import {channels,queryText} from './score.js';
+import {sections,sectionText} from './prompts.js';
 import {rangeLabel,secondsLabel} from './timeline.js';
 
 function element(tag,text,cls){
@@ -90,6 +91,39 @@ function editSound(parent,{cue,anchor,end},assets,report){
  };
 }
 
+// Reference text stays out of the draft until explicitly added. Closing the
+// dialog without saving discards additions along with other draft changes.
+function ruleReference(draft){
+ const fold=element('details','','rule-reference');
+ const row=element('div','','row'),pick=control('select','默认规则分段');
+ const preview=element('div','','rule-preview'),append=element('button','加入草稿');
+ const names=Object.keys(sections);
+ for(const name of names)pick.add(new Option(name,name));
+ pick.add(new Option('全部规则',''));pick.value='持续动作';
+ const selected=()=>pick.value?[pick.value]:names;
+ const missing=()=>selected().filter(name=>!draft.value.includes(sections[name]));
+ const update=()=>{
+   append.disabled=!missing().length;
+   append.textContent=append.disabled?'已在草稿中':'加入草稿';
+ };
+ pick.onchange=()=>{
+   preview.textContent=selected().map(sectionText).join('\n\n');
+   preview.scrollTop=0;update();
+ };
+ append.onclick=()=>{
+   const text=missing().map(sectionText).join('\n\n');
+   if(!text)return;
+   draft.value+=(draft.value?'\n\n':'')+text;
+   fold.open=false;draft.scrollTop=draft.scrollHeight;update();
+ };
+ fold.ontoggle=()=>{if(fold.open)update()};
+ draft.oninput=()=>{if(fold.open)update()};
+ row.append(pick,append);
+ fold.append(element('summary','查看默认规则'),row,preview);
+ pick.onchange();
+ return fold;
+}
+
 export function bindEditors({$,getPlan,assets,savePlan,saveRules,editCastRules}){
  const dialog=$('editor'),body=$('editorBody'),error=$('editorError'),save=$('editorSave');
  const viewport=globalThis.visualViewport;
@@ -125,9 +159,10 @@ export function bindEditors({$,getPlan,assets,savePlan,saveRules,editCastRules})
    const draft=control('textarea',title+'草稿',value);
    draft.id=field+'Draft';draft.className='rule-draft';draft.placeholder=$(field).placeholder;
    body.replaceChildren(draft);
+   if(field==='rules')body.prepend(ruleReference(draft));
    open(title,'marker',()=>submit(draft.value));
  }
- $('expandRules').onclick=()=>openText('rules','配音提示词',$('rules').value,value=>saveRules(value.trim()||rules));
+ $('expandRules').onclick=()=>openText('rules','配音提示词',$('rules').value,saveRules);
  $('expandCastRules').onclick=()=>{
    const {value,save}=editCastRules();
    openText('castRules','角色匹配规则',value,save);
