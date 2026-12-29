@@ -94,11 +94,11 @@ function performanceHints(id,text,pos){
 }
 // The end phrase includes its final character. Store the exclusive boundary
 // in the reader's code-point coordinates, never in UTF-16 or audio seconds.
-export const sustained=c=>c.kind==='fx'&&!c.wait&&Number.isInteger(c.until)&&c.until>c.at;
+export const sustained=c=>c.kind==='fx'&&Number.isInteger(c.until)&&c.until>c.at;
 export function actionEnd(book,raw,at){
  const word=typeof raw.endWord==='string'?raw.endWord.trim():'';
- // A wait is a single take. A paragraph number alone isn't an action range.
- if(raw.wait===true||!word)return;
+ // A paragraph number alone isn't an action range.
+ if(!word)return;
  const row=raw.endLine==null?book.rows.find(r=>r.end>at):book.rows[Number(raw.endLine)-1];
  if(!row||row.end<=at)return;
  const occurrence=Number(raw.endOccurrence);
@@ -145,7 +145,8 @@ export function parsePlan(raw,book,assets,online) {
    const pace=paceOf(c.pace);
    const cue={...((q||term)&&pace?{traits:pace}:{}),...locationHint(r.text.slice(Math.max(0,pos-10),pos+14),c.kind),...attributes(c),...(word?{anchorLength:lengthOf(word)}:{}),...(until?{until}:{}),kind:c.kind,id:stop?'stop':asset?.id||'net',at,line:r.line,q,...(asset&&term?{backup:term}:{}),pan:clamp(c.pan,-1,1,0)};
    if(sustained(cue)){
-     delete cue.delay;
+     // Its end is a character position. Waiting for the sound would freeze that clock.
+     delete cue.wait;delete cue.delay;
    }else if(c.kind==='fx'){
      if(!cue.wait&&(c.endWord||c.endLine!=null))cue.endUnresolved=true;
      if(c.seconds>0&&Number.isFinite(+c.seconds))cue.seconds=+c.seconds;

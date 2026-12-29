@@ -30,7 +30,7 @@ export function soundPlan(book,plan,beds={}){
    }
    const row=book.rows[cue.line-1];
    const anchor=cue.continued||!cue.anchorLength?'':Array.from(row.text).slice(at-row.start,at-row.start+Math.min(12,cue.anchorLength)).join('');
-   spans.push({cue,end,anchor,...(kind==='fx'&&!sustained(cue)&&!cue.wait?{rowEnd:row?.end}:{})});
+   spans.push({cue,end,anchor,...(kind==='fx'&&!sustained(cue)?{rowEnd:row?.end}:{})});
  }
  return spans.reverse();
 }

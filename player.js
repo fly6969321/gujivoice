@@ -71,9 +71,9 @@ export class Player{
    src.buffer=clip.buffer;src.loop=loop;
    if(span)setActionLoop(src,clip);
    const start=a.currentTime+(loop||span?0:c.delay||0);
-   const {vol,pan,disconnect}=route(a,src,this.buses[bus],c,this.cfg,start,len);
+   const {vol,pan,disconnect}=route(a,src,this.scene?.[bus]??this.buses[bus],c,this.cfg,start,len);
    cueEnvelope(vol.gain,clip.scale,this.cfg,bus,start,loop?Infinity:len);
-   const item={c,clip,vol,src,pan,ends:start+len};
+   const item={c,clip,vol,src,pan,start,ends:start+len};
    src.onended=()=>{this.fx.delete(item);disconnect(item.stopped)};
    if(!loop&&!span&&(c.seconds||packFx))src.start(start,clip.offset,len);
    else src.start(start,clip.offset);
@@ -88,11 +88,43 @@ export class Player{
  }
  release(item){
    const {kind}=item.c,gain=item.vol.gain,now=this.ac.currentTime;
-   const seconds=timing(this.cfg,kind+'Out'),level=gain.value;
-   gain.cancelScheduledValues(now);
-   fadeOut(gain,level,now,seconds,kind);
+   // A delayed action that never began has no tail to fade out.
+   if(item.start>now){item.src.stop(now);return}
+   const seconds=timing(this.cfg,kind+'Out'),end=this.block?.endsAt;
+   // Never fade twice if the speech clock already started the release.
+   const gated=this.scene?.[kind]&&end!=null&&end<=now;
+   if(!gated){
+     const level=gain.value;
+     gain.cancelScheduledValues(now);
+     fadeOut(gain,level,now,seconds,kind);
+   }
    // This is a natural ending. Let the room response decay after the dry sound.
-   item.src.stop(now+seconds+.015);
+   item.src.stop(Math.max(now,(gated?end:now)+seconds+.015));
+   if(kind==='fx')item.src.loop=false;
+ }
+ // Mobile browsers can delay the reader tick while Web Audio keeps looping.
+ // Arm the two scene channels on the actual speech clock, never on a timer.
+ // Music bypasses these gains. A ready next paragraph cancels the fade.
+ guardScene(){
+   const b=this.block;
+   if(!b||this.nextBlock?.ready||b.endsAt!=null)return;
+   const end=this.speech.scheduledEnd(b.row.end);
+   if(end==null)return;
+   b.endsAt=end;
+   for(const [kind,node] of Object.entries(this.scene)){
+     fadeOut(node.gain,1,end,timing(this.cfg,kind+'Out'),kind);
+   }
+ }
+ finishScene(waiting=false){
+   const music=waiting&&finalBeds(this.cues,this.startState,this.position).music;
+   this.syncActions(this.position,false);
+   for(const [key,item] of Object.entries(this.loops)){
+     if(key==='music'&&music&&keyOf(music)===keyOf(item.c))continue;
+     this.release(item);delete this.loops[key];
+   }
+   this.scene=null;
+   this.deferredAt=null;
+   this.waitUntil=0;
  }
  silenceFx(){
    for(const v of this.fx)this.stopItem(v,.055);
@@ -101,6 +133,7 @@ export class Player{
    this.fx.clear();this.waitUntil=0;this.deferredAt=null;this.resumeAt=null;this.seekVersion++;this.seeking=null;
  }
  syncLoops(pos=this.position){
+   if(this.entering||this.seeking)return;
    const wanted=finalBeds(this.cues,this.startState,pos);
    for(const kind of ['music','ambient','ambient2']){
      const prev=this.loops[kind],c=wanted[kind],key=c&&keyOf(c);
@@ -119,7 +152,7 @@ export class Player{
  // while having independent end positions, placement and fades.
  syncActions(pos,allowStart=true){
    for(const item of this.fx){
-     if(item.rowEnd==null||pos<item.rowEnd)continue;
+     if(allowStart&&(item.rowEnd==null||pos<item.rowEnd))continue;
      this.fx.delete(item);
      if(item.ends>this.ac.currentTime)this.release(item);
    }
@@ -168,7 +201,10 @@ export class Player{
        this.clips.set(k,clip);
        // Keep the result after large decoded buffers leave the preload window.
        this.reports.set(k,clipReport(cue,clip));
-       if(this.state==='playing'&&!this.block&&(cue.kind!=='fx'||sustained(cue)))this.syncLoops();
+       if(this.state==='playing'&&!this.block){
+         if(this.seeking)this.tick();
+         else if(cue.kind!=='fx'||sustained(cue))this.syncLoops();
+       }
        this.paint('clip');
      }).catch(e=>{
        if(signal.aborted||this.clips.get(k)!==pending)return;
@@ -205,6 +241,10 @@ export class Player{
    block.job=Promise.all([speech,...clips]).then(()=>{
      if(!valid())return;
      block.ready=true;
+     if(block===this.nextBlock&&this.block.endsAt!=null&&this.ac.currentTime<this.block.endsAt){
+       for(const node of Object.values(this.scene))node.gain.cancelScheduledValues(0);
+       this.block.endsAt=undefined;
+     }
      this.speech.allowThrough(row.end);
      if(block.lines)this.paint('speech');
    });
@@ -215,7 +255,15 @@ export class Player{
  enterBlock(){
    const b=this.block;
    this.last=this.ac.currentTime;
+   if(!this.scene){
+     this.scene={};
+     for(const kind of ['fx','ambient']){
+       const node=this.scene[kind]=this.ac.createGain();
+       node.gain.value=1;node.connect(this.buses[kind]);
+     }
+   }
    this.speech.advance(this.position,this.position,this.last);
+   this.guardScene();
    this.syncLoops();
    if(!b.quiet)this.fire(this.position-1,this.position);
    this.nextBlock=this.prepareBlock(b.row.end);
@@ -268,10 +316,10 @@ export class Player{
  }
  playEffect(c,clip){
    const rowEnd=this.book.rows[c.line-1]?.end??this.book.rows.find(r=>r.end>c.at)?.end;
-   if(!c.wait&&this.position>=rowEnd){c.skipped=true;return}
+   if(this.entering||this.seeking||this.position>=rowEnd){c.skipped=true;return}
    delete c.skipped;
    const item=this.source(c,clip,false);
-   if(!c.wait)item.rowEnd=rowEnd;
+   item.rowEnd=rowEnd;
    this.fx.add(item);
    if(c.wait&&!this.speech?.playing&&Number.isFinite(item.ends))this.waitUntil=Math.max(this.waitUntil,item.ends);
  }
@@ -310,30 +358,27 @@ export class Player{
      if(now<until&&keys.some(k=>{const v=this.clips.get(k);return v?.ready&&!v.error})){
        this.last=now;return;
      }
-     this.seeking=null;this.last=now;this.fire(old-1,old);this.paint('seek');return;
+     this.seeking=null;this.last=now;this.syncLoops();this.fire(old-1,old);this.paint('seek');return;
    }
    if(this.waitUntil>now){this.last=now;return}
    const delta=Math.max(0,now-Math.max(this.waitUntil,this.last));this.waitUntil=0;this.last=now;
    const natural=Math.min(this.book.total,old+delta*this.cfg.speed/60);
+   const playing=this.speech?.playing;
    const next=this.speech?.advance(old,natural,now)??natural;
+   if(this.speech?.playing!==playing)this.guardScene();
    const blocking=!this.speech?.playing&&this.cues.find(c=>c.kind==='fx'&&!sustained(c)&&c.wait&&c.at>old&&c.at<=next&&this.clips.get(keyOf(c))?.buffer);
    this.position=blocking?.at??next;
    // Fire before pruning the previous window. A tick often lands a fraction
    // of a character beyond an effect sitting exactly on the preload boundary.
    if(this.nextBlock&&this.position>=this.block.row.end){
      const edge=this.block.row.end;
-     // Don't enter a new bed or fire its first action before both tracks arrive.
-     this.syncLoops(edge-1);this.fire(old,edge-1);
-     this.position=edge;this.block=this.nextBlock;this.nextBlock=null;
+     // Don't start the next paragraph or replay a missed last action in a gap.
+     const gap=!this.nextBlock.ready||(this.block.endsAt!=null&&now>=this.block.endsAt);
+     this.position=edge;
+     if(gap)this.finishScene(true);
+     this.block=this.nextBlock;this.nextBlock=null;
      this.entering=!this.block.ready;
-     if(this.entering){
-       // The next paragraph may still be synthesizing. Don't spin a short
-       // sample on a frozen cursor or leave a finished ambience playing.
-       this.syncActions(edge,false);
-       for(const [key,item] of Object.entries(this.loops)){
-         if(item.c.until<=edge){this.release(item);delete this.loops[key]}
-       }
-     }else this.enterBlock();
+     if(!this.entering)this.enterBlock();
      this.paint('buffer');return;
    }
    this.syncLoops();this.fire(old,this.position);
@@ -344,9 +389,7 @@ export class Player{
     this.state='ended';clearInterval(this.timer);this.speech?.stop();
     // Auto-continue keeps the plan for the next reply, never an open-ended
     // audio source while the next reply is being written.
-    this.syncActions(this.book.total,false);
-    for(const v of Object.values(this.loops))this.release(v);
-    this.loops={};
+    this.finishScene();
     this.paint('ended');return;
    }
    this.paint();
@@ -367,6 +410,7 @@ export class Player{
    }
    this.nextBlock=null;
    if(this.speech?.segments.length){
+     this.finishScene(true);
      this.block=this.prepareBlock(this.position);
      this.entering=!!this.block;
      if(this.block){
@@ -375,13 +419,18 @@ export class Player{
      }
    }
    this.preload(this.position,this.signal);
-   this.syncLoops();
    if(trigger){
      const keys=this.cues.filter(c=>c.at===this.position&&c.kind==='fx').map(keyOf);
      // A deliberate jump onto a not-yet-loaded action holds the cursor for
      // its decode. Normal reading never waits this long for a late effect.
-     if(keys.some(k=>this.clips.get(k)?.ready))this.seeking={keys,until:this.last+5.2};
-     else if(this.state==='playing')this.fire(this.position-1,this.position);
+     if(keys.some(k=>this.clips.get(k)?.ready)){
+       this.seeking={keys,until:this.last+5.2};
+       this.finishScene(true);
+     }
+   }
+   this.syncLoops();
+   if(trigger&&!this.seeking){
+     if(this.state==='playing')this.fire(this.position-1,this.position);
      else this.resumeAt=this.position;
    }
    this.paint('seek');
@@ -402,13 +451,13 @@ export class Player{
  }
  interrupt(keep=false){
    clearInterval(this.timer);this.control?.abort();this.speech=null;this.silenceFx();
-   this.block=this.nextBlock=null;this.entering=false;this.pendingStart=false;
+   this.block=this.nextBlock=this.scene=null;this.entering=false;this.pendingStart=false;
    this.clips.clear();this.reports.clear();
-   if(!keep){
-     for(const v of Object.values(this.loops))this.stopItem(v,.14);
-     this.loops={};
-     if(this.ac?.state==='suspended'){this.ac.close().catch(()=>{});this.ac=null;this.buses={}}
+   for(const [kind,v] of Object.entries(this.loops)){
+     if(keep&&kind==='music')continue;
+     this.stopItem(v,.14);delete this.loops[kind];
    }
+   if(!keep&&this.ac?.state==='suspended'){this.ac.close().catch(()=>{});this.ac=null;this.buses={}}
    this.position=0;this.cues=[];this.startState={};this.book=null;this.state='idle';
  }
 }

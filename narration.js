@@ -205,6 +205,12 @@ export class Narration{
      at=state.at+state.duration;
    }
  }
+ // Only trust a voice actually scheduled up to the very last character.
+ scheduledEnd(end){
+   for(const [i,state] of this.pending){
+     if(state.source&&this.segments[i].end===end)return state.at+state.duration;
+   }
+ }
  // An effect at a speech boundary follows the start of that sentence, even
  // when the synthesis request is still pending after the last one ends.
  awaitingStart(pos){

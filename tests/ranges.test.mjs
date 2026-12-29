@@ -67,14 +67,14 @@ test('持续动作与同源单响分开缓存，长录音不被截成短片，�
  assert.equal(trim.loopEnd,undefined);
  assert.equal(excerpt({...span,startSec:10},{item:{},buffer}).offset,10);
 });
-test('等待优先于动作起止词，结束段缺词或错段不扩大到后面的剧情',()=>{
+test('有效起止词决定持续动作，等待标记不冻结字位，缺词或错段不扩大范围',()=>{
  const book=story(['脚步响起。','窗边停了。','后来又走到门口。']);
  const raw={...walk,endLine:2,endWord:'停了',wait:true,seconds:9};
  for(const c of [parsePlan({cues:[raw]},book,catalogue,false)[0],readPlan(JSON.stringify([raw]),book,catalogue,false)[0]]){
-   assert.equal(c.wait,true);assert.equal(c.until,undefined);
+   assert.equal(c.wait,undefined);assert.equal(c.until,9);assert.equal(c.seconds,undefined);
    const [line]=timingPlan(book.total,60,[],null,soundPlan(book,[c]),()=>({item:{loop:true,preset:true,duration:.75}}));
-   assert.equal(line.duration,'预计 0.75 秒');
-   assert.equal(line.range,'第 1 字');
+   assert.equal(line.spanSeconds,9);
+   assert.equal(line.range,'第 1–9 字');
  }
  for(const end of [{endLine:2},{endWord:'门口'},{endLine:2,endWord:'门口'}]){
    const [c]=parsePlan({cues:[{...walk,...end}]},book,catalogue,false);
@@ -83,4 +83,9 @@ test('等待优先于动作起止词，结束段缺词或错段不扩大到后�
  const long={...walk,line:1,at:0,seconds:25};
  const [row]=timingPlan(book.total,60,[],null,soundPlan(book,[long]),()=>({report:{seconds:25}}));
  assert.equal(row.duration,'预计 5 秒');assert.match(row.range,/第 1–5 字/);
+ const wait=soundPlan(book,[{...long,wait:true}]);
+ const [voiced]=timingPlan(book.total,60,[{start:0,end:5}],new Map([[0,2]]),wait,()=>({report:{seconds:25}}));
+ assert.equal(voiced.duration,'预计 2 秒');
+ const [blocked]=timingPlan(book.total,60,[],null,wait,()=>({report:{seconds:25}}));
+ assert.equal(blocked.duration,'25 秒');
 });

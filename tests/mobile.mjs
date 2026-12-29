@@ -3833,7 +3833,7 @@ test('旧版手改配音提示词原样升级，默认分段只在确认后加�
  assert.deepEqual(stored.promptPresets,[{name:'旧版',rules:'存档'}]);
 }));
 
-test('等待音仅一遍，段末和楼末都能收声，自动接播等候期间没有残留音频',()=>withPanel(async page=>{
+test('指定动作播完继续，段末和楼末都能收声，自动接播等候期间没有残留音频',()=>withPanel(async page=>{
  const result=await page.evaluate(async()=>{
    const {Player,keyOf}=await import('/player.js');
    const {story,parsePlan}=await import('/score.js');
@@ -3844,7 +3844,7 @@ test('等待音仅一遍，段末和楼末都能收声，自动接播等候期�
    const assets=[make('fx','hit'),make('fx','steps'),make('ambient','wind'),make('music','bed')];
    const book=story(['响走','静']);
    const plan=parsePlan({cues:[
-     {kind:'fx',id:'hit',word:'响',wait:true,seconds:8,endLine:2,endWord:'静',line:1},
+     {kind:'fx',id:'hit',word:'响',wait:true,line:1},
      {kind:'fx',id:'steps',word:'走',endLine:1,line:1},
      {kind:'ambient',id:'wind',endLine:1,line:1},
      {kind:'music',id:'bed',line:1}
@@ -3866,4 +3866,55 @@ test('等待音仅一遍，段末和楼末都能收声，自动接播等候期�
    return [wait,p.state,...[.15,.5,1.5,2.5,3.5,4.9].map(sample)];
  });
  assert.deepEqual(result,[.25,'ended',15,10,15,5,0,0]);
+}));
+
+test('段间缓冲只听到配乐，浏览器推迟刷新也按语音时钟停下动作和环境音',()=>withPanel(async page=>{
+ const runs=await page.evaluate(async()=>{
+   const {Player}=await import('/player.js');
+   const {story}=await import('/score.js');
+   const run=async mode=>{
+     const rate=48000,ac=new OfflineAudioContext(1,rate*5,rate);
+     const book=story(['起步。','走到窗边。']);
+     const plan=[{kind:'music',id:'music',at:0},{kind:'ambient',id:'wind',at:0,until:3},
+       {kind:'ambient',id:'street',layer:2,at:0},{kind:'fx',id:'long',at:0,wait:true},
+       {kind:'fx',id:'short',at:0,until:3},{kind:'fx',id:'steps',at:0,until:6}];
+     const bank={async resolve(item){
+       const buffer=ac.createBuffer(1,item.id==='long'?rate*5:rate/8,rate);
+       buffer.getChannelData(0).fill(.01*2**plan.indexOf(item));
+       return {buffer,item,offset:0,scale:1};
+     }};
+     const p=new Player({speed:60,musicIn:0,musicOut:0,fxIn:0,fxOut:.05,ambientIn:0,ambientOut:.1},bank,()=>{});
+     p.ac=ac;
+     for(const key of ['music','fx','ambient','narrator'])p.buses[key]=ac.destination;
+     // Distinct test levels above identify every track. The silent voice
+     // still uses the real scheduler and a controlled second cache read.
+     ac.decodeAudioData=async()=>ac.createBuffer(1,rate,rate);
+     let reads=0,resume;
+     const pending=new Promise(r=>resume=r);
+     const cache={async get(){if(++reads===2&&mode!=='ready')await pending;return new ArrayBuffer(1)}};
+     await p.load(book,plan,{},true,new AbortController().signal,0,{narrator:{},cache});
+     p.begin();clearInterval(p.timer);
+     const next=p.nextBlock;
+     if(mode==='ready')await next.job;
+     const t={ready:1,late:2,pending:3}[mode];
+     const first=ac.suspend(Math.min(t,2)),second=mode==='pending'?ac.suspend(t):null;
+     const middle=ac.suspend(t+.65),last=ac.suspend(t+1);
+     const done=ac.startRendering();
+     await first;
+     if(mode==='late'){resume();await next.job}
+     p.tick();
+     await ac.resume();
+     if(mode==='pending'){
+       await second;resume();await next.job;p.tick();await ac.resume();
+     }
+     await middle;p.tick();await ac.resume();
+     await last;p.tick();await ac.resume();
+     const data=(await done).getChannelData(0);
+     const sample=t=>Math.round(data[Math.round(t*rate)]*100);
+     return [sample(.5),sample(1.2),sample(t+.25),sample(t+.9),sample(4.8),p.state];
+   };
+   return [await run('pending'),await run('ready'),await run('late')];
+ });
+ // 63 = all tracks, 1 = music only, 37 = music + street + steps, 5 = music + street.
+ assert.deepEqual(runs,[[63,1,37,5,0,'ended'],[63,37,37,5,0,'ended'],[63,1,37,5,0,'ended']]);
 }));

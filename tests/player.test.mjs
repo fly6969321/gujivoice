@@ -197,7 +197,7 @@ test('正常跟读小幅迟到可播放，超过时限和切换楼层不补播',
  }
 });
 
-test('瞬时动作与等待动作都只播一次，预设循环标记和秒数不会触发重复',async()=>{
+test('瞬时动作没有结束字位时，预设循环标记和秒数不会单独触发重复',async()=>{
  const p=harness();
  try{
    await p.unlock();
@@ -205,7 +205,7 @@ test('瞬时动作与等待动作都只播一次，预设循环标记和秒数�
      {item:{preset:true,loop},buffer:{duration:length},scale:1,offset:0},false);
    const long=play(63,true);assert.equal(long.ends,12);assert.equal(long.src.loop,false);
    const short=play(1,true,{seconds:4});assert.equal(short.ends,1);assert.equal(short.src.loop,false);
-   const wait=play(1,true,{seconds:4,wait:true,at:0,until:10});assert.equal(wait.ends,1);assert.equal(wait.src.loop,false);
+   const span=play(1,true,{wait:true,at:0,until:10});assert.equal(span.ends,Infinity);assert.equal(span.src.loop,true);
    const once=play(1,false,{seconds:4});assert.equal(once.ends,1);assert.equal(once.src.loop,false);
  }finally{p.interrupt()}
 });
@@ -394,12 +394,12 @@ test('中途跳入、延迟加载和楼末接播时只在有效区间内循环�
    p.interrupt();
  }finally{p.interrupt()}
 });
-test('等待动作只等实际一遍，普通长动作在段尾收声，跨段动作按末字停',async()=>{
+test('等片段播完再推进，普通长动作在段尾收声，跨段动作按末字停',async()=>{
  const p=harness();
  try{
    await p.unlock();p.cfg.speed=60;
    const book=story(['甲乙丙','丁戊己']);
-   const cues=[{kind:'fx',id:'once',at:0,wait:true,seconds:20,until:6},
+   const cues=[{kind:'fx',id:'once',at:0,wait:true},
      {kind:'fx',id:'long',at:1,line:1},{kind:'fx',id:'span',at:1,until:5}];
    p.bank.resolve=async c=>({item:{preset:true,loop:true},buffer:{id:c.id,duration:c.id==='long'?30:.4},scale:1,offset:0});
    await p.load(book,cues,{},true,new AbortController().signal);
@@ -423,11 +423,11 @@ test('下一段合成未完成时不反复播放上一段的动作，恢复后�
  try{
    await p.unlock();p.ac.decodeAudioData=async()=>({id:'voice',duration:1});
    const fx={id:'fx',kind:'fx',at:0,until:5},room={id:'room',kind:'ambient',at:0,until:3};
-   await p.load(book,[fx,room],{},true,new AbortController().signal,0,voicePlan);
+   await p.load(book,[fx,room,{id:'end',kind:'music',at:0,until:3}],{},true,new AbortController().signal,0,voicePlan);
    await nextTask();
-   const first=p.ranges.get(fx),bed=p.loops.ambient;
+   const first=p.ranges.get(fx),bed=p.loops.ambient,music=p.loops.music;
    p.ac.currentTime=1.1;p.tick();assert.ok(p.entering);
-   assert.ok(first.src.until>1);assert.ok(bed.src.until>1);
+   assert.ok(first.src.until>1);assert.ok(bed.src.until>1);assert.ok(music.src.until>1);
    assert.equal(p.ranges.size,0);assert.deepEqual(p.loops,{});
    p.ac.currentTime=100;p.tick();assert.equal(p.ranges.size,0);
    resume();await nextTask();p.tick();
@@ -435,3 +435,47 @@ test('下一段合成未完成时不反复播放上一段的动作，恢复后�
    p.ac.currentTime=100.8;p.tick();assert.ok(second.src.until>100);assert.equal(p.ranges.size,0);
  }finally{p.interrupt()}
 });
+
+for(const slow of ['配音','素材']){
+ test('等下一段'+slow+'时只保留未到终点的配乐，延迟动作、两层环境和等待标记都不能串入',async t=>{
+   const p=harness(),book=story(['起步。','走到窗边。']);
+   let finish,n=0;
+   const pending=new Promise(resolve=>finish=resolve);
+   t.mock.method(globalThis,'fetch',async()=>{
+     if(++n===2&&slow==='配音')await pending;
+     return speechData();
+   });
+   try{
+     await p.unlock();
+     p.ac.decodeAudioData=async()=>({id:'voice',duration:1});
+     p.bank.resolve=async item=>{
+       if(item.id==='window'&&slow==='素材')await pending;
+       return {item,buffer:{id:item.id,duration:item.kind==='fx'&&!item.until?60:.25},offset:0,scale:1};
+     };
+     const plan=[{kind:'music',id:'music',at:0},
+       {kind:'ambient',id:'street',at:0},{kind:'ambient',id:'rain',at:0,layer:2,until:7},
+       {kind:'fx',id:'jingle',at:0,wait:true},{kind:'fx',id:'late',at:0,delay:3},
+       {kind:'fx',id:'breath',at:0,until:3},{kind:'fx',id:'steps',at:0,until:6},
+       {kind:'fx',id:'window',at:3}];
+     await p.load(book,plan,{},true,new AbortController().signal,0,voicePlan);
+     await nextTask();
+     const music=p.loops.music,old=p.ac.log.filter(s=>!['music','voice'].includes(s.buffer.id));
+     assert.equal(old.length,6);
+     p.ac.currentTime=1.05;p.tick();
+     assert.equal(p.entering,true);
+     assert.deepEqual(Object.keys(p.loops),['music']);
+     assert.equal(p.fx.size,0);assert.equal(p.ranges.size,0);
+     assert.ok(old.every(s=>s.until<2));
+     assert.ok(old.find(s=>s.buffer.id==='late').until<=1.05);
+     p.ac.currentTime=90;p.tick();p.pause();await p.resume();p.tick();
+     assert.equal(p.position,3);assert.equal(p.ac.log.length,8);
+     assert.equal(music.src.until,undefined);
+     finish();await nextTask();p.tick();p.tick();
+     assert.equal(p.loops.music,music);
+     assert.deepEqual(p.ac.log.slice(8).map(s=>s.buffer.id).sort(),['rain','steps','street','voice','window']);
+     p.ac.currentTime=90.65;p.tick();assert.equal(p.ranges.size,0);
+     p.ac.currentTime=91.1;p.tick();assert.equal(p.state,'ended');
+     assert.deepEqual(p.loops,{});assert.equal(p.fx.size,0);assert.ok(music.src.until>91);
+   }finally{finish();p.interrupt()}
+ });
+}
