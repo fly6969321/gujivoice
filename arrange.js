@@ -1,6 +1,6 @@
 import {validTraits} from './fit.js';
 import {matchAsset} from './assets.js';
-import {channels,clamp,lengthOf,queryText} from './score.js';
+import {actionEnd,channels,clamp,lengthOf,queryText} from './score.js';
 import {attributes,directions,rooms} from './acoustics.js';
 
 function anchor(book,word,line,from=0){
@@ -69,14 +69,14 @@ export function normalizeCue(raw,book,assets,online){
  const cue={kind,id,line,at,q,pan:clamp(raw.pan,-1,1,0),...attributes(raw)};
  if(Number.isInteger(raw.anchorLength)&&raw.anchorLength>0)cue.anchorLength=Math.min(raw.anchorLength,book.total-at);
  if(net&&validTraits(raw.traits))cue.traits=validTraits(raw.traits);
- if(!stop&&kind!=='fx'&&(raw.until!=null||raw.endLine!=null)){
-   const until=raw.until!=null?Number(raw.until):book.rows[Number(raw.endLine)-1]?.end;
+ if(!stop&&(raw.until!=null||raw.endLine!=null||kind==='fx'&&raw.endWord)){
+   const until=raw.until!=null?Number(raw.until):kind==='fx'?actionEnd(book,raw,at):book.rows[Number(raw.endLine)-1]?.end;
    if(!Number.isInteger(until)||until<=at||until>book.total)throw Error('结束位置应在触发位置之后，且不能超过本楼');
    cue.until=until;
+   delete cue.wait;delete cue.delay;
  }
- if(kind==='fx'&&raw.seconds>0)cue.seconds=clamp(raw.seconds,.1,600);
+ if(kind==='fx'&&!cue.until&&raw.seconds>0&&Number.isFinite(+raw.seconds))cue.seconds=+raw.seconds;
  if(kind==='fx'&&raw.startSec!=null&&Number.isFinite(+raw.startSec)&&+raw.startSec>=0)cue.startSec=+raw.startSec;
- if(id==='knock'&&raw.seconds>0)cue.seconds=clamp(raw.seconds,.05,4);
  if(raw.away&&!cue.spatial)cue.spatial='away';
  if(raw.matched&&typeof raw.matched==='string')cue.matched=raw.matched;
  return cue;

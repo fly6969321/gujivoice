@@ -3715,3 +3715,78 @@ test('手机震动音随读、试听和重播正常发声，旧设置不再操�
  await play('redo',3);
  assert.deepEqual(await page.evaluate(()=>pulses),[]);
 }));
+
+test('持续动作从副 API 到正文跨段循环，显示真实字位，旧楼重播复用范围',()=>withPanel(async(page,el)=>{
+ const {voices}=await startVoiceSession(page,el,{initial:false,auto:false});
+ const text=['脚步响起。','穿过长廊。','走到门前。','停了下来。'];
+ const prompts=[];
+ await page.evaluate(rows=>{
+   SillyTavern.getContext().chat[0].mes=rows.join('\n');
+   document.querySelector('.mes_text').innerHTML=rows.map(s=>'<p>'+s+'</p>').join('');
+   window.effects=[];
+   const start=AudioBufferSourceNode.prototype.start,stop=AudioBufferSourceNode.prototype.stop;
+   AudioBufferSourceNode.prototype.start=function(...args){
+     if(this.loop)effects.push({n:args.length,start:this.context.currentTime,at:GujiGramophone.getProgress().position});
+     return start.apply(this,args);
+   };
+   AudioBufferSourceNode.prototype.stop=function(...args){
+     if(this.loop)Object.assign(effects.at(-1),{stop:this.context.currentTime,until:GujiGramophone.getProgress().position});
+     return stop.apply(this,args);
+   };
+ },text);
+ await page.route('https://relay.test/**',r=>{
+   if(r.request().method()==='OPTIONS')return r.fallback();
+   const [system,data]=r.request().postDataJSON().messages;
+   prompts.push(system.content);
+   const [{id}]=JSON.parse(data.content).available;
+   const cues=[{id,kind:'fx',line:1,word:'脚步',endLine:3,endWord:'门前',seconds:.2,wait:true}];
+   return r.fulfill({headers:{'access-control-allow-origin':'*'},json:{content:JSON.stringify({cues,voices:[]})}});
+ });
+ await el('orb').tap();await page.locator('[data-tab=sounds]').tap();
+ const items=[{kind:'fx',name:'脚步',url:'https://guji.test/audio/steps.wav'}];
+ await el('packInput').setInputFiles({name:'test.json',mimeType:'application/json',
+    buffer:Buffer.from(JSON.stringify({format:'guji-library-1',items}))});
+ await el('packLink').tap();await el('packStatus').filter({hasText:'新增 1'}).waitFor();
+ await page.locator('[data-tab=player]').tap();
+ for(const count of [1,2]){
+   await el('play').tap();
+   await page.waitForFunction(()=>GujiGramophone.getProgress().state==='ended',null,{timeout:10000});
+   const effects=await page.evaluate(()=>window.effects);
+   assert.equal(effects.length,count);
+   const last=effects.at(-1);
+   assert.equal(last.n,2);assert.equal(last.at,0);
+   assert.ok(last.until>=14&&last.until<=15,JSON.stringify(last));
+   assert.ok(last.stop-last.start>2.6,JSON.stringify(last));
+   await el('orb').tap();
+   assert.match(await el('list').textContent(),/第 1–14 字.*约 2.8 秒.*持续/);
+ }
+ assert.equal(prompts.length,1);assert.match(prompts[0],/endWord/);
+ assert.equal(voices.length,4);
+ await el('list').getByText('试听',{exact:true}).first().tap();
+ await page.waitForFunction(()=>effects.length===3);
+ assert.equal(await page.evaluate(()=>effects.at(-1).n),3);
+}));
+
+test('无循环标记的短音频在六路重叠下无缺口，过终点后静音',()=>withPanel(async page=>{
+ const result=await page.evaluate(async()=>{
+   const {Player,keyOf}=await import('/player.js');
+   const rate=48000,ac=new OfflineAudioContext(1,rate*4,rate);
+   const p=new Player({fxIn:0,fxOut:0},null,()=>{});
+   p.ac=ac;p.buses.fx=ac.destination;
+   const buffer=ac.createBuffer(1,rate/4,rate);
+   buffer.getChannelData(0).fill(.05,rate/8);
+   for(let i=0;i<6;i++){
+     const c={at:0,kind:'fx',id:'sample'+i,until:i<4?2:3};
+     p.cues.push(c);
+     p.clips.set(keyOf(c),{item:{loop:false},buffer,scale:1,offset:.125});
+   }
+   p.syncLoops(0);
+   const first=ac.suspend(2),second=ac.suspend(3),done=ac.startRendering();
+   await first;p.syncLoops(2);await ac.resume();
+   await second;p.syncLoops(3);await ac.resume();
+   const data=(await done).getChannelData(0);
+   const check=(start,end,v)=>data.slice(rate*start,rate*end).every(x=>Math.abs(x-v)<1e-5);
+   return [check(0,1.99,.3),check(2.01,2.99,.1),check(3.01,4,0)];
+ });
+ assert.deepEqual(result,[true,true,true]);
+}));

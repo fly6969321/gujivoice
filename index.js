@@ -20,7 +20,7 @@ import {extras,flags,texts,bindPreferences} from './preferences.js';
 import {bindReadingGestures} from './gestures.js';
 import {Reader,readFloor,pointInFloor,maskStory,omit} from './reader.js';
 import {rolePlan,soundPlan,timingPlan,secondsLabel,rangeLabel} from './timeline.js';
-import {Player,keyOf,clipReport} from './player.js';
+import {Player,keyOf,clipReport,setActionLoop} from './player.js';
 
 const context=()=>globalThis.SillyTavern?.getContext?.();
 const moduleName='gujiGramophone';
@@ -368,7 +368,7 @@ function init(){
      $('cast').textContent=[count?'旁白 '+count+' 句':'',spoken?'台词 '+spoken+' 句':'',inner?'心声 '+inner+' 句':''].filter(Boolean).join(' · ');
    }
    if(!sounds.length)l.textContent='本楼暂无配乐或音效';
-   for(const {cue,range,duration,anchor} of timingPlan(total,cfg.speed,lines,view.durations,sounds,lookup)){
+   for(const {cue,range,duration,anchor,spanSeconds} of timingPlan(total,cfg.speed,lines,view.durations,sounds,lookup)){
      const {report,item}=lookup(cue);
      const val=live&&player.clips.get(keyOf(cue));
      const error=val?.error||report?.error;
@@ -376,12 +376,13 @@ function init(){
      const kind=channels[cue.kind];
      const state=error||(report?.fallback?'已替补 · '+report.source:
        cue.id==='net'&&!report?.name?(val?'正在选音':'待选音'):'');
-     const note=[range,duration,cue.delay?'延迟 '+secondsLabel(cue.delay):''].filter(Boolean).join(' · ');
+     const note=[range,duration,spanSeconds?'持续':cue.delay?'延迟 '+secondsLabel(cue.delay):''].filter(Boolean).join(' · ');
      const extra=[cue.continued?'承接上楼':anchor?'「'+anchor+'」':'',state,
+       cue.endUnresolved?'结束词未定位，按单次播放':'',
        cue.skipped&&!error?'已错过触发字':''].filter(Boolean).join(' · ');
      const ops=[];
      if(active?.id===id&&(live||active.pendingReplay)&&player.state!=='loading'){
-       ops.push([error?'重试试听':'试听',()=>previewCue(cue)],['第 '+cue.line+' 段',()=>live?jump(cue.at):start(id,false,false,cue.at)]);
+       ops.push([error?'重试试听':'试听',()=>previewCue(cue,spanSeconds)],['第 '+cue.line+' 段',()=>live?jump(cue.at):start(id,false,false,cue.at)]);
      }
      row(l,kind+' · '+name,note+(extra?'\n'+extra:''),ops);
    }
@@ -973,7 +974,7 @@ function init(){
    if(item.link&&!item.trim)lastHeard={ref:item.ref,bytes:clip.bytes};
    say('试听中 · '+item.name);
  }
- async function previewCue(cue){
+ async function previewCue(cue,spanSeconds){
    if(cue.id==='stop')throw Error('淡出指令没有试听音频');
    const signal=audition();say('正在准备带效果的试听…');
    const key=keyOf(cue),existing=player.clips.get(key);
@@ -985,9 +986,10 @@ function init(){
      timeline();
    }
    const ac=previewCtx,src=ac.createBufferSource(),start=ac.currentTime+(cue.delay||0);
-   const seconds=Math.min(cue.seconds||12,clip.buffer.duration-clip.offset);
+   const seconds=spanSeconds??Math.min(cue.seconds||12,clip.buffer.duration-clip.offset);
    const graph=route(ac,src,previewOutput(cue.kind),cue,cfg,start,seconds);
    src.buffer=clip.buffer;preview=src;
+   if(spanSeconds)setActionLoop(src,clip);
    cueEnvelope(graph.vol.gain,clip.scale,cfg,cue.kind,start,seconds);
    src.onended=()=>{graph.disconnect(preview!==src);if(preview===src){preview=null;say('试听结束')}};
    src.start(start,clip.offset,seconds);say('效果试听 · '+clip.item.name);

@@ -1,5 +1,6 @@
 import {analyzeLevel} from './levels.js';
 import {oneClap} from './fit.js';
+import {sustained} from './score.js';
 
 // Per-event edit decisions never modify a recording in the library.
 // Use 20 ms energy frames for activity, with a quieter lead-in for transients.
@@ -88,7 +89,7 @@ function isolatedHit(buffer){
  hits.set(buffer,best);
  return best;
 }
-const automatic=cue=>cue.id==='net'&&cue.kind==='fx'&&cue.startSec==null;
+const automatic=cue=>cue.id==='net'&&cue.kind==='fx'&&!sustained(cue)&&cue.startSec==null;
 export function checkTransient(cue,clip){
  return !automatic(cue)||!oneClap(cue.q)||!clip.buffer?.getChannelData||!!isolatedHit(clip.buffer);
 }
@@ -96,6 +97,22 @@ export function checkTransient(cue,clip){
 export function excerpt(cue,clip,ac){
  if(cue.kind!=='fx'||!clip.buffer?.getChannelData)return clip;
  const {buffer,item}=clip,full=buffer.duration;
+ // Keep the entire take for a character range, including local and remote
+ // recordings without a preset. Never repeat long trailing digital silence.
+ if(sustained(cue)){
+   const offset=cue.startSec??clip.offset??0;
+   if(offset>=full)throw Error('截取起点超过声音时长');
+   if(item.trim)return {...clip,offset};
+   let last=Math.floor(offset*buffer.sampleRate);
+   for(let ch=0;ch<buffer.numberOfChannels;ch++){
+     const data=buffer.getChannelData(ch);
+     let end=data.length;
+     while(end>last&&Math.abs(data[end-1])<.0001)end--;
+     last=Math.max(last,end);
+   }
+   const loopEnd=Math.min(full,last/buffer.sampleRate+.025);
+   return {...clip,offset,loopEnd};
+ }
  if(item.trim&&cue.startSec==null)return clip;
  const single=/clap\b|single knock|snap|click|slam|拍手|击掌|单次/i.test(cue.q||item.name);
  let seconds=cue.seconds||(item.preset?(cue.wait?18:12):item.source||full>18?(single?1.1:5):full);

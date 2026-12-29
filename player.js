@@ -2,11 +2,18 @@ import {within} from './deadline.js';
 import {Narration} from './narration.js';
 import {soundKey} from './fit.js';
 import {route,timing,mixOutput,fadeGain,fadeOut,cueEnvelope} from './acoustics.js';
-import {finalBeds,clamp} from './score.js';
+import {finalBeds,clamp,sustained} from './score.js';
+const covers=(c,pos)=>sustained(c)&&c.at<=pos&&pos<c.until;
 export const keyOf=c=>{
  const key=c.id==='net'?soundKey(c):c.id;
+ if(sustained(c))return key+'|span|'+(c.startSec??'auto');
  return c.kind==='fx'&&(c.startSec!=null||c.seconds)?key+'|'+(c.startSec??'auto')+'|'+(c.seconds??'auto'):key;
 };
+export function setActionLoop(src,clip){
+ src.loop=true;
+ src.loopStart=clip.offset??0;
+ if(clip.loopEnd>src.loopStart)src.loopEnd=clip.loopEnd;
+}
 // Use the same trimmed length for playback and for the floor plan, even
 // after the decoded buffer has left the two-paragraph preload window.
 function playbackLength(c,clip,loop){
@@ -17,12 +24,12 @@ function playbackLength(c,clip,loop){
 }
 export function clipReport(c,clip){
  return {name:clip.item?.name,source:clip.source||clip.item?.source,fallback:clip.fallback,startSec:clip.startSec,
-   seconds:c.kind==='fx'?playbackLength(c,clip,false):undefined};
+   seconds:c.kind==='fx'&&!sustained(c)?playbackLength(c,clip,false):undefined};
 }
 export class Player{
  constructor(cfg,bank,paint){
    this.cfg=cfg;this.bank=bank;this.paint=paint;
-   this.loops={};this.fx=new Set();this.buses={};this.clips=new Map();this.reports=new Map();this.cues=[];this.startState={};
+   this.loops={};this.fx=new Set();this.ranges=new Map();this.buses={};this.clips=new Map();this.reports=new Map();this.cues=[];this.startState={};
    this.seekVersion=0;this.position=0;this.state='idle';this.hold=false;this.duck=1;this.waitUntil=0;
  }
  async unlock(signal){
@@ -57,19 +64,20 @@ export class Player{
  }
  source(c,clip,loop){
    const a=this.ac,src=a.createBufferSource(),bus=c.kind;
-   const packFx=!loop&&clip.item?.preset;
-   // Loopable actions are short, bounded cues. A one-shot never repeats.
+   const span=sustained(c),packFx=!loop&&clip.item?.preset;
+   // Legacy seconds-only cues retain their preset behaviour. An anchored
+   // action has no scheduled duration; the reader releases it at c.until.
    const repeat=packFx&&clip.item.loop;
    const duration=clip.buffer.duration-clip.offset||3;
-   const len=playbackLength(c,clip,loop);
-   src.buffer=clip.buffer;src.loop=loop||!!(repeat&&len>duration);
-   if(src.loop&&!loop)src.loopStart=clip.offset;
-   const start=a.currentTime+(loop?0:c.delay||0);
+   const len=span?Infinity:playbackLength(c,clip,loop);
+   src.buffer=clip.buffer;src.loop=loop;
+   if(span||repeat&&len>duration)setActionLoop(src,clip);
+   const start=a.currentTime+(loop||span?0:c.delay||0);
    const {vol,pan,disconnect}=route(a,src,this.buses[bus],c,this.cfg,start,len);
    cueEnvelope(vol.gain,clip.scale,this.cfg,bus,start,loop?Infinity:len);
    const item={c,clip,vol,src,pan,ends:start+len};
    src.onended=()=>{this.fx.delete(item);disconnect(item.stopped)};
-   if(!loop&&(c.seconds||packFx))src.start(start,clip.offset,len);
+   if(!loop&&!span&&(c.seconds||packFx))src.start(start,clip.offset,len);
    else src.start(start,clip.offset);
    return item;
  }
@@ -80,7 +88,7 @@ export class Player{
    fadeGain(item.vol.gain,0,now,seconds);
    item.src.stop(now+seconds+.015);
  }
- releaseBed(item){
+ releaseLoop(item){
    const {kind}=item.c,gain=item.vol.gain,now=this.ac.currentTime;
    const seconds=timing(this.cfg,kind+'Out'),level=gain.value;
    gain.cancelScheduledValues(now);
@@ -90,6 +98,8 @@ export class Player{
  }
  silenceFx(){
    for(const v of this.fx)this.stopItem(v,.055);
+   for(const v of this.ranges.values())this.stopItem(v,.055);
+   this.ranges.clear();
    this.fx.clear();this.waitUntil=0;this.deferredAt=null;this.resumeAt=null;this.seekVersion++;this.seeking=null;
  }
  syncLoops(pos=this.position){
@@ -102,8 +112,24 @@ export class Player{
        continue;
      }
      const clip=key&&this.clips.get(key);
-     if(prev){this.releaseBed(prev);delete this.loops[kind]}
+     if(prev){this.releaseLoop(prev);delete this.loops[kind]}
      if(clip?.buffer)this.loops[kind]=this.source(c,clip,true);
+   }
+   this.syncActions(pos);
+ }
+ // Key by cue, not asset: overlapping ranges can share decoded audio
+ // while having independent end positions, placement and fades.
+ syncActions(pos,allowStart=true){
+   for(const [cue,item] of this.ranges){
+     if(covers(cue,pos))continue;
+     this.releaseLoop(item);this.ranges.delete(cue);
+   }
+   if(!allowStart)return;
+   for(const cue of this.cues){
+     if(!covers(cue,pos)||this.ranges.has(cue))continue;
+     if(cue.at===pos&&this.speech?.awaitingStart(pos))continue;
+     const clip=this.clips.get(keyOf(cue));
+     if(clip?.buffer)this.ranges.set(cue,this.source(cue,clip,false));
    }
  }
  get readingSpeed(){return this.speech?.speed||this.cfg.speed}
@@ -112,6 +138,7 @@ export class Player{
    // Keep distant network lookups out of the way of early retries.
    const speed=this.readingSpeed,horizon=Math.max(speed*.55,30);
    const list=wanted.concat(this.cues.filter(c=>{
+     if(covers(c,pos))return true;
      if(end!=null)return c.id!=='stop'&&c.at>=pos&&c.at<end;
      const ahead=c.id.startsWith('ref-')?Math.max(18,speed*.32):c.id==='net'?horizon:Math.max(horizon,160);
      return c.id!=='stop'&&c.at>=pos&&c.at<=pos+ahead;
@@ -138,7 +165,7 @@ export class Player{
        this.clips.set(k,clip);
        // Keep the result after large decoded buffers leave the preload window.
        this.reports.set(k,clipReport(cue,clip));
-       if(this.state==='playing'&&!this.block&&cue.kind!=='fx')this.syncLoops();
+       if(this.state==='playing'&&!this.block&&(cue.kind!=='fx'||sustained(cue)))this.syncLoops();
        this.paint('clip');
      }).catch(e=>{
        if(signal.aborted||this.clips.get(k)!==pending)return;
@@ -165,7 +192,7 @@ export class Player{
    const update=()=>{if(valid()&&this.block===block)this.paint('buffer')};
    this.preload(this.position,current,row.end);
    const list=Object.values(finalBeds(this.cues,this.startState,from))
-     .concat(this.cues.filter(c=>c.id!=='stop'&&c.at>=from&&c.at<row.end));
+     .concat(this.cues.filter(c=>c.id!=='stop'&&c.at<row.end&&(c.at>=from||covers(c,from))));
    const keys=[...new Set(list.map(keyOf))];
    block.sounds=keys.length;
    const clips=keys.map(key=>Promise.resolve(this.clips.get(key)?.ready).then(()=>{block.loaded++;update()}));
@@ -210,7 +237,7 @@ export class Player{
    this.paint('load');
    if(this.block)await this.block.job;
    else{
-     const early=[...Object.values(finalBeds(cues,previous,this.position)),...cues.filter(c=>c.at>=this.position&&c.at<this.position+Math.max(4,this.cfg.speed/15))];
+     const early=[...Object.values(finalBeds(cues,previous,this.position)),...cues.filter(c=>covers(c,this.position)||c.at>=this.position&&c.at<this.position+Math.max(4,this.cfg.speed/15))];
      const timeoutMs=early.some(c=>c.id==='net'||c.id.startsWith('ref-'))?5200:2400;
      let timeout;
      try{
@@ -238,9 +265,6 @@ export class Player{
  }
  playEffect(c,clip){
    delete c.skipped;
-   if(this.fx.size>=4){
-     const first=this.fx.values().next().value;this.stopItem(first,.07);this.fx.delete(first);
-   }
    const item=this.source(c,clip,false);
    this.fx.add(item);
    if(c.wait&&!this.speech?.playing&&Number.isFinite(item.ends))this.waitUntil=Math.max(this.waitUntil,item.ends);
@@ -249,7 +273,7 @@ export class Player{
    if(this.deferredAt===start)start--;
    this.deferredAt=null;
    for(const c of this.cues){
-     if(c.kind!=='fx'||c.at<=start||c.at>end)continue;
+     if(c.kind!=='fx'||sustained(c)||c.at<=start||c.at>end)continue;
      if(c.at===end&&this.speech?.awaitingStart(end)){this.deferredAt=end;continue}
      const key=keyOf(c),clip=this.clips.get(key);
      if(end-c.at>this.readingSpeed/100){c.skipped=true;continue}
@@ -286,7 +310,7 @@ export class Player{
    const delta=Math.max(0,now-Math.max(this.waitUntil,this.last));this.waitUntil=0;this.last=now;
    const natural=Math.min(this.book.total,old+delta*this.cfg.speed/60);
    const next=this.speech?.advance(old,natural,now)??natural;
-   const blocking=!this.speech?.playing&&this.cues.find(c=>c.kind==='fx'&&c.wait&&c.at>old&&c.at<=next&&this.clips.get(keyOf(c))?.buffer);
+   const blocking=!this.speech?.playing&&this.cues.find(c=>c.kind==='fx'&&!sustained(c)&&c.wait&&c.at>old&&c.at<=next&&this.clips.get(keyOf(c))?.buffer);
    this.position=blocking?.at??next;
    // Fire before pruning the previous window. A tick often lands a fraction
    // of a character beyond an effect sitting exactly on the preload boundary.
@@ -296,7 +320,8 @@ export class Player{
      this.syncLoops(edge-1);this.fire(old,edge-1);
      this.position=edge;this.block=this.nextBlock;this.nextBlock=null;
      this.entering=!this.block.ready;
-     if(!this.entering)this.enterBlock();
+     if(this.entering)this.syncActions(edge,false);
+     else this.enterBlock();
      this.paint('buffer');return;
    }
    this.syncLoops();this.fire(old,this.position);
@@ -306,7 +331,7 @@ export class Player{
    if(this.position>=this.book.total){
     this.state='ended';clearInterval(this.timer);this.speech?.stop();
     if(!this.hold){
-      for(const v of Object.values(this.loops))this.releaseBed(v);
+      for(const v of Object.values(this.loops))this.releaseLoop(v);
       this.loops={};
     }
     this.paint('ended');return;

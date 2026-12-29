@@ -1,4 +1,5 @@
 import {configFor,splitSpeech} from './narration.js';
+import {sustained} from './score.js';
 
 export const secondsLabel=n=>Number(n.toFixed(2))+' 秒';
 export const rangeLabel=(at,end)=>'第 '+(at+1)+(end>at+1?'–'+end:'')+' 字';
@@ -20,7 +21,7 @@ export function soundPlan(book,plan,beds={}){
  const spans=[];
  for(let i=sounds.length-1;i>=0;i--){
    const cue=sounds[i],{at,kind}=cue;
-   let end;
+   let end=sustained(cue)?cue.until:undefined;
    if(kind!=='fx'){
      const key=track(cue);
      end=Math.min(ends[key]??book.total,cue.continued?book.total:cue.until??book.total);
@@ -46,7 +47,7 @@ export function timingPlan(total,speed,lines,durations,sounds,lookup){
  }
  const actions=new Map(),pauses=new Map();
  for(const {cue:c} of sounds){
-   if(c.kind!=='fx')continue;
+   if(c.kind!=='fx'||sustained(c))continue;
    const {report,item}=lookup(c);
    const raw=item?.duration;
    const file=raw>0?Math.max(0,raw-(c.startSec||0)):0;
@@ -69,7 +70,11 @@ export function timingPlan(total,speed,lines,durations,sounds,lookup){
  };
  return sounds.map(({cue:c,end,anchor})=>{
    const {at}=c;
-   if(c.kind!=='fx')return {cue:c,anchor,range:rangeLabel(at,end),duration:'约 '+secondsLabel(clock[end]-clock[at])};
+   if(c.kind!=='fx'||sustained(c)){
+     const spanSeconds=clock[end]-clock[at];
+     return {cue:c,anchor,range:rangeLabel(at,end),duration:'约 '+secondsLabel(spanSeconds),
+       ...(sustained(c)?{spanSeconds}:{})};
+   }
    const {seconds,blocking,known}=actions.get(c);
    const stop=seconds&&!blocking?endAt(at,seconds+(c.delay||0)):at+1;
    const range=seconds?rangeLabel(at,stop):'触发 '+rangeLabel(at,Math.min(total,at+(c.anchorLength||1)));

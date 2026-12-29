@@ -340,3 +340,52 @@ test('旁白超时保留完整提示和单独的说话人，随读继续',async 
    assert.ok(p.position>0);
  }finally{p.interrupt()}
 });
+
+test('五条以上单响不互相抢占，独立持续动作跟随变速、暂停、跳读与终止',async()=>{
+ const p=harness();
+ try{
+   await p.unlock();p.cfg.speed=60;
+   const book=story(['脚步响起，穿过长廊，停了下来。']);
+   const a={kind:'fx',id:'walk',line:1,at:0,until:9};
+   const b={...a,at:1,until:6};
+   const oneShots=Array.from({length:6},(_,i)=>({kind:'fx',id:'hit'+i,line:1,at:0}));
+   await p.load(book,[a,...oneShots,b],{},false,new AbortController().signal);
+   const first=p.ranges.get(a);
+   assert.ok(first.src.loop);assert.equal(p.fx.size,6);
+   assert.ok(p.ac.log.every(src=>src.until===undefined));
+   p.ac.currentTime=1;p.tick();
+   assert.equal(p.ranges.size,2);
+   const second=p.ranges.get(b);assert.notEqual(first.src,second.src);
+   p.pause();assert.equal(p.state,'paused');await p.resume();
+   p.cfg.speed=120;p.ac.currentTime=3.5;p.tick();
+   assert.equal(p.position,6);assert.equal(p.ranges.size,1);
+   assert.ok(second.src.until>3.5);assert.equal(first.src.until,undefined);
+   p.ac.currentTime=5;p.tick();assert.equal(p.position,9);assert.equal(p.ranges.size,0);
+   assert.ok(first.src.until>=5);
+   p.seek(4);assert.equal(p.ranges.size,2);assert.equal(p.fx.size,0);
+   p.seek(10);assert.equal(p.ranges.size,0);
+   p.seek(1,true);await nextTask();assert.equal(p.ranges.size,2);
+   p.interrupt();assert.equal(p.ranges.size,0);
+   assert.ok(p.ac.log.every(src=>src.until!=null));
+ }finally{p.interrupt()}
+});
+
+test('中途跳入、延迟加载和楼末接播时只在有效区间内循环，不受瞬时音追播窗口影响',async()=>{
+ const p=harness(),book=story(['走了很长一段路，经过街角。']);
+ let finish;
+ p.bank.resolve=async item=>new Promise(resolve=>finish=()=>resolve({item,buffer:{duration:.5},offset:0,scale:.5}));
+ try{
+   await p.unlock();p.cfg.speed=60;
+   const c={kind:'fx',id:'net',q:'footsteps',at:1,until:book.total};
+   await p.load(book,[{...c,at:6}],{},true,new AbortController().signal);
+   p.ac.currentTime=8;p.tick();assert.equal(p.ranges.size,0);
+   finish();await nextTask();
+   assert.equal(p.ranges.size,1);assert.equal(p.ac.log.length,1);
+   p.ac.currentTime=book.total;p.tick();
+   assert.equal(p.state,'ended');assert.equal(p.ranges.size,0);
+   assert.ok(p.ac.log[0].until>=book.total);
+   const job=p.load(book,[c],{},false,new AbortController().signal,5);
+   finish();await job;assert.equal(p.ranges.size,1);assert.equal(p.position,5);
+   p.interrupt();
+ }finally{p.interrupt()}
+});
