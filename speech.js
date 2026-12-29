@@ -208,14 +208,19 @@ function httpError(provider,status,model){
    return Error('Fish Audio · '+model+' · HTTP 402 · '+hint);
  }
  const hint=({400:'检查音色与请求参数',401:'检查密钥',402:'检查账户余额',403:'检查密钥与音色权限',429:'请求过多或额度不足'})[status];
- return Error(providerName(provider,model)+' HTTP '+status+(hint?' · '+hint:''));
+ return Object.assign(Error(providerName(provider,model)+' HTTP '+status+(hint?' · '+hint:'')),{status});
 }
 function decodeBase64(str){
  const bytes=atob(str.replace(/^data:audio\/[^,]+,/,''));
  return Uint8Array.from(bytes,c=>c.charCodeAt(0));
 }
 export async function audioBytes(provider,res,model){
- if(!res.ok)throw httpError(provider,res.status,model);
+ if(!res.ok){
+   const error=httpError(provider,res.status,model);
+   const retry=res.status===429&&res.headers?.get('Retry-After');
+   if(retry)error.retryAfter=/^\d+$/.test(retry)?Number(retry)*1000:Date.parse(retry)-Date.now();
+   throw error;
+ }
  const type=res.headers.get('content-type')||'';
  if(/^audio\//i.test(type)||provider==='fish'&&!/json|^text\//i.test(type)){
    const buf=await res.arrayBuffer();

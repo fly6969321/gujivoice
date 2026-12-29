@@ -1010,9 +1010,15 @@ test('关闭的声道不重播，新增声道等重新提取才合成',()=>withP
  await setup();await el('dialogueService').selectOption('mimo');
  await play();
  assert.equal(voices.length,1);assert.equal(plans.length,1);
+ // At 10 chars/min the silent narrator text is still on screen when both
+ // dialogue recordings should already be back.
+ const replies=['白桦','苏打'].map(voice=>page.waitForResponse(r=>r.url().includes('api.xiaomimimo.com')&&
+   r.request().method()==='POST'&&r.request().postDataJSON().audio.voice===voice));
  await el('orb').tap();await el('fresh').tap();
  await page.waitForFunction(()=>GujiGramophone.getProgress().state==='playing');
- assert.deepEqual(voices.slice(1),[['白桦','第一句。'],['苏打','还有一句。']]);
+ await Promise.all(replies);
+ assert.equal(voices.length,3);
+ assert.deepEqual(new Map(voices.slice(1)),new Map([['白桦','第一句。'],['苏打','还有一句。']]));
  assert.equal(await el('cast').textContent(),'台词 2 句');
  await setup();await el('voiceOn').uncheck();await play();
  assert.equal(voices.length,3);assert.equal(await el('cast').textContent(),'');assert.equal(plans.length,2);
@@ -1043,7 +1049,8 @@ test('旧版仅音色表恢复台词服务，按本卡规则选音色，未匹�
    await page.locator('[data-tab=player]').tap();await el('play').tap();
    await page.waitForFunction(()=>GujiGramophone.getProgress().state==='playing');
  };
- await play();
+ const line=page.waitForResponse(r=>r.url().includes('api.xiaomimimo.com')&&r.request().method()==='POST');
+ await play();await line;
  assert.equal(plans[0].cast.rules,'未绑定的人物用白桦');
  assert.deepEqual(voices,[['白桦','有音色。']]);
  await setup();await el('dialogueService').selectOption('');
@@ -1119,9 +1126,9 @@ test('语音下载跨过五十秒后切回前台，继续等原请求并播放�
  await page.evaluate(()=>{
    const orig=window.fetch;
    window.fetch=async(url,opts)=>{
-     const res=await orig(url,opts);
-     if(!String(url).startsWith('https://api.xiaomimimo.com'))return res;
+     if(!String(url).startsWith('https://api.xiaomimimo.com'))return orig(url,opts);
      window.fetch=orig;
+     const res=await orig(url,opts);
      const read=res.arrayBuffer.bind(res);
      res.arrayBuffer=()=>{
        window.waitingSpeech=opts.signal;
@@ -1148,23 +1155,23 @@ test('语音下载跨过五十秒后切回前台，继续等原请求并播放�
  assert.doesNotMatch(await el('notice').textContent(),/超时/);
 }));
 
-test('电台总开关中止正在合成的首句，清空排队楼层，重新开启不补播',()=>withPanel(async(page,el)=>{
+test('电台总开关中止全部并行合成，清空排队楼层，重新开启不补播',()=>withPanel(async(page,el)=>{
  const {plans,voices}=await startVoiceSession(page,el,{initial:false});
  await page.evaluate(()=>{
    const orig=window.fetch;
    window.fetch=(url,opts)=>{
      if(!String(url).startsWith('https://api.xiaomimimo.com'))return orig(url,opts);
-     window.fetch=orig;window.firstSpeech=opts.signal;
-     return new Promise(done=>window.releaseSpeech=()=>done(new Response('late')));
+     (window.inFlight??=[]).push(opts.signal);
+     return new Promise(done=>(window.completeLate??=[]).push(()=>done(new Response('late'))));
    };
    reply('雨停了。“第一楼。”');
  });
- await page.waitForFunction(()=>!!window.firstSpeech);
+ await page.waitForFunction(()=>window.inFlight?.length>=2);
  await el('orb').tap();await page.locator('[data-tab=settings]').tap();
  await page.evaluate(()=>reply('“排队的第二楼。”'));
  await el('enabled').uncheck();
- assert.ok(await page.evaluate(()=>firstSpeech.aborted));
- await page.evaluate(()=>releaseSpeech());
+ assert.ok(await page.evaluate(()=>inFlight.every(s=>s.aborted)));
+ await page.evaluate(()=>completeLate.forEach(fn=>fn()));
  await el('enabled').check();
  await page.evaluate(()=>hooks.CHARACTER_MESSAGE_RENDERED(2));
  await page.waitForTimeout(600);
@@ -1189,22 +1196,22 @@ test('电台总开关在流式回复中关闭再开启，迟到的结束和渲�
  assert.equal(plans.length,1);assert.deepEqual(voices,[['白桦','下一楼。']]);
 }));
 
-test('首句合成期间关闭随读配音会中止请求，不再预合成后续台词',()=>withPanel(async(page,el)=>{
+test('关闭随读配音会中止所有在途请求，不再预合成后续台词',()=>withPanel(async(page,el)=>{
  const {voices,plans}=await startVoiceSession(page,el,{initial:false,auto:false});
  await page.evaluate(()=>{
    const orig=window.fetch;
    window.fetch=(url,opts)=>{
      if(!String(url).startsWith('https://api.xiaomimimo.com'))return orig(url,opts);
-     window.fetch=orig;window.firstSpeech=opts.signal;
-     return new Promise(done=>window.releaseSpeech=()=>done(new Response('late')));
+     (window.inFlight??=[]).push(opts.signal);
+     return new Promise(done=>(window.completeLate??=[]).push(()=>done(new Response('late'))));
    };
  });
  await el('orb').tap();await el('play').tap();
- await page.waitForFunction(()=>!!window.firstSpeech);
+ await page.waitForFunction(()=>window.inFlight?.length>=2);
  await el('orb').tap();await page.locator('[data-tab=voices]').tap();
  await el('voiceOn').uncheck();
- assert.equal(await page.evaluate(()=>firstSpeech.aborted),true);
- await page.evaluate(()=>releaseSpeech());
+ assert.equal(await page.evaluate(()=>inFlight.every(s=>s.aborted)),true);
+ await page.evaluate(()=>completeLate.forEach(fn=>fn()));
  assert.equal(await page.evaluate(()=>GujiGramophone.getProgress().state),'idle');
  await page.locator('[data-tab=player]').tap();await el('play').tap();
  await page.waitForFunction(()=>GujiGramophone.getProgress().state==='playing');
@@ -1777,7 +1784,7 @@ test('手动播放受阻仍先提取，重新允许出声后不再请求副 API'
  assert.equal(plans.length,1);assert.deepEqual(voices,[['白桦','收到。']]);
 }));
 
-test('两段剧情只提取一次，第二段分角在首段播出后请求，按浏览器音频时钟无间隔排期',()=>withPanel(async(page,el)=>{
+test('两段剧情只提取一次，分角并行合成，按浏览器音频时钟无间隔排期',()=>withPanel(async(page,el)=>{
  await startVoiceSession(page,el,{initial:false,auto:false});
  const requests=[],plans=[];
  await page.evaluate(()=>{
@@ -1800,16 +1807,20 @@ test('两段剧情只提取一次，第二段分角在首段播出后请求，�
      return r.fulfill({headers,json:{choices:[{message:{content:JSON.stringify(output)}}]}});
    }
    requests.push([body.audio.voice,body.messages.at(-1).content,body.messages.find(v=>v.role==='user')?.content,await page.evaluate(()=>schedule.length)]);
-   if(requests.length===3)await page.waitForTimeout(180);
+   // Return the first line last. No line may play before it.
+   if(requests.length===3)await page.evaluate(()=>window.allRequested=true);
+   if(body.audio.voice==='茉莉')await page.waitForFunction(()=>window.allRequested);
    return r.fulfill({headers,contentType:'audio/wav',body:wav()});
  });
  await menuAction(page,el,'menuStart',1);
  await page.waitForFunction(()=>GujiGramophone.getProgress().state==='ended',null,{timeout:6500});
  assert.equal(plans.length,1);assert.equal(plans[0].paragraphs.length,2);
- assert.deepEqual(requests.map(([voice,text,,started])=>[voice,text,started]),[
-   ['茉莉','林舟说：',0],['白桦','慢点走。',0],['苏打','我知道。',2]
- ]);
- assert.match(requests[1][2],/低声，克制/);assert.match(requests[2][2],/调侃/);
+ assert.equal(requests.length,3);
+ const entries=new Map(requests.map(([voice,...rest])=>[voice,rest]));
+ assert.equal(entries.get('茉莉')[0],'林舟说：');
+ assert.equal(entries.get('白桦')[0],'慢点走。');assert.match(entries.get('白桦')[1],/低声，克制/);
+ assert.equal(entries.get('苏打')[0],'我知道。');assert.match(entries.get('苏打')[1],/调侃/);
+ assert.ok(requests.every(r=>r[3]===0));
  const times=await page.evaluate(()=>schedule);
  assert.equal(times.length,3);
  for(let i=1;i<times.length;i++){
@@ -2783,11 +2794,12 @@ test('接播等待时重提取只重做显示楼层，上一楼继续读且不�
 
 test('改稿后从正文菜单从头播放仍用旧录音，沿用本楼分角',()=>withPanel(async(page,el)=>{
  const {voices,plans}=await startVoiceSession(page,el,{auto:false});
+ await page.waitForFunction(()=>started.length===3);
  await el('orb').tap();await el('play').tap();await el('expandQueue').tap();
  await el('editorBody').locator('textarea').first().fill('改好的旁白。');
  await el('editorSave').tap();await el('editor').waitFor({state:'hidden'});
  await el('close').tap();await menuAction(page,el,'menuStart');
- await page.waitForFunction(()=>started.length>3);
+ await page.waitForFunction(()=>started.length>=6);
  assert.equal(voices.length,3);assert.equal(await page.evaluate(()=>started.length),6);
  assert.equal(plans.length,1);
 }));

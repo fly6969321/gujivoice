@@ -402,6 +402,15 @@ function init(){
  }
  function paint(why){
    const p=player,playing=p.state==='playing',total=p.book?.total||0,at=Math.floor(p.position);
+   // Opening the panel rebuilds the timeline. Avoid rebuilding every row
+   // on the audio path when several background requests finish together.
+   if((why==='speech'||why==='clip')&&$('layer').hidden){
+     if(view&&player.cues===view.result.plan){
+       if(player.speech)view.durations=player.speech.durations;
+       if(why==='clip')for(const [key,report] of player.reports)view.reports.set(key,report);
+     }
+     return;
+   }
    // A tap to resume can settle after the tab has already been hidden.
    if(why==='play'&&backgroundBlocked()){p.pause();return}
    if(why){

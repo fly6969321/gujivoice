@@ -17,7 +17,7 @@ export function setActionLoop(src,clip){
  if(clip.loopEnd>src.loopStart)src.loopEnd=clip.loopEnd;
 }
 // Use the same trimmed length for playback and for the floor plan, even
-// after the decoded buffer has left the two-paragraph preload window.
+// after the decoded buffer has left the playback window.
 function playbackLength(c,clip){
  const duration=clip.buffer.duration-(clip.offset??0);
  const cap=c.seconds||Infinity;
@@ -105,11 +105,10 @@ export class Player{
  }
  // Mobile browsers can delay the reader tick while Web Audio keeps looping.
  // Arm the two scene channels on the actual speech clock, never on a timer.
- // Music bypasses these gains. A ready next paragraph cancels the fade.
- guardScene(){
-   const b=this.block;
-   if(!b||this.nextBlock?.ready||b.endsAt!=null)return;
-   const end=this.speech.scheduledEnd(b.row.end);
+ // Music bypasses these gains. A ready next sentence cancels the fade.
+ guardScene(b){
+   if(b.endsAt!=null)return;
+   const end=this.speech.scheduledEnd(b.end);
    if(end==null)return;
    b.endsAt=end;
    for(const [kind,node] of Object.entries(this.scene)){
@@ -221,40 +220,72 @@ export class Player{
    if(b.sounds)counts.push('音效 '+b.loaded+'/'+b.sounds);
    return '第 '+b.row.line+' 段 · '+(counts.join(' · ')||'准备中');
  }
- // Only two paragraphs are retained. The next has its own barrier: a slow
- // download must not start its effects or speech on top of the current one.
- prepareBlock(from){
-   const row=this.book.rows.find(r=>r.end>from);
-   if(!row)return null;
-   const block={row,spoken:0,loaded:0,ready:false};
-   const current=this.signal,version=this.seekVersion;
+ // A block spans one spoken sentence or the unvoiced space before it.
+ // Start only what is due in this block. Other downloads can finish later.
+ get nextBlock(){return this.ahead?.[0]}
+ fillBlocks(){
+   let pos=this.ahead.at(-1)?.end??this.block?.end??this.position;
+   const fresh=[];
+   const rows=this.book.rows,first=rows.findIndex(row=>row.end>this.position);
+   if(first<0)return;
+   // Bound only decoded samples and sound downloads, never the synthesis queue.
+   const segments=this.speech.segments;
+   let r=first,i=this.speech.index;
+   while(this.ahead.length+fresh.length<6&&r<rows.length&&r<first+3){
+     const row=rows[r];
+     if(pos>=row.end){r++;continue}
+     while(i>=0&&i<segments.length&&segments[i].end<=pos)i++;
+     const line=segments[i];
+     const end=line?Math.min(row.end,line.start>pos?line.start:line.end):row.end;
+     fresh.push({row,from:pos,end,spoken:0,loaded:0,ready:false});
+     pos=end;
+   }
+   if(!fresh.length)return;
+   this.preload(this.position,this.signal,pos);
+   for(const b of fresh){
+     if(!this.block)this.block=b;else this.ahead.push(b);
+     this.prepareBlock(b);
+   }
+ }
+ prepareBlock(block){
+   const {from,end}=block,current=this.signal,version=this.seekVersion;
    const valid=()=>!current.aborted&&version===this.seekVersion;
    const update=()=>{if(valid()&&this.block===block)this.paint('buffer')};
-   this.preload(this.position,current,row.end);
    const list=Object.values(finalBeds(this.cues,this.startState,from))
-     .concat(this.cues.filter(c=>c.id!=='stop'&&c.at<row.end&&(c.at>=from||covers(c,from))));
+     .concat(this.cues.filter(c=>c.id!=='stop'&&c.at<end&&(c.at>=from||covers(c,from))));
    const keys=[...new Set(list.map(keyOf))];
    block.sounds=keys.length;
    const clips=keys.map(key=>Promise.resolve(this.clips.get(key)?.ready).then(()=>{block.loaded++;update()}));
-   const speech=this.speech.prepareRange(from,row.end,(done,total)=>{
+   const speech=this.speech.prepareRange(from,end,(done,total)=>{
      block.lines=total;block.spoken=done;update();
    });
    block.job=Promise.all([speech,...clips]).then(()=>{
      if(!valid())return;
      block.ready=true;
-     if(block===this.nextBlock&&this.block.endsAt!=null&&this.ac.currentTime<this.block.endsAt){
-       for(const node of Object.values(this.scene))node.gain.cancelScheduledValues(0);
-       this.block.endsAt=undefined;
-     }
-     this.speech.allowThrough(row.end);
+     this.scheduleReady();
      if(block.lines)this.paint('speech');
    });
-   // A seek/stop can cancel a look-ahead that nobody is awaiting yet.
    block.job.catch(e=>{if(valid())this.onError?.(e)});
-   return block;
+ }
+ // Out-of-order completions must not schedule speech across a missing line.
+ scheduleReady(){
+   let last=this.block;
+   if(!last?.ready)return;
+   for(const b of this.ahead){
+     if(!b.ready)break;
+     if(last.endsAt!=null){
+       if(this.ac.currentTime>=last.endsAt)break;
+       for(const node of Object.values(this.scene))node.gain.cancelScheduledValues(0);
+       last.endsAt=undefined;
+     }
+     last=b;
+   }
+   this.speech.allowThrough(last.end);
+   if(this.scene)this.guardScene(last);
  }
  enterBlock(){
    const b=this.block;
+   this.fillBlocks();
    this.last=this.ac.currentTime;
    if(!this.scene){
      this.scene={};
@@ -264,10 +295,9 @@ export class Player{
      }
    }
    this.speech.advance(this.position,this.position,this.last);
-   this.guardScene();
+   this.scheduleReady();
    this.syncLoops();
    if(!b.quiet)this.fire(this.position-1,this.position);
-   this.nextBlock=this.prepareBlock(b.row.end);
  }
  async load(book,cues,previous,hold,signal,offset=0,voice=null){
    this.interrupt(true);
@@ -284,7 +314,7 @@ export class Player{
        this.onVoiceError?.(this.voiceError,{speaker,detail});
      });
    }
-   if(this.speech?.segments.length)this.block=this.prepareBlock(this.position);
+   if(this.speech?.segments.length)this.fillBlocks();
    if(!this.block)this.preload(this.position,current);
    this.paint('load');
    if(this.block)await this.block.job;
@@ -365,18 +395,21 @@ export class Player{
    const natural=Math.min(this.book.total,old+delta*this.cfg.speed/60);
    const playing=this.speech?.playing;
    const next=this.speech?.advance(old,natural,now)??natural;
-   if(this.speech?.playing!==playing)this.guardScene();
+   if(this.block&&this.speech?.playing!==playing)this.scheduleReady();
    const blocking=!this.speech?.playing&&this.cues.find(c=>c.kind==='fx'&&!sustained(c)&&c.wait&&c.at>old&&c.at<=next&&this.clips.get(keyOf(c))?.buffer);
    this.position=blocking?.at??next;
    // Fire before pruning the previous window. A tick often lands a fraction
    // of a character beyond an effect sitting exactly on the preload boundary.
-   if(this.nextBlock&&this.position>=this.block.row.end){
-     const edge=this.block.row.end;
-     // Don't start the next paragraph or replay a missed last action in a gap.
+   if(this.nextBlock&&this.position>=this.block.end){
+     const edge=this.block.end;
+     // Don't start the next sentence or replay a missed last action in a gap.
      const gap=!this.nextBlock.ready||(this.block.endsAt!=null&&now>=this.block.endsAt);
      this.position=edge;
      if(gap)this.finishScene(true);
-     this.block=this.nextBlock;this.nextBlock=null;
+     // A delayed UI tick can skip the last word of a short sentence.
+     // Keep the boundary itself for enterBlock so its cue fires only once.
+     else if(this.block.row===this.nextBlock.row&&old<edge-1)this.fire(old,edge-1);
+     this.block=this.ahead.shift();
      this.entering=!this.block.ready;
      if(!this.entering)this.enterBlock();
      this.paint('buffer');return;
@@ -407,10 +440,10 @@ export class Player{
      delete cue.skipped;
      if(this.clips.get(key)?.error)this.clips.delete(key);
    }
-   this.nextBlock=null;
+   this.ahead=[];
    if(this.speech?.segments.length){
      this.finishScene(true);
-     this.block=this.prepareBlock(this.position);
+     this.block=null;this.fillBlocks();
      this.entering=!!this.block;
      if(this.block){
        this.block.quiet=!trigger;
@@ -450,7 +483,7 @@ export class Player{
  }
  interrupt(keep=false){
    clearInterval(this.timer);this.control?.abort();this.speech=null;this.silenceFx();
-   this.block=this.nextBlock=this.scene=null;this.entering=false;this.pendingStart=false;
+   this.block=this.scene=null;this.ahead=[];this.entering=false;this.pendingStart=false;
    this.clips.clear();this.reports.clear();
    for(const [kind,v] of Object.entries(this.loops)){
      if(keep&&kind==='music')continue;
