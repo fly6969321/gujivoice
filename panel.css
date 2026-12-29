@@ -263,6 +263,11 @@ input[type=color]{height:34px;cursor:pointer!important;padding:3px!important}
 .group-head button:before{content:"\203A";display:inline-block;margin-right:8px;font-size:16px;line-height:1}
 .group-head button[aria-expanded=true]:before{transform:rotate(90deg)}
 .group-body{max-height:42dvh;overflow:auto;padding-left:12px}
+.group-move{gap:6px;padding:3px 0 9px;border-bottom:1px solid var(--edge)}
+.group-move select{flex:1;min-width:0;font-size:13px;padding-left:8px}
+.group-move button{font-size:13px;padding:8px 10px}
+.group-move button:disabled{cursor:default}
+.group-move button:enabled{background:var(--accent);color:var(--on-accent)}
 #mine .library-item{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;padding:10px 0;color:var(--ink);overflow-wrap:anywhere}
 .library-item strong{font-weight:500;font-size:14px}
 .library-item .clip-ops{gap:6px;justify-content:flex-start}

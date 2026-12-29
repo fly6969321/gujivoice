@@ -70,11 +70,41 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
    div.append(fields,group);if(stored?.url)div.append(url);div.append(ops);return div;
  }
  const soundType=(item,group)=>item.kind==='fx'&&group===combinedGroup?'亲密音效':channels[item.kind];
+ function groupMover(source,groups,count){
+   const row=document.createElement('div'),select=document.createElement('select');
+   row.className='row group-move';
+   select.setAttribute('aria-label',groupLabel(source)+'移至分类');
+   for(const group of ['',...groups]){
+     if(group===source)continue;
+     const option=document.createElement('option');
+     option.value=group;option.textContent=group?groupLabel(group):'选择已有分类';
+     select.append(option);
+   }
+   const move=button('整组移动 · '+count,async()=>{
+     const target=select.value;
+     if(!target||busy)return;
+     if($('packInput').disabled)throw Error('请等素材导入完成');
+     const mine=$('mine');
+     lock(true);mine.inert=true;
+     try{
+       const moved=await bank.moveGroup(source,target);
+       openGroups.delete(source);
+       $('localQuery').value='';
+       change();
+       say('已移动 '+moved+' 条至「'+groupLabel(target)+'」');
+     }finally{mine.inert=false;lock(false)}
+   });
+   move.disabled=true;
+   select.onchange=()=>{move.disabled=!select.value};
+   row.append(select,move);
+   return row;
+ }
  function render(){
    const mine=$('mine'),q=$('localQuery').value.trim().toLowerCase();
-   const groups=new Map(),all=bank.visible,disabled=new Set(bank.cfg.disabledGroups||[]);
+   const groups=new Map(),counts=new Map(),all=bank.visible,disabled=new Set(bank.cfg.disabledGroups||[]);
    for(const item of all){
      const group=groupOf(item);
+     counts.set(group,(counts.get(group)||0)+1);
      if(q&&!(item.kind==='ambient'&&q==='环境声')){
        const label=groupLabel(group);
        if(![group,label,label.replace(/[ ·]/g,''),channels[item.kind],soundType(item,group),item.name,...(item.keys||[])].some(x=>x.toLowerCase().includes(q)))continue;
@@ -85,7 +115,10 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
    $('libraryCount').textContent='共 '+all.length+' 条 · 启用 '+bank.assets.length+' 条';
    mine.replaceChildren();
    if(!groups.size){mine.textContent=q?'没有匹配的素材':'暂无素材，点上方「导入素材」开始';return}
-   for(const [group,items] of [...groups].sort(([a],[b])=>Number(a.startsWith('其他'))-Number(b.startsWith('其他'))||a.localeCompare(b,'zh-Hans-CN'))){
+   const choices=[...counts.keys()].sort((a,b)=>Number(a.startsWith('其他'))-Number(b.startsWith('其他'))||a.localeCompare(b,'zh-Hans-CN'));
+   for(const group of choices){
+     const items=groups.get(group);
+     if(!items)continue;
      const block=document.createElement('section'),head=document.createElement('div'),body=document.createElement('div');
      const toggle=document.createElement('input'),title=document.createElement('button');
      block.className='sound-group';head.className='row group-head';body.className='group-body';
@@ -102,6 +135,7 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
      };
      toggle.onchange=()=>{setGroup(group,toggle.checked);change();say(label+(toggle.checked?' 已启用':' 已关闭，仍可试听'))};
      function fill(){
+       if(choices.length>1)body.append(groupMover(group,choices,counts.get(group)));
        for(const item of items.sort((a,b)=>a.name.localeCompare(b.name,'zh-Hans-CN',{numeric:true}))){
          const line=document.createElement('div'),name=document.createElement('strong'),meta=document.createElement('small');
          const ops=document.createElement('div'),use=document.createElement('input');

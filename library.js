@@ -16,8 +16,22 @@ function database(name){
    const db=await ready;
    return new Promise((resolve,reject)=>{
      const tx=db.transaction(store,method.startsWith('get')?'readonly':'readwrite');
-     const req=tx.objectStore(store)[method](...args);
-     tx.oncomplete=()=>resolve(req.result);
+     const table=tx.objectStore(store);
+     if(method==='updateMany'){
+       // Read and write in one transaction so a failed move can't split a group.
+       const read=table.getAll();
+       let changed;
+       read.onsuccess=()=>{
+         try{
+           changed=args[0](read.result);
+           for(const item of changed)table.put(item,item.id);
+         }catch(e){tx.abort();reject(e)}
+       };
+       tx.oncomplete=()=>resolve(changed);
+     }else{
+       const req=table[method](...args);
+       tx.oncomplete=()=>resolve(req.result);
+     }
      tx.onabort=()=>reject(tx.error);
    });
  };
@@ -346,6 +360,20 @@ export class Bank{
    }
    this.cfg.disabledGroups=[...disabled];
    return {matched,count};
+ }
+ async moveGroup(source,target){
+   if(!target||source===target)throw Error('请选择其他分类');
+   const expected=new Set(this.visible.filter(i=>groupOf(i)===source).map(i=>i.id));
+   const changed=await this.db('info','updateMany',rows=>{
+     const items=rows.filter(i=>!i.temporary).map(normalize);
+     const from=items.filter(i=>groupOf(i)===source);
+     if(!from.length||from.length!==expected.size||from.some(i=>!expected.has(i.id))||
+       !items.some(i=>groupOf(i)===target))throw Error('分类已变化，请刷新后重试');
+     return from.map(i=>({...i,group:target,edited:true}));
+   });
+   const moved=new Map(changed.map(i=>[i.id,i]));
+   this.info=this.info.map(i=>moved.get(i.id)??i);
+   return moved.size;
  }
  async mute(id,muted){
    const old=this.info.find(i=>i.id===id&&!i.temporary);

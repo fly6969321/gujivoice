@@ -2113,13 +2113,14 @@ test('同一段正常人声在音色试听、正文和原声重播都保留原�
      if(dest===this.context.destination){
        const meter=this.context.createAnalyser();meter.fftSize=2048;connect.call(this,meter);
        const data=new Float32Array(meter.fftSize);
-       // At onset the analyser window still contains pre-roll silence.
+       // Compare steady output, after both the analyser window and the
+       // initial gain ramp. The 1 s test clip is constant throughout.
        let onset;
        window.readVoice=()=>{
          meter.getFloatTimeDomainData(data);
          const level=Math.sqrt(data.reduce((sum,x)=>sum+x*x,0)/data.length);
          if(level>0)onset??=meter.context.currentTime;
-         return meter.context.currentTime-onset>=data.length/meter.context.sampleRate?level:0;
+         return meter.context.currentTime-onset>=Math.max(.25,data.length/meter.context.sampleRate)?level:0;
        };
      }
      return connect.call(this,dest,...args);
@@ -4029,4 +4030,88 @@ test('隐藏楼只允许手动播放角色正文，不自动发请求，不响�
  await openMenu(page,el,5);await el('menuCancel').tap();
  await openMenu(page,el,6);await el('menuCancel').tap();
  assert.equal(plans.length,0);assert.equal(voices.length,0);
+}));
+
+test('素材库整组移动只列其他已有分类，搜索时移动全组，刷新保留单条开关',()=>withPanel(async(page,el)=>{
+ await page.setViewportSize({width:320,height:740});
+ const show=async()=>{await el('orb').tap();await page.locator('[data-tab=sounds]').tap()};
+ await show();
+ const target='亲密 · 音效列表';
+ const clips=(group,count,prefix)=>Array.from({length:count},(_,i)=>({
+   group,kind:'fx',name:prefix+i,url:'https://guji.test/audio/'+prefix+i+'.wav'
+ }));
+ const items=[...clips('男声',4,'A'),...clips('女声',5,'B'),...clips(target,66,'C')];
+ await el('imports').locator('summary').tap();
+ await el('packInput').setInputFiles({name:'分类.json',mimeType:'application/json',
+   buffer:Buffer.from(JSON.stringify({format:'guji-library-1',items}))});
+ await el('packLink').tap();
+ await el('libraryCount').filter({hasText:'共 75 条'}).waitFor();
+ const mine=el('mine');
+ const section=label=>mine.locator('.sound-group').filter({has:page.getByText(label,{exact:true})});
+ const first=section('男声 · 4');
+ await first.locator('.group-head button').tap();
+ await first.getByLabel('启用素材 A2').uncheck();
+ await el('libraryCount').filter({hasText:'启用 74 条'}).waitFor();
+ const drop=first.locator('select'),move=first.getByText('整组移动 · 4',{exact:true});
+ assert.ok(await move.isDisabled());
+ assert.deepEqual(await drop.locator('option').allTextContents(),['选择已有分类','女声',target]);
+ await drop.selectOption({label:target});
+ assert.equal(await first.locator('.library-item').count(),4);
+ assert.ok(await el('pages').evaluate(v=>v.scrollWidth<=v.clientWidth));
+ await move.tap();
+ await section(target+' · 70').waitFor();
+ assert.equal(await first.count(),0);
+ await el('localQuery').fill('B3');
+ assert.equal(await mine.locator('.library-item').count(),1);
+ await mine.locator('select').selectOption({label:target});
+ await mine.getByText('整组移动 · 5',{exact:true}).tap();
+ await section(target+' · 75').waitFor();
+ assert.equal(await el('localQuery').inputValue(),'');
+ await page.reload();await show();
+ await section(target+' · 75').waitFor();
+ assert.equal(await mine.locator('.sound-group').count(),1);
+ assert.equal(await mine.locator('.group-move').count(),0);
+ assert.equal(await mine.getByLabel('启用素材 A2').isChecked(),false);
+ assert.equal(await mine.locator('.library-item').count(),75);
+ assert.equal(await mine.getByText('B4',{exact:true}).count(),1);
+ assert.equal(await el('libraryCount').textContent(),'共 75 条 · 启用 74 条');
+ assert.equal(await page.evaluate(()=>played.length),0);
+}));
+
+test('整组移动中途写入失败会回滚，成功后保留音频、剪辑和目标开关，跳过临时缓存',()=>withPanel(async page=>{
+ const result=await page.evaluate(async()=>{
+   const {Bank}=await import('/library.js');
+   const cfg={scope:'move-test',mb:10,disabledGroups:['室内']};
+   const bank=await new Bank(cfg).init();
+   const data=new Uint8Array([4,3,2,1]).buffer;
+   const item={name:'门铃',kind:'fx',group:'铃声',loop:true,pace:'fast',trim:{start:1,end:3},keys:['别名']};
+   await bank.add(item,data,'a');
+   await bank.link({kind:'fx',name:'晚钟',url:'https://guji.test/audio/bell.wav',group:'铃声'});
+   await bank.add(item,data,'cache',true);
+   await bank.add({kind:'fx',group:'室内',name:'挂钟'},data,'z');
+   const original=await bank.db('info','getAll');
+   const put=IDBObjectStore.prototype.put;
+   let writes=0,error;
+   IDBObjectStore.prototype.put=function(...args){
+     if(++writes===2)throw Error('写入失败');
+     return put.apply(this,args);
+   };
+   try{await bank.moveGroup('铃声','室内')}catch(e){error=e.message}
+   finally{IDBObjectStore.prototype.put=put}
+   const rollback=await bank.db('info','getAll'),before=bank.assets.length;
+   const count=await bank.moveGroup('铃声','室内');
+   const reloaded=await new Bank(cfg).init();
+   await reloaded.regroup(new Map([['别名',{group:'铃声',enabled:true}]]));
+   const after=await reloaded.db('info','getAll');
+   const expected=original.map(i=>i.group==='铃声'&&!i.temporary?{...i,group:'室内',edited:true}:i);
+   return {error,rollback,original,before,count,after,expected,enabled:reloaded.assets.length,
+     bytes:Array.from(new Uint8Array(await reloaded.db('clips','get','a')))};
+ });
+ assert.equal(result.error,'写入失败');
+ assert.deepEqual(result.rollback,result.original);
+ assert.equal(result.before,2);
+ assert.equal(result.count,2);
+ assert.deepEqual(result.after,result.expected);
+ assert.equal(result.enabled,0);
+ assert.deepEqual(result.bytes,[4,3,2,1]);
 }));

@@ -224,7 +224,7 @@ test('模拟酒馆实际面板，拉取竞态、独立副模型、调速和楼�
    el('localQuery').value='敲门';el('localQuery').oninput();assert.equal(el('mine').childElementCount,1);
    assert.match(el('mine').textContent,/敲门声/);
    Array.from(el('mine').querySelectorAll('button')).find(b=>b.textContent==='编辑'&&b.closest('.library-item').textContent.includes('敲门声')).click();
-   const type=el('mine').querySelector('select');type.value='ambient';type.dispatchEvent(new w.Event('change'));
+   const type=el('mine').querySelector('.sound-editor select');type.value='ambient';type.dispatchEvent(new w.Event('change'));
    await Array.from(el('mine').querySelectorAll('button')).find(b=>b.textContent==='保存').onclick();
    el('localQuery').value='环境声';el('localQuery').oninput();assert.equal(el('mine').childElementCount,1);assert.match(el('mine').textContent,/敲门声/);
    await input.onchange();assert.match(el('importNotes').textContent,/跳过重复 3/);
