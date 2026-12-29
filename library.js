@@ -2,7 +2,7 @@ import {analyzeLevel} from './levels.js';
 import {excerpt} from './excerpt.js';
 import {selection,selectedBuffer,waveBytes} from './trim.js';
 import {fitScore,soundKey} from './fit.js';
-import {normalize,groupOf,channelName,fetchAudio,publicLink,category,combinedGroup,legacyGroup,kissSound,paceOf} from './assets.js';
+import {normalize,groupOf,channelName,fetchAudio,publicLink,category,combinedGroup,legacyGroup,kissSound,paceOf,durationSeconds} from './assets.js';
 import {checkLength} from './importer.js';
 import {hash,queryText} from './score.js';
 function database(name){
@@ -17,14 +17,16 @@ function database(name){
    return new Promise((resolve,reject)=>{
      const tx=db.transaction(store,method.startsWith('get')?'readonly':'readwrite');
      const table=tx.objectStore(store);
-     if(method==='updateMany'){
-       // Read and write in one transaction so a failed move can't split a group.
-       const read=table.getAll();
+     if(method==='updateMany'||method==='updateOne'){
+       // Read and write in one transaction, including when a probe finishes during an edit.
+       const many=method==='updateMany';
+       const read=many?table.getAll():table.get(args[1]);
        let changed;
        read.onsuccess=()=>{
          try{
            changed=args[0](read.result);
-           for(const item of changed)table.put(item,item.id);
+           if(many){for(const item of changed)table.put(item,item.id)}
+           else if(changed)table.put(changed,changed.id);
          }catch(e){tx.abort();reject(e)}
        };
        tx.oncomplete=()=>resolve(changed);
@@ -301,6 +303,8 @@ export class Bank{
      entry.keys=[...new Set([...(old.keys||[]),...(entry.keys||[])])];
      if(!entry.group&&old.group)entry.group=old.group;
      if(old.edited)Object.assign(entry,{name:old.name,kind:old.kind,group:old.group,url:old.url,edited:true});
+     if(old.url===entry.url&&durationSeconds(old.duration))entry.duration=old.duration;
+     else if(entry.url!==url)delete entry.duration;
      entry.muted=!!old.muted;entry.explicit=old.explicit||entry.explicit;
    }
    await this.db('info','put',entry,entry.id);
@@ -411,15 +415,54 @@ export class Bank{
    const keys=await this.planKeys();
    for(const key of keys)if(prefix?key.startsWith(prefix):!key.startsWith('edit:'))await this.removePlan(key);
  }
+ async rememberDuration(item,seconds){
+   const duration=durationSeconds(seconds);
+   if(!duration||!item.id||item.temporary)return;
+   if(durationSeconds(item.duration)===duration)return duration;
+   const same=row=>row&&!row.temporary&&row.id===item.id&&row.url===item.url;
+   const saved=await this.db('info','updateOne',row=>same(row)?{...row,duration}:null,item.id);
+   const live=saved&&this.info.find(same);
+   if(live){
+     live.duration=duration;
+     this.onDuration?.(live);
+     return duration;
+   }
+ }
+ async cachedLink(url){
+   const key='cache-'+hash(url);
+   if(this.info.some(i=>i.id===key&&i.forUrl===url))return this.db('clips','get',key).catch(()=>null);
+ }
+ // Probing never starts playback or fills the audio cache with every link.
+ async probeDuration(ref,ac,signal){
+   const item=this.info.find(i=>!i.temporary&&i.id===ref.id&&i.url===ref.url);
+   if(!item?.url||durationSeconds(item.duration))return;
+   signal.throwIfAborted();
+   const bytes=await this.cachedLink(item.url);
+   signal.throwIfAborted();
+   let duration;
+   if(bytes){
+     try{duration=durationSeconds((await ac.decodeAudioData(bytes)).duration)}catch{signal.throwIfAborted()}
+   }
+   if(!duration){
+     const data=await fetchAudio(item.url,signal);
+     signal.throwIfAborted();
+     duration=durationSeconds((await ac.decodeAudioData(data)).duration);
+   }
+   signal.throwIfAborted();
+   if(!duration)throw Error('无法读取音频时长');
+   return this.rememberDuration(item,duration);
+ }
  async readLink(ref,ac,signal){
    const item=this.visible.find(i=>i.id===ref.id&&i.url===ref.url);
    if(!item)throw Error('链接已移除或停用');
-   const key='cache-'+hash(item.url),cached=this.info.find(i=>i.id===key&&i.forUrl===item.url);
-   let bytes=cached&&await this.db('clips','get',key).catch(()=>null);
+   const key='cache-'+hash(item.url);
+   let bytes=await this.cachedLink(item.url);
    const decode=async data=>{
      const decoder=typeof OfflineAudioContext==='function'?new OfflineAudioContext(2,1,24000):ac;
      const buffer=await decoder.decodeAudioData(data);
      signal.throwIfAborted();checkLength(item.kind,buffer.duration);
+     await this.rememberDuration(item,buffer.duration).catch(()=>{});
+     signal.throwIfAborted();
      return {...measure(buffer,item.kind),item,source:'导入链接'};
    };
    if(bytes){
@@ -462,6 +505,7 @@ export class Bank{
      buffer=selectedBuffer(buffer,selection(buffer,start,Math.min(end,buffer.duration)),ac);
    }
    checkLength(item.kind,buffer.duration);
+   if(!durationSeconds(item.duration))await this.rememberDuration(item,buffer.duration).catch(()=>{});
    // Measure the actual selection, retaining the chosen lead-in. Older trim.scale values referred to the entire file.
    const clip=item.trim?{buffer,scale:analyzeLevel(buffer).scale,offset:0}:measure(buffer,item.kind);
    return {...clip,item,...(keep?{bytes}:{})};

@@ -1,10 +1,73 @@
-import {groupOf,groupLabel,groupKey,normalize,fetchAudio,combinedGroup} from './assets.js';
+import {groupOf,groupLabel,groupKey,normalize,fetchAudio,combinedGroup,assetPace,assetLoop,durationSeconds} from './assets.js';
 import {channels} from './score.js';
 import {prepare,checkLength} from './importer.js';
 
 export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,reference,redraw,decoder,measure,change}){
  let pending=[],busy=false;
  const openGroups=new Set();
+ const lengthLabels=new Map(),failed=new Map();
+ const scanButton=$('scanDurations'),status=$('durationStatus');
+ const unknown=item=>item.url&&!durationSeconds(item.duration);
+ let scan;
+ function scanState(){
+   scanButton.hidden=!scan&&!bank.visible.some(unknown);
+   scanButton.textContent=scan?'停止检测':'批量检测时长';
+ }
+ function showLength(item){
+   const label=lengthLabels.get(item.id);
+   if(!label)return;
+   const seconds=durationSeconds(item.duration);
+   label.textContent=seconds?seconds+' 秒':!item.url?'时长未知':failed.get(item.id)===item.url?'检测失败':'时长待测';
+   label.classList.toggle('unknown',!seconds);
+ }
+ function facts(item){
+   const line=document.createElement('div'),length=document.createElement('span');
+   line.className='sound-facts';
+   lengthLabels.set(item.id,length);showLength(item);line.append(length);
+   const loop=assetLoop(item),pace=assetPace(item);
+   for(const text of [loop==null?'循环未标':loop?'可循环':'单次',
+     ({slow:'慢速',normal:'常速',fast:'快速'})[pace]||'速度未标']){
+     const tag=document.createElement('span');
+     tag.textContent=text;tag.classList.toggle('unknown',text.endsWith('未标'));line.append(tag);
+   }
+   return line;
+ }
+ // Refresh only the changed label. Full library changes stop playback and close editors.
+ bank.onDuration=item=>{
+   failed.delete(item.id);showLength(item);
+   if(!scan){scanState();status.hidden=true}
+ };
+ const stopScan=()=>scan?.abort();
+ scanButton.onclick=guard(async()=>{
+   if(scan){stopScan();return}
+   if(!await ready)throw Error('本地存储不可用');
+   const links=bank.visible.filter(unknown);
+   if(!links.length){scanState();return}
+   // Low-rate decoding keeps the temporary PCM buffers small on phones.
+   const ac=typeof OfflineAudioContext==='function'?new OfflineAudioContext(1,1,8000):decoder();
+   const ctl=new AbortController();
+   scan=ctl;
+   let next=0,done=0,saved=0,errors=0;
+   const progress=()=>{status.textContent='检测时长 · '+done+' / '+links.length+(errors?' · 失败 '+errors+' 条':'')};
+   status.hidden=false;scanState();progress();
+   async function worker(){
+     while(!ctl.signal.aborted&&next<links.length){
+       const item=links[next++];
+       try{
+         if(await bank.probeDuration(item,ac,ctl.signal))saved++;
+       }catch{
+         if(ctl.signal.aborted)return;
+         errors++;failed.set(item.id,item.url);showLength(item);
+       }
+       done++;progress();
+     }
+   }
+   try{await Promise.all([worker(),worker()])}
+   finally{
+     scan=null;scanState();
+     status.textContent=(ctl.signal.aborted?'已停止':'检测完成')+' · 已补齐 '+saved+' 条'+(errors?' · 失败 '+errors+' 条，可重试':'');
+   }
+ });
  function setGroup(group,enabled){
    const disabled=new Set(bank.cfg.disabledGroups||[]);
    if(enabled)disabled.delete(group);else disabled.add(group);
@@ -113,7 +176,8 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
      groups.get(group).push(item);
    }
    $('libraryCount').textContent='共 '+all.length+' 条 · 启用 '+bank.assets.length+' 条';
-   mine.replaceChildren();
+   lengthLabels.clear();scanState();mine.replaceChildren();
+   if(!scan&&!all.length){status.hidden=true;failed.clear()}
    if(!groups.size){mine.textContent=q?'没有匹配的素材':'暂无素材，点上方「导入素材」开始';return}
    const choices=[...counts.keys()].sort((a,b)=>Number(a.startsWith('其他'))-Number(b.startsWith('其他'))||a.localeCompare(b,'zh-Hans-CN'));
    for(const group of choices){
@@ -141,7 +205,7 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
          const ops=document.createElement('div'),use=document.createElement('input');
          line.className='sound library-item';ops.className='row clip-ops';
          name.textContent=item.name;
-         meta.textContent=[soundType(item,group),item.duration&&Number(item.duration.toFixed(2))+' 秒',reference(item),item.manual?'仅手动':''].filter(Boolean).join(' · ');
+         meta.textContent=[soundType(item,group),reference(item),item.manual?'仅手动':''].filter(Boolean).join(' · ');
          use.type='checkbox';use.checked=!item.muted;use.setAttribute('aria-label','启用素材 '+item.name);
          use.onchange=guard(async()=>{try{await bank.mute(item.id,!use.checked);change();say(use.checked?'素材已开启':'素材已停用')}catch(e){use.checked=!use.checked;throw e}});
          ops.append(use,button('试听',()=>listen(item)),button('编辑',()=>line.replaceWith(editor({...item},item))),
@@ -149,7 +213,7 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
              if(!confirm('从素材库删除「'+item.name+'」？'))return;
              await bank.remove(item.id);change();say('已从素材库删除');
            }));
-         line.append(name,meta,ops);body.append(line);
+         line.append(name,facts(item),meta,ops);body.append(line);
        }
      }
      head.append(title,toggle);block.append(head,body);mine.append(block);
@@ -261,5 +325,5 @@ export function bindMaterials({$,bank,ready,guard,say,row,listen,endPreview,refe
    if(result.count)change();
    return result;
  }
- return {render,regroup,addLinks,stage,get busy(){return busy}};
+ return {render,regroup,addLinks,stage,stopScan,get busy(){return busy}};
 }

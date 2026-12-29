@@ -4115,3 +4115,115 @@ test('整组移动中途写入失败会回滚，成功后保留音频、剪辑�
  assert.equal(result.enabled,0);
  assert.deepEqual(result.bytes,[4,3,2,1]);
 }));
+
+test('批量检测时长覆盖旧链接及缓存，刷新保留，失败重试只读取缺失项，提取携带时长',()=>withPanel(async(page,el)=>{
+ await page.setViewportSize({width:320,height:710});
+ const requests=[],headers={'access-control-allow-origin':'*'};
+ let fail=true,sent;
+ await page.route('https://guji.test/audio/**',r=>{
+   const name=r.request().url().split('/').pop();
+   requests.push(name);
+   if(fail&&name==='retry.wav')return r.fulfill({status:404});
+   return r.fulfill({contentType:'audio/wav',body:wav()});
+ });
+ const tab=name=>page.locator('[data-tab='+name+']').tap();
+ const show=async()=>{await el('orb').tap();await tab('sounds')};
+ await show();
+ const items=[
+   {name:'SFX_脚步_慢速_L',kind:'fx',url:'https://guji.test/audio/slow.wav'},
+   {name:'SFX_脚步_快速_O',kind:'fx',url:'https://guji.test/audio/fast.wav',duration:.285},
+   {name:'SFX_门铃_O',kind:'fx',url:'https://guji.test/audio/retry.wav'},
+   {name:'SFX_敲门_O',kind:'fx',url:'https://guji.test/audio/cached.wav',pace:'normal'}];
+ await el('packInput').setInputFiles({name:'音效.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({format:'guji-library-1',items}))});
+ await el('packLink').tap();await el('libraryCount').filter({hasText:'共 4 条'}).waitFor();
+ await page.evaluate(async({url,data})=>{
+   const {Bank}=await import('/library.js'),{hash}=await import('/score.js');
+   const bank=await new Bank({scope:JSON.parse(localStorage.preferences).scope,mb:10}).init();
+   await bank.add({forUrl:url},Uint8Array.from(atob(data),x=>x.charCodeAt(0)).buffer,'cache-'+hash(url),true);
+ },{url:items[3].url,data:wav().toString('base64')});
+ await page.reload();await show();
+ const facts=name=>el('mine').locator('.library-item').filter({hasText:name}).locator('.sound-facts span').allTextContents();
+ await el('mine').getByText('时长待测').first().waitFor();
+ assert.deepEqual(await facts('慢速'),['时长待测','可循环','慢速']);
+ assert.deepEqual(await facts('快速'),['0.285 秒','单次','快速']);
+ assert.deepEqual(requests,[]);
+ await el('scanDurations').tap();
+ await el('durationStatus').filter({hasText:'检测完成 · 已补齐 2 条 · 失败 1 条'}).waitFor();
+ assert.deepEqual(requests.sort(),['retry.wav','slow.wav']);
+ assert.deepEqual(await facts('敲门'),['1 秒','单次','常速']);
+ assert.deepEqual(await facts('门铃'),['检测失败','单次','速度未标']);
+ assert.ok(await el('sounds').evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+ fail=false;await el('scanDurations').tap();await el('scanDurations').waitFor({state:'hidden'});
+ assert.deepEqual(requests,['retry.wav','slow.wav','retry.wav']);
+ assert.deepEqual(await page.evaluate(()=>played),[]);
+ await page.reload();await show();
+ await el('mine').getByText('1 秒',{exact:true}).first().waitFor();
+ assert.deepEqual(await facts('门铃'),['1 秒','单次','速度未标']);
+ assert.equal(await el('scanDurations').isVisible(),false);
+ await page.route('https://relay.test/**',r=>{
+   if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers:{...headers,'access-control-allow-methods':'GET, POST','access-control-allow-headers':r.request().headers()['access-control-request-headers']}});
+   sent=JSON.parse(r.request().postDataJSON().messages[1].content).available;
+   return r.fulfill({headers,json:{choices:[{message:{content:'{"cues":[]}'}}]}});
+ });
+ await tab('settings');await el('ai').check();await el('site').selectOption('manual');
+ await el('base').fill('https://relay.test/v1');await el('model').fill('test-model');await el('save').tap();
+ await tab('player');
+ const request=page.waitForResponse(r=>r.url().startsWith('https://relay.test/')&&r.request().method()==='POST');
+ await el('play').tap();await request;
+ assert.deepEqual(sent.map(i=>i.duration).sort(),[.285,1,1,1]);
+ assert.doesNotMatch(JSON.stringify(sent),/guji\.test/);
+}));
+
+test('时长检测可随时停止，保留已完成项，试听补齐时长不丢失编辑和开关',()=>withPanel(async(page,el)=>{
+ const base='https://guji.test/audio/';
+ const show=async()=>{await el('orb').tap();await page.locator('[data-tab=sounds]').tap()};
+ await show();
+ const items=['门铃','脚步','敲门','钟声','木门','风铃'].map((name,i)=>({name,kind:'fx',url:base+i+'.wav'}));
+ await el('packInput').setInputFiles({name:'音效.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({format:'guji-library-1',items}))});
+ await el('packLink').tap();await el('libraryCount').filter({hasText:'共 6 条'}).waitFor();
+ const hits=[];
+ await page.route(base+'**',r=>{
+   hits.push(r.request().url());
+   if(hits.length===1)return r.fulfill({contentType:'audio/wav',body:wav()});
+ });
+ await el('scanDurations').tap();
+ await el('durationStatus').filter({hasText:'1 / 6'}).waitFor();
+ await el('scanDurations').tap();await el('durationStatus').filter({hasText:'已停止 · 已补齐 1 条'}).waitFor();
+ assert.ok(hits.length<items.length);
+ await page.unroute(base+'**');
+ const rows=el('mine').locator('.library-item');
+ assert.equal(await rows.filter({hasText:'时长待测'}).count(),5);
+ const pending=rows.filter({hasText:'时长待测'}).first();
+ const name=await pending.locator('strong').textContent();
+ await pending.locator('input').uncheck();
+ await pending.getByText('试听').tap();
+ await rows.filter({hasText:'1 秒'}).nth(1).waitFor();
+ await page.reload();await show();
+ const row=rows.filter({hasText:name});
+ assert.match(await row.textContent(),/1 秒/);assert.equal(await row.locator('input').isChecked(),false);
+ await row.getByText('编辑').tap();await el('mine').getByLabel('音源链接').fill(base+'other.wav');
+ await el('mine').getByText('保存',{exact:true}).tap();
+ await row.getByText('时长待测').waitFor();
+ assert.equal(await rows.filter({hasText:'1 秒'}).count(),1);
+}));
+
+test('时长检测晚于修改、删除或重导入时，结果不会覆盖用户操作',()=>withPanel(async page=>{
+ const saved=await page.evaluate(async()=>{
+   const {Bank}=await import('/library.js');
+   const cfg={scope:'probe-test',mb:10};
+   const bank=await new Bank(cfg).init();
+   const entry={name:'门铃',kind:'fx',url:'https://guji.test/audio/door.wav'};
+   await bank.link(entry);const original=bank.visible[0];
+   await bank.edit(original.id,'新门铃','fx','日常');await bank.mute(original.id,true);
+   await bank.rememberDuration(original,2.345);
+   await bank.link(entry);
+   const good=(await new Bank(cfg).init()).visible[0];
+   await bank.edit(original.id,'替换','fx','日常','https://guji.test/audio/new.wav');
+   await bank.rememberDuration(original,7.5);
+   const replaced=(await new Bank(cfg).init()).visible[0];
+   await bank.remove(original.id);
+   await bank.rememberDuration(replaced,8);
+   return [good.name,good.muted,good.duration,'duration' in replaced,(await new Bank(cfg).init()).visible.length];
+ });
+ assert.deepEqual(saved,['新门铃',true,2.345,false,0]);
+}));

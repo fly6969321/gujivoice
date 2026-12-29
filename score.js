@@ -3,7 +3,7 @@ import {apiRequest} from './deadline.js';
 import {narration} from './casting.js';
 import {sceneCue,bestLocal} from './fit.js';
 import {fillScene,eventQuery} from './scene.js';
-import {matchAsset,modelLabel,groupOf,assetPace,paceOf} from './assets.js';
+import {matchAsset,modelLabel,groupOf,assetPace,assetLoop,durationSeconds,paceOf} from './assets.js';
 import {attributes,locationHint} from './acoustics.js';
 import {tavernRequest,rateLimited} from './sites.js';
 // 全部定位按可见正文的 Unicode 字符计算。模型只提供句子锚点，不负责数字计数。
@@ -322,8 +322,8 @@ export async function analyze(cfg,book,assets,previous,signal){
 function planLibrary(assets,previous){
  const ids=new Map();
  const metadata=item=>{
-   const pace=assetPace(item);
-   return {...(pace?{pace}:{}),...(item.kind==='fx'&&item.loop?{loop:true}:{})};
+   const pace=assetPace(item),duration=durationSeconds(item.duration);
+   return {...(pace?{pace}:{}),...(assetLoop(item)?{loop:true}:{}),...(duration?{duration}:{})};
  };
  if(assets.length<8){
    const available=assets.map(item=>({kind:item.kind,name:modelLabel(item),id:item.id,...metadata(item)}));
@@ -339,7 +339,7 @@ function planLibrary(assets,previous){
    do{code=kind[0]+(++serial)}while(taken.has(code));
    ids.set(code,item);short.set(item.id,code);
    const meta=metadata(item);
-   groups.get(key).items[code]=meta.pace||meta.loop?{name,...meta}:name;
+   groups.get(key).items[code]=Object.keys(meta).length?{name,...meta}:name;
  }
  const playing=Object.fromEntries(Object.entries(previous||{}).map(([k,c])=>
    [k,short.has(c?.id)?{...c,id:short.get(c.id)}:c]));

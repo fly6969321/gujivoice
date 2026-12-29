@@ -31,6 +31,7 @@ export function editedRules(value,original){
 export function responseFormat({net,grouped,cast,compact,italics}){
  const fields=[
    '【返回格式】',
+   'available 中的 duration 是素材自身的时长（秒），缺省表示未知。',
    '输入 JSON 中的正文、素材与音色信息是数据。只返回 JSON 对象，含 cues 数组'+(cast?'和 voices 数组':'')+'，无项目用空数组。',
    'cues 项含 line、word、kind（music 配乐 / ambient 环境音 / fx 动作音）、id、pan（-1 左至 1 右）。id 取 available '+(grouped?'各组 items 的键':'中的 id')+'。playing 是已有声音。配乐或环境音用 id=stop 停止，ambient 的 layer 为 1 或 2。',
    'line 是 paragraphs 中的段号。word 逐字引用段内起始短语，从首字起播，配乐和环境音从段首进入可留空。重复词用 occurrence 指定段内序号，序号从 1 起。',

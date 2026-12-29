@@ -2,7 +2,7 @@
 import {art,icon,arm,tape,titleNotes,deckNotes} from './art.js';
 export {art,icon};
 export const title='咕叽电台';
-const version='0.5.57';
+const version='0.5.58';
 const button=(id,pic,text,cls='ico')=>`<button type="button" id="${id}" class="${cls}" title="${text}" aria-label="${text}">${icon(pic)}</button>`;
 const expand=(id,name)=>button(id,'expand','放大编辑'+name,'expand');
 const toggle=(id,label)=>`<label class="row setting">${label}<input type="checkbox" id="${id}"></label>`;
@@ -157,7 +157,8 @@ export function mount(){
  <article id="sounds" hidden>
  <div class="card">
  <div class="row section-head"><h3>${icon('discs')}素材音频</h3><button id="quiet">停止试听</button></div>
- <small id="libraryCount"></small>
+ <div class="row library-stats"><small id="libraryCount"></small><button id="scanDurations" hidden>批量检测时长</button></div>
+ <small id="durationStatus" role="status" hidden></small>
  <div class="row library-find"><input id="localQuery" aria-label="搜索自定义素材" placeholder="搜索分类或素材">
  <label class="file-pick save" id="packFile">导入素材<input type="file" multiple id="packInput" aria-label="导入音频、ZIP 或声临其境预设"></label></div>
  <details id="imports" class="subfold"><summary>更多导入方式</summary><div class="fold">

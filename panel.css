@@ -257,6 +257,9 @@ input[type=color]{height:34px;cursor:pointer!important;padding:3px!important}
 #pending{max-height:36dvh;overflow:auto}
 #commitImport{width:100%;margin-block:8px}
 #libraryCount{color:var(--head)}
+.library-stats{flex-wrap:wrap;gap:4px}
+#scanDurations{min-height:32px;padding:5px 9px;font-size:12px;margin-left:auto}
+#durationStatus{font-size:12px;font-variant-numeric:tabular-nums}
 #mine{display:grid;min-width:0;font-size:13px;color:var(--hint)}
 .sound-group{min-width:0;border-top:1px solid var(--line)}
 .group-head button{width:0;flex:1;text-align:left;overflow-wrap:anywhere;padding:11px 0;font-weight:600;background:transparent}
@@ -270,6 +273,9 @@ input[type=color]{height:34px;cursor:pointer!important;padding:3px!important}
 .group-move button:enabled{background:var(--accent);color:var(--on-accent)}
 #mine .library-item{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;padding:10px 0;color:var(--ink);overflow-wrap:anywhere}
 .library-item strong{font-weight:500;font-size:14px}
+.library-item .sound-facts{display:flex;flex-wrap:wrap;gap:5px;font-size:12px;font-variant-numeric:tabular-nums}
+.sound-facts span{border-radius:6px;padding:2px 7px;color:var(--head);background:var(--soft)}
+.sound-facts span.unknown{background:var(--field);color:var(--hint)}
 .library-item .clip-ops{gap:6px;justify-content:flex-start}
 .library-item .clip-ops input{margin-right:auto}
 .library-item .clip-ops button{padding:5px 10px;font-size:13px}

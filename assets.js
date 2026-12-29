@@ -62,6 +62,17 @@ export function paceOf(name){
 export function assetPace(item){
  return paceOf(item.name)||paceOf(item.pace)||paceOf(item.keys?.join(' '));
 }
+export function assetLoop(item){
+ if(typeof item.loop==='boolean')return item.loop;
+ for(const label of [item.name,...(item.keys||[])]){
+   const tag=/_([LO])(?:\.[a-z0-9]+)?$/i.exec(label);
+   if(tag)return tag[1].toUpperCase()==='L';
+ }
+}
+// Seconds, including sub-second effects. Unknown lengths must not become zero.
+export function durationSeconds(value){
+ if(Number.isFinite(value)&&value>0)return Math.max(.001,Number(value.toFixed(3)));
+}
 export function modelLabel(item){
  const group=groupOf(item);
  return group&&!item.name.startsWith(group+' · ')?group+' · '+item.name:item.name;

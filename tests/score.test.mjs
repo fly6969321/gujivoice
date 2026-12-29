@@ -147,3 +147,31 @@ test('本地手机震动音与提示铃声分开，否定和普通来电不匹�
  assert.deepEqual(actions('手机响了。'),['ref-b']);
  assert.deepEqual(actions('消息提示音响了。'),['ref-b']);
 });
+
+test('两种副 API 素材清单均按秒发送已知时长，不把未知时长当成零或传送原链接',async t=>{
+ const assets=[
+   {id:'clip',kind:'fx',name:'脚步',duration:1.23456,keys:['SFX_脚步_快速_L'],url:'https://guji.test/a.wav'},
+   {id:'bg',kind:'music',name:'清晨',duration:98},
+   {id:'room',kind:'ambient',name:'雨声',duration:.07},
+   {id:'bad',kind:'fx',name:'落笔',duration:0},
+   {id:'broken',kind:'fx',name:'收笔',duration:Infinity},
+   {id:'manual',kind:'fx',name:'隐藏项',manual:true,duration:12}
+ ];
+ const sent=[];
+ t.mock.method(globalThis,'fetch',async(url,opts)=>{
+   const [system,user]=JSON.parse(opts.body).messages;
+   assert.match(system.content,/duration.*秒/);
+   assert.doesNotMatch(user.content,/guji\.test|隐藏项/);
+   sent.push(JSON.parse(user.content).available);
+   return Response.json({content:JSON.stringify({cues:[]})});
+ });
+ const extract=list=>requestPlan({model:'test',base:'https://relay.test',rules:'保留原文'},story(['清晨。']),list,{},new AbortController().signal);
+ await extract(assets);
+ await extract(assets.concat(Array.from({length:3},(_,i)=>({id:'pad'+i,kind:'fx',name:'音效'+i}))));
+ assert.deepEqual(sent[0].map(i=>i.duration),[1.235,98,.07,undefined,undefined]);
+ const items=Object.assign({},...sent[1].map(g=>g.items));
+ assert.deepEqual(items.f1,{name:'脚步',pace:'fast',loop:true,duration:1.235});
+ assert.deepEqual(items.m2,{name:'清晨',duration:98});
+ assert.deepEqual(items.a3,{name:'雨声',duration:.07});
+ assert.equal(items.f4,'落笔');assert.equal(items.f5,'收笔');
+});

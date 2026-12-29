@@ -804,6 +804,7 @@ function init(){
  function disable(){
    toast.hide();
    cfg.enabled=false;
+   materials.stopScan();
    if(beforeGeneration)beforeGeneration.disabled=true;
    stop();
    findCtl?.abort();clearSoundTest();
