@@ -31,7 +31,7 @@ export class Player{
  constructor(cfg,bank,paint){
    this.cfg=cfg;this.bank=bank;this.paint=paint;
    this.loops={};this.fx=new Set();this.ranges=new Map();this.buses={};this.clips=new Map();this.reports=new Map();this.cues=[];this.startState={};
-   this.seekVersion=0;this.position=0;this.state='idle';this.hold=false;this.duck=1;this.waitUntil=0;
+   this.seekVersion=0;this.position=0;this.state='idle';this.hold=false;this.duck=1;this.waitUntil=0;this.pausedClips=[];
  }
  async unlock(signal){
    if(!this.ac){
@@ -130,7 +130,7 @@ export class Player{
    for(const v of this.fx)this.stopItem(v,.055);
    for(const v of this.ranges.values())this.stopItem(v,.055);
    this.ranges.clear();
-   this.fx.clear();this.waitUntil=0;this.deferredAt=null;this.resumeAt=null;this.seekVersion++;this.seeking=null;
+   this.fx.clear();this.waitUntil=0;this.deferredAt=null;this.resumeAt=null;this.pausedClips.length=0;this.seekVersion++;this.seeking=null;
  }
  syncLoops(pos=this.position){
    if(this.entering||this.seeking)return;
@@ -201,9 +201,13 @@ export class Player{
        this.clips.set(k,clip);
        // Keep the result after large decoded buffers leave the preload window.
        this.reports.set(k,clipReport(cue,clip));
-       if(this.state==='playing'&&!this.block){
+       if(this.state==='playing'){
          if(this.seeking)this.tick();
-         else if(cue.kind!=='fx'||sustained(cue))this.syncLoops();
+         // Recheck the current interval, not the one that started the download.
+         else if(cue.kind!=='fx'||sustained(cue)){
+           if(this.block)this.tick();
+           else this.syncLoops();
+         }
        }
        this.paint('clip');
      }).catch(e=>{
@@ -213,12 +217,10 @@ export class Player{
    }
  }
  get buffering(){
+   if(this.reserving)return '下一句配音';
    const b=this.block;
    if(!b||b.ready)return '';
-   const counts=[];
-   if(b.lines)counts.push('配音 '+b.spoken+'/'+b.lines);
-   if(b.sounds)counts.push('音效 '+b.loaded+'/'+b.sounds);
-   return '第 '+b.row.line+' 段 · '+(counts.join(' · ')||'准备中');
+   return '第 '+b.row.line+' 段 · '+(b.lines?'配音 '+b.spoken+'/'+b.lines:'准备中');
  }
  // A block spans one spoken sentence or the unvoiced space before it.
  // Start only what is due in this block. Other downloads can finish later.
@@ -237,7 +239,7 @@ export class Player{
      while(i>=0&&i<segments.length&&segments[i].end<=pos)i++;
      const line=segments[i];
      const end=line?Math.min(row.end,line.start>pos?line.start:line.end):row.end;
-     fresh.push({row,from:pos,end,spoken:0,loaded:0,ready:false});
+     fresh.push({row,from:pos,end,spoken:0,ready:false});
      pos=end;
    }
    if(!fresh.length)return;
@@ -251,18 +253,16 @@ export class Player{
    const {from,end}=block,current=this.signal,version=this.seekVersion;
    const valid=()=>!current.aborted&&version===this.seekVersion;
    const update=()=>{if(valid()&&this.block===block)this.paint('buffer')};
-   const list=Object.values(finalBeds(this.cues,this.startState,from))
-     .concat(this.cues.filter(c=>c.id!=='stop'&&c.at<end&&(c.at>=from||covers(c,from))));
-   const keys=[...new Set(list.map(keyOf))];
-   block.sounds=keys.length;
-   const clips=keys.map(key=>Promise.resolve(this.clips.get(key)?.ready).then(()=>{block.loaded++;update()}));
+   // preload() handles all effects separately. A missing clip must never
+   // hold up this line or any of the following lines on the audio clock.
    const speech=this.speech.prepareRange(from,end,(done,total)=>{
      block.lines=total;block.spoken=done;update();
    });
-   block.job=Promise.all([speech,...clips]).then(()=>{
+   block.job=speech.then(()=>{
      if(!valid())return;
      block.ready=true;
      this.scheduleReady();
+     if(this.entering&&this.block===block&&this.state==='playing')this.tick();
      if(block.lines)this.paint('speech');
    });
    block.job.catch(e=>{if(valid())this.onError?.(e)});
@@ -299,6 +299,39 @@ export class Player{
    this.syncLoops();
    if(!b.quiet)this.fire(this.position-1,this.position);
  }
+ // Give a short opening a little headroom once per start. Reaching this
+ // budget starts playback; it never cancels, skips or retries a request.
+ async reserveSpeech(signal){
+   if(!this.block.lines||this.pendingStart||this.ac.state!=='running')return;
+   let seconds=0,timer,wake,start;
+   try{
+     // One shared budget for up to three consecutive lines. Very short
+     // exchanges can otherwise consume both opening lines before line three.
+     for(let i=0;i<2;i++){
+       const duration=this.speech.preparedDuration(i),next=this.ahead[i];
+       if(!duration||!next?.lines)break;
+       seconds+=duration;
+       if(seconds>=4)break;
+       if(next.ready)continue;
+       if(!start){
+         start=new Promise(resolve=>{
+           wake=resolve;
+           timer=setTimeout(resolve,Math.min(1500,(4-seconds)*1000));
+           signal.addEventListener('abort',wake,{once:true});
+         });
+         this.reserving=true;this.paint('buffer');
+       }
+       await Promise.race([next.job,start]);
+       if(signal.aborted||!next.ready)break;
+     }
+   }finally{
+     if(start){
+       clearTimeout(timer);
+       signal.removeEventListener('abort',wake);
+     }
+     if(this.signal===signal)this.reserving=false;
+   }
+ }
  async load(book,cues,previous,hold,signal,offset=0,voice=null){
    this.interrupt(true);
    this.state='loading';this.position=clamp(offset,0,book.total);this.book=book;this.startState=previous;this.cues=cues;this.hold=hold;
@@ -317,7 +350,11 @@ export class Player{
    if(this.speech?.segments.length)this.fillBlocks();
    if(!this.block)this.preload(this.position,current);
    this.paint('load');
-   if(this.block)await this.block.job;
+   if(this.block){
+     await this.block.job;
+     current.throwIfAborted();
+     if(!offset)await this.reserveSpeech(current);
+   }
    else{
      const early=[...Object.values(finalBeds(cues,previous,this.position)),...cues.filter(c=>covers(c,this.position)||c.at>=this.position&&c.at<this.position+Math.max(4,this.cfg.speed/15))];
      const timeoutMs=early.some(c=>c.id==='net'||c.id.startsWith('ref-'))?5200:2400;
@@ -367,12 +404,18 @@ export class Player{
      c.skipped=true;
      if(!clip?.ready||clip.error)continue;
      const version=this.seekVersion;
-     clip.ready.then(()=>{
-       if(version!==this.seekVersion||this.signal.aborted||this.state!=='playing')return;
+     const playLate=()=>{
+       if(version!==this.seekVersion||this.signal.aborted)return;
+       if(this.state==='paused'){this.pausedClips.push(playLate);return}
+       if(this.state!=='playing')return;
+       // Web Audio may have passed the anchor while the UI was throttled.
+       if(this.speech?.playing)this.tick();
+       if(this.state!=='playing'||version!==this.seekVersion)return;
        const loaded=this.clips.get(key);
        if(!loaded?.buffer||!onAnchor(c,this.position))return;
        this.playEffect(c,loaded);this.paint('clip');
-     });
+     };
+     clip.ready.then(playLate);
    }
  }
  tick(){
@@ -479,11 +522,12 @@ export class Player{
    if(this.pendingStart){this.begin();return}
    this.last=this.ac.currentTime;this.state='playing';
    if(this.resumeAt!=null){this.fire(this.resumeAt-1,this.resumeAt);this.resumeAt=null}
+   for(const play of this.pausedClips.splice(0))play();
    this.paint('play');
  }
  interrupt(keep=false){
    clearInterval(this.timer);this.control?.abort();this.speech=null;this.silenceFx();
-   this.block=this.scene=null;this.ahead=[];this.entering=false;this.pendingStart=false;
+   this.block=this.scene=null;this.ahead=[];this.entering=false;this.pendingStart=false;this.reserving=false;
    this.clips.clear();this.reports.clear();
    for(const [kind,v] of Object.entries(this.loops)){
      if(keep&&kind==='music')continue;

@@ -3770,7 +3770,9 @@ test('持续动作从副 API 到正文跨段循环，显示真实字位，旧楼
    const effects=await page.evaluate(()=>window.effects);
    assert.equal(effects.length,count);
    const last=effects.at(-1);
-   assert.equal(last.n,2);assert.equal(last.at,0);
+   // A clip can join after the speech clock starts. The test fixture must
+   // still land within the first character and cover the full action.
+   assert.equal(last.n,2);assert.equal(Math.floor(last.at),0);
    assert.ok(last.until>=14&&last.until<=15,JSON.stringify(last));
    assert.ok(last.stop-last.start>2.6,JSON.stringify(last));
    await el('orb').tap();

@@ -78,6 +78,17 @@ class RecordingQueue{
    this.jobs=new Map();
    this.failed=new Set();
    this.width=3;this.busy=0;this.cursor=-1;
+   // After requesting the first two lines of a longer paragraph, use
+   // one slot for the next paragraph's opening. Keep the playback order.
+   this.leads=new Map();
+   const {segments,book}=owner;
+   let i=0;
+   for(const [r,row] of book.rows.entries()){
+     const first=i;
+     while(i<segments.length&&segments[i].start<row.end)i++;
+     if(i===segments.length)break;
+     if(i-first>=3&&segments[i].start<book.rows[r+1]?.end)this.leads.set(first+2,i);
+   }
  }
  job(i){
    if(!this.jobs.has(i)){
@@ -88,7 +99,7 @@ class RecordingQueue{
    return this.jobs.get(i);
  }
  seek(index){
-   this.cursor=index;
+   this.cursor=this.start=index;
    for(const [i,job] of this.jobs){
      if(job.track)job.track.buffer=null;
      if(!job.done&&(index<0||i<index)){
@@ -104,7 +115,10 @@ class RecordingQueue{
    const {segments,signal}=this.owner;
    if(this.cooldown)return;
    while(!signal.aborted&&this.cursor>=0&&this.cursor<segments.length&&this.busy<this.width){
-     const i=this.cursor++,job=this.job(i);
+     const lead=this.leads.get(this.cursor);
+     const ahead=lead!=null&&this.width>1&&this.cursor>=this.start+2&&
+       !this.jobs.get(lead)?.done&&!this.jobs.get(lead)?.controller;
+     const i=ahead?lead:this.cursor++,job=this.job(i);
      if(job.done||job.controller)continue;
      const s=segments[i];
      if(this.failed.has(slot(s))){job.done=true;job.finish({});continue}
@@ -321,6 +335,10 @@ export class Narration{
    if(!segment||!this.queue&&this.failed.has(slot(segment))||i===this.index&&this.playing)return false;
    const state=this.pending.get(i);
    return state?.start===pos&&!state.failed&&!state.source;
+ }
+ preparedDuration(offset){
+   const state=this.pending.get(this.index+offset);
+   return state?.buffer?state.buffer.duration-state.skip:0;
  }
  get currentRole(){return this.playing?this.segments[this.index]?.role:null}
  get currentCharacter(){return this.playing?this.segments[this.index]?.character:''}
