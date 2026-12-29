@@ -32,19 +32,31 @@ function room(){
  const c=context(),char=c.characters?.[c.characterId];
  return JSON.stringify([c.groupId??null,char?.avatar??c.characterId,c.chatId??c.getCurrentChatId?.()]);
 }
-function buildTarget(id,cfg){
+// SillyTavern also sets is_system when a chat message is hidden from the
+// prompt. Only an explicit selection may read such a character reply.
+function characterReply(m,manual=false){
+ if(!m||m.is_user)return false;
+ if(!m.is_system)return true;
+ if(!manual||m.extra?.type||m.extra?.isSmallSys||m.extra?.tool_invocations?.length)return false;
+ const name=typeof m.name==='string'?m.name.trim():'';
+ if(!name||name==='SillyTavern System')return false;
  const c=context();
- if(id==null)id=c.chat.findLastIndex(m=>m&&!m.is_user&&!m.is_system&&m.mes?.trim());
+ return name===c.name2||name===c.characters?.[c.characterId]?.name||!!m.original_avatar||
+   Array.isArray(m.swipes)&&m.swipes.length>0;
+}
+function buildTarget(id,cfg,manual){
+ const c=context();
+ if(id==null)id=c.chat.findLastIndex(m=>characterReply(m)&&m.mes?.trim());
  const m=c.chat[id];
- if(!m||m.is_user||m.is_system||!m.mes?.trim())throw Error('请先打开一条可见的角色回复');
+ if(!characterReply(m,manual)||!m.mes?.trim())throw Error('请先打开一条可见的角色回复');
  const key=room(),swipe=m.swipe_id??0,raw=storySource(m),floor=readFloor(messageNode(id),cfg,m.extra),book=floor.book;
  if(!book.total)throw Error('这条回复里没有可读的正文');
  const rows=book.rows.map(r=>r.italics?[r.text,r.italics]:r.text);
  const identify=text=>hash(JSON.stringify([key,id,swipe,text,rows]));
  const identity=identify(raw),legacy=raw===m.mes?null:identify(m.mes);
- return {id,book,floor,key,swipe,identity,legacy,chatLength:c.chat.length,valid:()=>{
+ return {id,book,floor,key,swipe,identity,legacy,manual,chatLength:c.chat.length,valid:()=>{
    const msg=context()?.chat?.[id];
-   return room()===key&&msg&&!msg.is_system&&!msg.is_user&&(msg.swipe_id??0)===swipe&&storySource(msg)===raw;
+   return room()===key&&characterReply(msg,manual)&&(msg.swipe_id??0)===swipe&&storySource(msg)===raw;
  }};
 }
 // Keep plugin-entered keys off the SillyTavern settings object and exports.
@@ -100,7 +112,7 @@ function init(){
  if(!cfg.site)cfg.site=previous.base?'manual':sites(c)[0].id;
  if(!previous.readMode&&cfg.speed===360)cfg.speed=defaults.speed;
  cfg.speed=clamp(Math.round(cfg.speed),10,1500,60);
- const target=id=>buildTarget(id,cfg);
+ const target=(id,manual=false)=>buildTarget(id,cfg,manual);
  const backgroundBlocked=()=>document.hidden&&cfg.backgroundPlay!==true;
  // Retain inactive, user-authored text without loading it into the editor or requests.
  const oldPrompts=Array.isArray(previous.promptPresets)?previous.promptPresets
@@ -229,7 +241,7 @@ function init(){
    const bar=mes.querySelector('.mes_buttons')||mes.querySelector('.ch_name');
    if(!bar)return;
    const found=bar.querySelector('.guji-floor');
-   if(!cfg.enabled||cfg.orbEnabled||!msg||msg.is_user||msg.is_system){found?.remove();return}
+   if(!cfg.enabled||cfg.orbEnabled||!characterReply(msg,true)){found?.remove();return}
    if(found?.firstElementChild?.onclick){updateFloor(found);return}
    found?.remove();
    const el=document.createElement('span'),toggle=document.createElement('button'),cancel=document.createElement('button');
@@ -409,7 +421,7 @@ function init(){
        // Themes may re-render a floor without changing the actual reply.
        reader.clear();
        let updated;
-       try{updated=target(active.id)}catch{disarm('无法读取本楼，已停止播放');return}
+       try{updated=target(active.id,active.manual)}catch{disarm('无法读取本楼，已停止播放');return}
        if(updated.identity!==active.identity){disarm('正文已变化，已停止播放');return}
        active={...updated,chatLength:active.chatLength};
      }
@@ -637,7 +649,7 @@ function init(){
    endPreview();
    reader.clear();
    let goal;
-   try{goal=target(id)}catch(e){redraw();throw e}
+   try{goal=target(id,!carry&&id!=null)}catch(e){redraw();throw e}
    if(goal.floor&&streaming&&goal.id===context().chat.length-1){redraw();throw Error('请等这条回复生成完再随读')}
    // A tap can take over an in-flight automatic extraction without a second bill.
    const item=queued.get(goal.id);
@@ -682,7 +694,7 @@ function init(){
      // Keep the plan and tapped character if the page or browser blocks audio.
      if(audioError||backgroundBlocked()||player.ac?.state==='suspended'||player.ac?.state==='interrupted'){
        const data={result,voice};
-       const item={...queueItem(goal.id),identity:goal.identity,book:goal.book,controller,
+       const item={...queueItem(goal.id),manual:goal.manual,identity:goal.identity,book:goal.book,controller,
          data,job:Promise.resolve(data),blocked:true,offset};
        queued.set(goal.id,item);
        active=null;run=null;reader.clear();player.interrupt();paint('stop');
@@ -998,7 +1010,7 @@ function init(){
  $('testRead').onclick=guard(()=>{
    const idx=selectedId();reader.clear();
    try{
-     const {book}=buildTarget(idx,fromForm());
+     const {book}=buildTarget(idx,fromForm(),idx!=null);
      $('cleanResult').textContent=book.rows.map(r=>r.line+' · '+r.text).join('\n');
      $('cleanResult').hidden=false;say('过滤后 '+book.total+' 字 · 仅本地预览');
    }finally{redraw()}
@@ -1252,7 +1264,7 @@ function init(){
  function showReadMenu(e,id){
    if(chat!==document.getElementById('chat'))scan();
    const same=active?.id===id&&active.valid()&&reader.view&&reader.floor.node===e.floor&&reader.connected();
-   const goal=same?active:target(id);
+   const goal=same?active:target(id,true);
    const floor=same?{...reader.floor,runs:reader.runs}:goal.floor;
    const at=pointInFloor(floor,e);
    if(at==null){warn('请双击可读的剧情正文');return}
@@ -1302,8 +1314,7 @@ function init(){
  globalThis.visualViewport?.addEventListener('scroll',dismissMenu);
  function readable(id,el){
    if(!$('layer').hidden||el.closest(omit))return false;
-   const m=context().chat[id];
-   return m&&!m.is_user&&!m.is_system;
+   return characterReply(context().chat[id],true);
  }
  const resetInput=bindReadingGestures({cfg,eligible:readable,dismiss:dismissMenu,double:guard(showReadMenu)});
  resetGestures=()=>{dismissMenu();resetInput()};
@@ -1361,7 +1372,7 @@ function init(){
  function current(item){
    const msg=context().chat[item.id];
    // The host can replace a message object while rendering the same reply.
-   return queued.get(item.id)===item&&sameVersion(item)&&!!msg&&!msg.is_user&&!msg.is_system&&item.raw===storySource(msg);
+   return queued.get(item.id)===item&&sameVersion(item)&&characterReply(msg,item.manual)&&item.raw===storySource(msg);
  }
  function expired(item){
    if(current(item))return false;
@@ -1462,7 +1473,7 @@ function init(){
    if(!cfg.enabled||!cfg.auto||id==null||streaming)return;
    id=Number(id);
    const m=context().chat[id];
-   if(!m||m.is_user||m.is_system)return;
+   if(!characterReply(m))return;
    const text=storySource(m).trim();
    if(!text||text==='...')return;
    if(awaitingFinal?.id===id)awaitingFinal=null;

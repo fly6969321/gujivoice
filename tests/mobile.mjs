@@ -3974,3 +3974,59 @@ test('等新楼正文和首句配音时同一首配乐不重启，关闭接播�
  await el('auto').uncheck();
  assert.deepEqual(await events(),['start','stop']);
 }));
+
+test('向上加载已对模型隐藏的旧角色楼，双击只开菜单，重提取只重做所选楼的方案和人声',()=>withPanel(async(page,el)=>{
+ const {voices,plans}=await startVoiceSession(page,el,{initial:false,auto:false});
+ await page.evaluate(()=>{
+   const ctx=SillyTavern.getContext(),chat=document.querySelector('#chat');
+   ctx.name2='叶申';
+   ctx.chat=Array.from({length:210},(_,i)=>({name:ctx.name2,is_user:false,is_system:i<200,mes:'天亮了。“第'+i+'句。”'}));
+   chat.innerHTML='';
+   window.loadHistory=(from,to)=>{
+     for(let i=to;i>=from;i--){
+       const m=ctx.chat[i];
+       chat.insertAdjacentHTML('afterbegin','<div class="mes" mesid="'+i+'" is_system="'+m.is_system+'"><div class="mes_buttons"></div><div class="mes_text"><strong>'+m.mes+'</strong></div></div>');
+     }
+   };
+   loadHistory(200,209);
+   chat.scrollTop=chat.scrollHeight;
+ });
+ const ended=n=>page.waitForFunction(n=>started.length===n&&GujiGramophone.getProgress().state==='ended',n,{timeout:7000});
+ await menuAction(page,el,'menuStart',209);await ended(2);
+ await page.evaluate(()=>{loadHistory(190,199);document.querySelector('#chat').scrollTop=0});
+ await openMenu(page,el,191);
+ assert.equal(plans.length,1);assert.equal(voices.length,2);
+ await el('menuStart').tap();await ended(4);
+ await menuAction(page,el,'menuStart',191);await ended(6);
+ assert.equal(plans.length,2);assert.equal(voices.length,4);
+ await menuAction(page,el,'menuFresh',191);await ended(8);
+ await el('orb').tap();assert.match(await el('floorPlan').textContent(),/^191 楼/);
+ await el('fresh').tap();await ended(10);
+ await menuAction(page,el,'menuStart',209);await ended(12);
+ assert.deepEqual(plans.map(p=>p.paragraphs[0].text),[209,191,191,191].map(i=>'天亮了。“第'+i+'句。”'));
+ assert.deepEqual(voices.map(v=>v[1]),[209,191,191,191].flatMap(i=>['天亮了。','第'+i+'句。']));
+ assert.deepEqual(await page.evaluate(()=>started),[209,209,191,191,191,191,191,191,191,191,209,209]);
+ assert.equal(await page.evaluate(()=>SillyTavern.getContext().chat[191].is_system),true);
+}));
+
+test('隐藏楼只允许手动播放角色正文，不自动发请求，不响应系统通知、工具、用户楼或隐藏块',()=>withPanel(async(page,el)=>{
+ const {plans,voices}=await startVoiceSession(page,el,{initial:false,auto:true});
+ await page.evaluate(()=>{
+   const ctx=SillyTavern.getContext(),chat=document.querySelector('#chat');
+   ctx.name2='叶申';chat.innerHTML='';
+   ctx.chat=[{name:'SillyTavern System'},{name:'叶申',extra:{type:'generic'}},{name:'叶申',extra:{tool_invocations:[{}]}},
+     {name:'叶申',is_user:true},{name:'叶申',extra:{isSmallSys:true}},{name:'另一位',original_avatar:'other.png'},{name:'叶申'}]
+     .map((v,i)=>({is_system:true,mes:'消息'+i+'。',...v}));
+   ctx.chat.forEach((m,i)=>chat.insertAdjacentHTML('beforeend','<div class="mes" mesid="'+i+'" is_system="true"><div class="mes_buttons"></div><div class="mes_text">'+m.mes+'</div></div>'));
+   document.querySelector('.mes[mesid="6"] .mes_text').insertAdjacentHTML('beforeend','<details open><summary>状态</summary><p>不读的内容</p></details>');
+   hooks.MESSAGE_RECEIVED(6);hooks.CHARACTER_MESSAGE_RENDERED(6);hooks.GENERATION_ENDED();
+ });
+ for(const selector of [0,1,2,3,4].map(id=>'.mes[mesid="'+id+'"] .mes_text').concat('details p')){
+   const text=page.locator(selector);
+   await text.tap();await text.tap();
+   assert.equal(await el('readMenu').isVisible(),false,selector);
+ }
+ await openMenu(page,el,5);await el('menuCancel').tap();
+ await openMenu(page,el,6);await el('menuCancel').tap();
+ assert.equal(plans.length,0);assert.equal(voices.length,0);
+}));
