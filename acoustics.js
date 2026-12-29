@@ -41,7 +41,7 @@ export function attributes(raw){
  if(Object.hasOwn(filters,raw.filter))extra.filter=raw.filter;
  if(raw.kind==='fx'){
    if(raw.wait===true)extra.wait=true;
-   if(Number(raw.delay)>0)extra.delay=limit(raw.delay,0,4,0);
+   if(Number.isFinite(+raw.delay)&&+raw.delay>0)extra.delay=+raw.delay;
  }
  if(raw.kind==='ambient'&&Number(raw.layer)===2)extra.layer=2;
  return extra;

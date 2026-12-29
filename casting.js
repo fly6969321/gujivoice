@@ -8,7 +8,7 @@ function effect(before,word,after){
    (/^(?:地|的)?(?:一声|几声|两声|一下|作响|响|声|地响)/.test(after)||/(?:发出|传来|响起|听见|只听|听到|门锁|木门|门轴|窗户|抽屉).{0,5}$/.test(before));
 }
 const actual=s=>s.trim().replace(/^[“「『‘"]|[”」』’"]$/gu,'').trim();
-export function quoteRanges(book){
+export function quoteRanges(book,local=true){
  const ranges=[],stack=[];
  let turn=0;
  for(const row of book.rows){
@@ -28,7 +28,7 @@ export function quoteRanges(book){
      }else if(Object.hasOwn(pairs,ch)){
        if(!stack.length){
          const end=chars.indexOf(pairs[ch],i+1);
-         if(end>i&&end-i<7&&effect(chars.slice(Math.max(0,i-12),i).join(''),chars.slice(i+1,end).join(''),chars.slice(end+1,end+8).join(''))){
+         if(local&&end>i&&end-i<7&&effect(chars.slice(Math.max(0,i-12),i).join(''),chars.slice(i+1,end).join(''),chars.slice(end+1,end+8).join(''))){
            i=end;continue;
          }
          from=i;turn++;
@@ -43,8 +43,9 @@ export function quoteRanges(book){
 // Preserve the original quote numbering. A thought can be italic, quoted,
 // or both, but must occupy just one span on the reading clock.
 const thoughtCue=/(?:心想|心里想|心中想|心道|暗想|暗道|暗自想|心里嘀咕|心中默念|内心(?:独白|OS)?|心声)(?:道|着)?[，,：:]?$/i;
-function speechRanges(book,entries=[]){
- const ranges=quoteRanges(book);
+function speechRanges(book,entries){
+ const local=entries===undefined;
+ const ranges=quoteRanges(book,local);
  for(const row of book.rows){
    if(!row.italics?.length)continue;
    const chars=Array.from(row.text);
@@ -57,25 +58,27 @@ function speechRanges(book,entries=[]){
      const before=chars.slice(0,start-row.start).join('').trimEnd();
      const after=chars.slice(end-row.start).join('').trimStart();
      const text=chars.slice(start-row.start,end-row.start).join('');
-     const entry=entries.find(e=>Number(e?.line)===row.line&&Number(e?.italic)===italic);
+     const entry=entries?.find(e=>Number(e?.line)===row.line&&Number(e?.italic)===italic);
+     if(!local&&!entry)continue;
      const overlaps=ranges.filter(r=>r.start<end&&r.end>start);
      if(overlaps.length){
        const first=overlaps[0],quoted=chars.slice(first.start-row.start,first.end-row.start).join('');
        if(actual(quoted)===actual(text)){
-         Object.assign(first,{italic,inner:true});
+         first.italic=italic;
+         if(local)first.inner=true;
          continue;
        }
        // A thought may itself quote someone. Only consume an entire
        // nested quotation, never split a spoken line at an emphasis tag.
-       if(!entry||entry.speaker==='narrator'||entry.inner===false||
-          overlaps.some(r=>r.start<start||r.end>end))continue;
+       if(!entry||overlaps.some(r=>r.start<start||r.end>end))continue;
        for(const part of overlaps)ranges.splice(ranges.indexOf(part),1);
      }
-     // An emphasized word inside a sentence is not a new speaker.
-     const standalone=(!before||/[。！？!?…：:；;”」』]$/.test(before))&&
-       (!after||/[。！？!?…；;]$/.test(text)||/^[。！？!?…；;“「『]/.test(after));
-     if(!standalone&&!thoughtCue.test(before)&&!entry)continue;
-     ranges.push({line:row.line,start,end,italic,inner:true});
+     if(local){
+       const standalone=(!before||/[。！？!?…：:；;”」』]$/.test(before))&&
+         (!after||/[。！？!?…；;]$/.test(text)||/^[。！？!?…；;“「『]/.test(after));
+       if(!standalone&&!thoughtCue.test(before))continue;
+     }
+     ranges.push({line:row.line,start,end,italic,...(local?{inner:true}:{})});
    }
  }
  return ranges.sort((a,b)=>a.start-b.start);
@@ -193,18 +196,33 @@ function locate(row,entry,ranges){
  ranges.push(range);
  return range;
 }
-export function assignLines(book,cast,entries=[]){
+// This branch only runs when the secondary API is switched off.
+function offlineLines(book,cast,list,bindings){
+ const known=new Map((cast.previous||[]).map(v=>[v.character,list.find(s=>s.id===v.speaker)]));
+ const turns=new Map();
+ return speechRanges(book).map(range=>{
+   const direct=attribution(book.rows[range.line-1],range,bindings);
+   const prior=range.turn&&turns.get(range.turn);
+   const name=direct?.[0]||prior?.character||(range.inner?label(cast.character):'');
+   const voice=direct?.[1]||prior?.voice||unique(bindings,b=>b[0]===name)?.[1]||known.get(name);
+   const character=names(voice?.characters)[0]||name;
+   if(voice)range.speaker=voice.id;
+   if(character)range.character=character;
+   if(range.turn)turns.set(range.turn,{voice,character});
+   return range;
+ });
+}
+export function assignLines(book,cast,entries){
+ if(!cast)return speechRanges(book);
+ const list=cast.speakers.map(classifySpeaker);
+ const bindings=list.flatMap(v=>names(v.characters).map(name=>[name,v]));
+ if(entries===undefined)return offlineLines(book,cast,list,bindings);
+ // An empty voices array is meaningful. Quote and italic spans in model
+ // mode are coordinates, never a reason to create another speech assignment.
  entries=Array.isArray(entries)?entries:[];
  const ranges=speechRanges(book,entries);
- if(!cast)return ranges;
- const list=cast.speakers.map(classifySpeaker);
- const types=new Map();
- for(const voice of list)for(const type of voice.npcTypes||[]){
-   if(!types.has(type))types.set(type,voice);
- }
- const bindings=list.flatMap(v=>names(v.characters).map(name=>[name,v]));
+ const byVoice=name=>list.find(v=>v.id===name)||unique(list,v=>v.name===name);
  const byName=name=>unique(bindings,b=>b[0]===name)?.[1];
- const byVoice=name=>name&&name!=='default'?(list.find(v=>v.id===name)||unique(list,v=>v.name===name)):null;
  const byLine=new Map(book.rows.map(r=>[r.line,[]]));
  for(const r of ranges)byLine.get(r.line).push(r);
  const assigned=new Map();
@@ -217,40 +235,24 @@ export function assignLines(book,cast,entries=[]){
    assigned.set(range,item);
    if(!range.quote&&!range.italic)ranges.push(range);
  }
- const known=new Map((cast.previous||[]).map(v=>[v.character,byVoice(v.speaker)]));
- const turns=new Map(),result=[];
- for(const range of ranges.sort((a,b)=>a.start-b.start)){
-   const row=book.rows[range.line-1],entry=assigned.get(range)||{};
+ const result=[];
+ for(const [range,entry] of assigned){
+   const speaker=label(entry.speaker),character=label(entry.character);
+   if(speaker==='narrator')continue;
    if(entry.inner===true)range.inner=true;
-   if(entry.inner===false)delete range.inner;
-   const direct=attribution(row,range,bindings);
-   if(entry.speaker==='narrator'&&!direct&&entry.inner!==true)continue;
-   const prior=range.turn&&turns.get(range.turn);
-   const rawName=label(entry.character);
-   const nameType=types.size&&npcType(rawName);
-   const modelName=!nameType&&/^[\p{L}\p{M}\p{N} .·_-]+$/u.test(rawName)?rawName:'';
-   const named=/^(?:他|她|对方|未知|不明|未确定|某人|路人|其他|角色|unknown|default|npc)$/i.test(modelName)?'':modelName;
-   // A category identifies a voice, never a person. Tolerate models that
-   // echo the category in character or speaker instead of npcType.
-   const type=types.size&&(npcType(entry.npcType??entry.npc_type,true)||nameType||npcType(entry.speaker));
-   const category=type&&(types.get(type)||types.get(type.endsWith('男NPC')?'男NPC':'女NPC'));
-   const fallback=range.inner&&(!entry.speaker||entry.speaker==='default')&&!category?label(cast.character):'';
-   const name=direct?.[0]||prior?.character||named||fallback;
-   const pinned=direct?.[1]||byName(name);
-   const voice=pinned||prior?.voice||category||known.get(name)||byVoice(label(entry.speaker))||byName(label(entry.speaker));
-   const character=(pinned||(!name&&!voice?.npcTypes)?names(voice?.characters)[0]:'')||name;
-   if(voice){
-     range.speaker=voice.id;
-     if(character)known.set(character,voice);
-   }
-   if(character)range.character=character;
+   const type=npcType(entry.npcType??entry.npc_type,true)||npcType(speaker)||npcType(character);
+   // Resolve literal references only. An explicit speaker (including default)
+   // wins over every hint, saved assignment and other line of the same turn.
+   const voice=speaker==='default'?null:speaker&&!npcType(speaker)?byVoice(speaker)||byName(speaker):
+     type?list.find(v=>v.npcTypes?.includes(type)):byName(character);
+   if(voice)range.speaker=voice.id;
+   if(character&&!npcType(character))range.character=character;
    const tone=toneOf(entry.tone)||toneOf(entry.emotion);
    if(tone)range.tone=tone;
    if(Array.isArray(entry.tones))range.tones=entry.tones.slice(0,range.end-range.start).map(toneOf);
-   if(range.turn)turns.set(range.turn,{voice,character});
    result.push(range);
  }
- return result;
+ return result.sort((a,b)=>a.start-b.start);
 }
 
 // Never infer actions from a line of speech, including unquoted lines identified by the model.
@@ -263,11 +265,6 @@ export function narration(book){
  return lines.map(chars=>chars.join(''));
 }
 export const lineKey=s=>s.role+'-'+s.start+'-'+s.end;
-function innerTone(tone){
- const prefix='内心独白，轻声内收';
- if(!tone)return prefix;
- return toneOf(prefix+'，'+tone)||toneOf('内心独白，'+Array.from(tone).slice(0,75).join(''))||prefix;
-}
 export function splitSpeech(book){
  const spans=book.dialogues||speechRanges(book),out=[];
  let cursor=0;
@@ -278,8 +275,7 @@ export function splitSpeech(book){
      function flush(end,sentenceEnd=false){
        const text=actual(chars.slice(from,end).join(''));
        if(/[\p{L}\p{N}]/u.test(text)){
-         const style=span?.tones?.[sentence]||span?.tone;
-         const tone=span?.inner?innerTone(style):style;
+         const tone=span?.tones?.[sentence]||span?.tone;
          spoken=true;
          out.push({...(tone?{tone}:{}),...(span?.inner?{inner:true}:{}),role:span?'dialogue':'narrator',text,start:row.start+from,end:row.start+end,
           ...(span?.speaker?{speaker:span.speaker}:{}),...(span?.character?{character:span.character}:{})});

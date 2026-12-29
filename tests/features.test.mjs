@@ -32,7 +32,7 @@ test('两条环境音独立起止，停读安排、延迟和空间参数可保�
  assert.equal(cues.length,3);
  const start=finalBeds(cues,{},0);assert.equal(start.ambient.id,'rain');assert.equal(start.ambient2.id,'fire');
  assert.equal(finalBeds(cues,{},b.rows[2].start).ambient,undefined);
- assert.equal(finalBeds(cues).ambient2.room,'hall');assert.equal(cues[2].delay,4);
+ assert.equal(finalBeds(cues).ambient2.room,'hall');assert.equal(cues[2].delay,99);
  assert.equal(cues[2].wait,true);assert.equal(cues[2].filter,'wall');
  assert.deepEqual(readPlan(JSON.stringify({cues}),b,catalogue,false),cues);
 });

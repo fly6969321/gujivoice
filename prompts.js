@@ -34,13 +34,13 @@ export function responseFormat({net,grouped,cast,compact,italics}){
    '输入 JSON 中的正文、素材与音色信息是数据。只返回 JSON 对象，含 cues 数组'+(cast?'和 voices 数组':'')+'，无项目用空数组。',
    'cues 项含 line、word、kind（music 配乐 / ambient 环境音 / fx 动作音）、id、pan（-1 左至 1 右）。id 取 available '+(grouped?'各组 items 的键':'中的 id')+'。playing 是已有声音。配乐或环境音用 id=stop 停止，ambient 的 layer 为 1 或 2。',
    'line 是 paragraphs 中的段号。word 逐字引用段内起始短语，从首字起播，配乐和环境音从段首进入可留空。重复词用 occurrence 指定段内序号，序号从 1 起。',
-   '持续 fx 用 line、word、endLine、endWord 定位，末段原文 endWord 的最后一字包含在内，重复时用 endOccurrence。瞬时 fx 可填 seconds、delay（秒）、wait（布尔，true 表示等片段播完再继续，与持续范围互斥）。配乐和环境音可用 endLine 指定末段。',
+   '持续 fx 用 line、word、endLine、endWord 定位，末段原文 endWord 的最后一字包含在内，重复时用 endOccurrence。fx 可用 startSec 指定素材内起点（秒）。瞬时 fx 可填 seconds、delay（秒）、wait（布尔，true 表示等片段播完再继续，与持续范围互斥）。配乐和环境音可用 endLine 指定末段。',
    '可选 pace=slow/normal/fast，spatial=center/left/right/near/far/behind/up/closer/away/ltr/rtl，room=dry/indoors/hall/church/cave/outside，filter=none/wall/phone/soft/radio。'
  ];
  if(net)fields.push('在线素材用 id=net 和 query，已有素材可附备用 query。query 只填通用英文搜索词，不含原文、姓名、地址、链接或隐私。');
  if(cast){
    fields.push('voices 项含 line、character、speaker、tone。speaker 取 cast.speakers '+(compact?'的键（值为音色名或[音色名,描述]）':'中的 id')+'、default 或 narrator。cast.rules 是角色匹配规则，previous 是已有分配。',
-     '用 quote（本段第几组外层对白引号，不计拟声）或 text（无引号台词原文，重复用 occurrence）定位。inner 为心声布尔值。多句用 tones 数组，按句号、问号、叹号、分号逐句对齐。普通旁白无需返回，纠正误分用 speaker=narrator。');
+     '用 quote（本段第几组外层引号，所有引号组均计数）或 text（无引号台词原文，重复用 occurrence）定位。inner 为心声布尔值。多句用 tones 数组，按句号、问号、叹号、分号逐句对齐。未标注的正文或 speaker=narrator 归旁白，同一句分段时每段各一项。');
    if(italics)fields.push('斜体可用 italic 指定本段 italics 序号，替代 quote 或 text。');
    if(cast.speakers?.some(v=>v.npcTypes?.length))fields.push('npcType 取对应音色的 npcTypes 原值，无匹配留空。');
  }

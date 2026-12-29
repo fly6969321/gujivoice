@@ -1,8 +1,7 @@
-import {catalogue} from './fixtures.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {combinedGroup} from '../assets.js';
-import {Bank,searchTerms,matchingClip} from '../library.js';
+import {Bank} from '../library.js';
 
 const signal=new AbortController().signal;
 const cue=(q,kind='fx')=>({id:'net',kind,q,at:0});
@@ -10,20 +9,23 @@ const src='https://cdn.freesound.org/previews/1/door-hq.mp3';
 function harness(){
  const bank=Object.create(Bank.prototype);
  bank.cfg={net:true,useOv:false,fs:'example',hidden:[],mb:0};
- bank.info=[];bank.pace=async()=>{};
+ bank.info=[];bank.pace=async()=>{};bank.db=async()=>{};
  bank.read=async item=>({item,buffer:{duration:3},scale:.7,offset:0});
  return bank;
 }
-test('先用原搜索词，未命中再精简，只有同类声音才有本地替代',()=>{
- assert.deepEqual(searchTerms('Soft slow footsteps on wood'),['soft slow footsteps on wood','footsteps wood','footsteps']);
- assert.equal(searchTerms('https://private.invalid/sound').length,0);
- assert.equal(matchingClip(cue('soft door knock'),catalogue).id,'knock');
- assert.equal(matchingClip(cue('window rain','ambient'),catalogue).id,'window');
- assert.equal(matchingClip(cue('doorbell'),catalogue),null);
- assert.equal(matchingClip(cue('door knock','ambient'),catalogue),null);
- assert.equal(matchingClip(cue('low heartbeat'),catalogue),null);
+test('模型指定联网后，原始关键词不改写，空结果不换词，不被本地同名素材截走',async t=>{
+ const b=harness(),terms=[];
+ const phrase='Soft_slow "Footsteps-on-wood"';
+ b.info=[{id:'local',name:phrase,kind:'fx'}];
+ t.mock.method(globalThis,'fetch',async u=>{
+   terms.push(u.searchParams.get('query'));
+   return Response.json({results:[]});
+ });
+ for(const c of [cue(phrase),cue('Piano','music')])await assert.rejects(b.resolve(c,{},signal),/没有匹配/);
+ await assert.rejects(b.resolve(cue('https://private.invalid/sound'),{},signal),/英文搜索词/);
+ assert.deepEqual(terms,[phrase,'Piano']);
 });
-test('第一次未命中后重搜，首选预览损坏再换格式，不向预览传 Key',async t=>{
+test('首选预览损坏再换格式，不向预览传 Key',async t=>{
  const b=harness(),queries=[],urls=[];
  const ac={async decodeAudioData(bytes){
    assert.equal(bytes.byteLength,2);
@@ -38,7 +40,7 @@ test('第一次未命中后重搜，首选预览损坏再换格式，不向预�
      queries.push(u.searchParams.get('query'));
      const row={id:123,name:'wood footsteps',license:'https://creativecommons.org/publicdomain/zero/1.0/',duration:3,
        previews:{'preview-hq-mp3':src,'preview-hq-ogg':other}};
-     return Response.json({results:queries.length===1?[]:[row]});
+     return Response.json({results:[row]});
    }
    assert.equal(opt.headers?.Authorization,undefined);
    urls.push(u.href);
@@ -46,19 +48,18 @@ test('第一次未命中后重搜，首选预览损坏再换格式，不向预�
    return new Response(Uint8Array.of(12,20));
  });
  const clip=await b.resolve(cue('soft footsteps on wood'),ac,signal);
- assert.deepEqual(queries,['soft footsteps on wood','footsteps wood']);
+ assert.deepEqual(queries,['soft footsteps on wood']);
  assert.deepEqual(urls,[src,other]);assert.equal(clip.item.link,other);
  assert.equal(clip.item.source,'Freesound');
 });
-test('失败时优先同类自定义音效，缺少时报告失败，密钥错误不重试或改投别的站',async t=>{
+test('密钥错误不重试、不改投别的站或替换为本地音效',async t=>{
  const b=harness();let sent=0;
  t.mock.method(globalThis,'fetch',async url=>{
    assert.equal(new URL(url).hostname,'freesound.org');sent++;return new Response(null,{status:401});
  });
  b.info.push({id:'u1',name:'SFX_敲门_1',kind:'fx'});
- assert.equal((await b.resolve(cue('door knock'),{},signal)).item.id,'u1');assert.equal(sent,0);
- await assert.rejects(b.resolve(cue('soft footsteps'),{},signal),/密钥/);assert.equal(sent,1);
- await assert.rejects(b.resolve(cue('zipper'),{},signal),/密钥/);assert.equal(sent,2);
+ for(const term of ['door knock','soft footsteps','zipper'])await assert.rejects(b.resolve(cue(term),{},signal),/密钥/);
+ assert.equal(sent,3);
 });
 test('关闭的分类不参与联网补音，重新打开后可选，跳楼后不再搜',async t=>{
  const b=harness();let sent=0;
@@ -68,12 +69,12 @@ test('关闭的分类不参与联网补音，重新打开后可选，跳楼后�
    return Response.json({results:[{id:2,name:'example',is_explicit:true,license:'Creative Commons 0',duration:1,previews:{'preview-hq-mp3':src}}]});
  });
  await assert.rejects(b.resolve(cue('soft slow breathing'),{},signal),/没有匹配/);
- assert.equal(sent,3);
+ assert.equal(sent,1);
  b.cfg.disabledGroups=[];
  assert.equal((await b.resolve(cue('soft slow breathing'),{},signal)).item.explicit,true);
  delete b.pace;b.queue=Promise.resolve();
  const stopped=new AbortController();stopped.abort();
- await assert.rejects(b.resolve(cue('door knock'),{},stopped.signal),{name:'AbortError'});assert.equal(sent,4);
+ await assert.rejects(b.resolve(cue('door knock'),{},stopped.signal),{name:'AbortError'});assert.equal(sent,2);
 });
 test('关闭的整段录音不可从缓存或另一音源绕回，开启后恢复，独立剪辑互不影响',async t=>{
  const b=harness(),link='https://cdn.freesound.org/previews/2/234_10-hq.mp3';
@@ -90,7 +91,9 @@ test('关闭的整段录音不可从缓存或另一音源绕回，开启后恢�
  b.info=[saved];b.cfg.disabledGroups=['敲门'];
  assert.equal((await play()).link,alt);
  b.cfg.disabledGroups=[];
- assert.equal((await play()).id,'saved');
+ assert.equal((await play()).ref,'Freesound/456'); // Keep the valid cached result.
+ b.info=[saved];
+ assert.equal((await play()).ref,'Freesound/234');
  b.info=[{...saved,muted:true,trim:{start:0,end:1}}];
  assert.equal((await play()).link,link);
  assert.deepEqual(b.cfg.hidden,[]);

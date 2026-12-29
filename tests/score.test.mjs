@@ -83,8 +83,9 @@ test('副 API 精简未绑定的大音色库，保留所有候选、分角规则
  await run();
  assert.deepEqual(sent[1],cast);
 });
-test('表情按一个字符计数，原文锚点修正段号，重复项只放一次',()=>{
- const cue={line:1,word:'叩门',kind:'fx',id:'knock'};
+test('表情按一个字符计数，锚点不跨段挪动，重复项只放一次',()=>{
+ const cue={line:2,word:'叩门',kind:'fx',id:'knock'};
+ assert.throws(()=>parsePlan({cues:[{...cue,line:1}]},story(['🌙夜。','突然叩门']),catalogue,false),/没有匹配/);
  const arr=parsePlan({cues:[cue,cue,{...cue,id:'../secret'},{...cue,word:'假设'}]},story(['🌙夜。','突然叩门']),catalogue,false);
  assert.equal(arr.length,1);assert.equal(arr[0].at,5);assert.equal(arr[0].line,2);
 });

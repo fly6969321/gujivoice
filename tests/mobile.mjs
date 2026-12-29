@@ -899,7 +899,7 @@ test('角色音色表跨三家服务，同一句分给两人，刷新和换卡�
  assert.equal(await fields.count(),2);
 }));
 
-test('空表自动选角，后续楼层沿用早先音色，重摇旧楼后移除过期分配',()=>withPanel(async(page,el)=>{
+test('空表分角沿用模型最后一次有效选择，重摇旧楼后移除过期分配',()=>withPanel(async(page,el)=>{
  const calls=[],casts=[],headers={'access-control-allow-origin':'*'};
  const tab=name=>page.locator('[data-tab="'+name+'"]').tap();
  await page.route(/^https:\/\/(?:api\.xiaomimimo\.com|relay\.test)\//,r=>{
@@ -936,16 +936,18 @@ test('空表自动选角，后续楼层沿用早先音色，重摇旧楼后移�
    await el('play').tap();
    await page.waitForFunction(n=>played.length===n&&GujiGramophone.getProgress().state==='ended',i+1);
  }
- assert.deepEqual(calls,['苏打','苏打','冰糖']);
+ assert.deepEqual(calls,['苏打','冰糖','冰糖']);
  assert.deepEqual(casts[1].previous,[{character:'小许',speaker:casts[0].speakers.find(v=>v.name==='苏打').id}]);
- assert.deepEqual(casts[2].previous,[]);
+ assert.deepEqual(casts[2].previous,[{character:'小许',speaker:casts[1].speakers.find(v=>v.name==='冰糖').id}]);
  assert.equal(await page.evaluate(()=>GujiGramophone.resolveCharacterVoice('小许').label),'小米 MiMo · 冰糖');
  await page.evaluate(()=>SillyTavern.getContext().chat[2].swipe_id=1);
+ assert.equal(await page.evaluate(()=>GujiGramophone.resolveCharacterVoice('小许').label),'小米 MiMo · 冰糖');
+ await page.evaluate(()=>SillyTavern.getContext().chat[1].swipe_id=1);
  assert.equal(await page.evaluate(()=>GujiGramophone.resolveCharacterVoice('小许')?.label),undefined);
  assert.equal(casts.length,3);
 }));
 
-async function startVoiceSession(page,el,{initial=true,auto=true,delay,clip=wav}={}){
+async function startVoiceSession(page,el,{initial=true,auto=true,delay,clip=wav,lines}={}){
  const voices=[],plans=[],prompts=[];
  await page.evaluate(()=>{
    const t='天亮了。“第一句。”“还有一句。”';
@@ -968,7 +970,7 @@ async function startVoiceSession(page,el,{initial=true,auto=true,delay,clip=wav}
    if(req.url().includes('relay.test')){
      const plan=JSON.parse(body.messages[1].content);plans.push(plan);prompts.push(body.messages[0].content);
      if(delay)await delay;
-     const voices=Array.from(plan.paragraphs[0].text.matchAll(/“/g),(_,i)=>({line:1,quote:i+1,character:i?'林月':'叶申',speaker:i?'v2':'v1'}));
+     const voices=lines??Array.from(plan.paragraphs[0].text.matchAll(/“/g),(_,i)=>({line:1,quote:i+1,character:i?'林月':'叶申',speaker:i?'v2':'v1'}));
      return r.fulfill({headers,json:{choices:[{message:{content:JSON.stringify({cues:[],voices})}}]}});
    }
    voices.push([body.audio.voice,body.messages[0].content]);
@@ -2852,7 +2854,8 @@ test('手机端首区收紧，保留分隔线及按钮尺寸，不波及素材�
 }));
 
 test('关闭旁白后跨段发言不多读一句，排除片段不会发到副 API',()=>withPanel(async(page,el)=>{
- const {voices,plans}=await startVoiceSession(page,el,{initial:false,auto:false});
+ const lines=[1,2].map(line=>({line,quote:1,speaker:'v1',character:'叶申'}));
+ const {voices,plans}=await startVoiceSession(page,el,{initial:false,auto:false,lines});
  await page.evaluate(()=>{
    const t='“早安！\n“明天见！”她转身离开。\n夜色渐深。<状态>隐藏的内容</状态>';
    SillyTavern.getContext().chat[0].mes=t;document.querySelector('.mes_text').textContent=t;
@@ -3040,7 +3043,7 @@ test('Fish 搜索默认精准名称，同名按作者区分，未命中不误加
  assert.equal(await el('voiceFetch').textContent(),'拉取音色');
 }));
 
-test('角色名可直接绑定 NPC 分类，副 API 一次判断、插件纠正选音，保留音色特点和跨楼人名',()=>withPanel(async(page,el)=>{
+test('角色名可直接绑定 NPC 分类，副 API 决定音色、插件按返回值播放，保留音色特点和跨楼人名',()=>withPanel(async(page,el)=>{
  const {voices}=await startVoiceSession(page,el,{initial:false,auto:false});
  const tab=id=>page.locator('[data-tab='+id+']').tap();
  const requests=[];
@@ -3050,7 +3053,7 @@ test('角色名可直接绑定 NPC 分类，副 API 一次判断、插件纠正�
    const {messages}=req.postDataJSON(),cast=JSON.parse(messages[1].content).cast;
    requests.push({cast,system:messages[0].content});
    // The model initially knows only the name. It later identifies the type
-   // while repeatedly offering the wrong voice ID.
+   // while intentionally choosing a voice that conflicts with the roster.
    const result={cues:[],voices:[{line:1,quote:1,character:'老周',speaker:'v1'}]};
    if(requests.length===2){
      result.voices[0].npcType='年长男NPC';
@@ -3090,11 +3093,11 @@ test('角色名可直接绑定 NPC 分类，副 API 一次判断、插件纠正�
  assert.equal(cast.speakers[1].description,'沙哑、有颗粒感');
  assert.equal(cast.rules,'');
  assert.deepEqual(requests[1].cast.previous,[{character:'老周',speaker:'v1'}]);
- assert.deepEqual(requests[2].cast.previous,[{character:'老周',speaker:'v2'},{character:'林月',speaker:'v1'}]);
- assert.deepEqual(voices,[['白桦','等等。'],['苏打','当心。'],['白桦','好。'],['苏打','回去吧。']]);
+ assert.deepEqual(requests[2].cast.previous,[{character:'老周',speaker:'v1'},{character:'林月',speaker:'v2'}]);
+ assert.deepEqual(voices,[['白桦','等等。'],['白桦','当心。'],['苏打','好。'],['白桦','回去吧。']]);
 }));
 
-test('手机斜体心声保留格式线索，和说出口的同一句用同一角色不同语气，缓存和台词开关有效',()=>withPanel(async(page,el)=>{
+test('手机斜体心声保留格式线索，按副 API 指定的不同音色和原始语气播放，缓存和台词开关有效',()=>withPanel(async(page,el)=>{
  await startVoiceSession(page,el,{initial:false,auto:false});
  const speech=[],prompts=[];
  await page.route(/^https:\/\/(?:api\.xiaomimimo\.com|relay\.test)\//,r=>{
@@ -3105,7 +3108,7 @@ test('手机斜体心声保留格式线索，和说出口的同一句用同一�
      const [system,message]=body.messages,plan=JSON.parse(message.content);
      prompts.push({system:system.content,plan});
      const voices=plan.cast?[
-       {line:1,italic:1,character:'叶申',speaker:'v2',tone:'心虚，气息不稳'},
+       {line:1,italic:1,inner:true,character:'叶申',speaker:'v2',tone:'心虚，气息不稳'},
        {line:1,quote:1,character:'叶申',speaker:'v1',tone:'故作轻松'}
      ]:[];
      return r.fulfill({headers,json:{choices:[{message:{content:JSON.stringify({cues:[],voices})}}]}});
@@ -3123,9 +3126,9 @@ test('手机斜体心声保留格式线索，和说出口的同一句用同一�
  assert.deepEqual(await page.evaluate(()=>played.map(d=>Math.round(d*1000))),[800,1000,800,1000]);
  assert.equal(prompts.length,1);assert.match(prompts[0].system,/italic.*内心|内心.*italic/);
  assert.deepEqual(prompts[0].plan.paragraphs,[{line:1,text:'叶申愣住了。没事。他笑了笑。“没事。”',italics:['没事。']}]);
- assert.deepEqual(speech.map(v=>v.slice(0,2)),[['茉莉','叶申愣住了。'],['白桦','没事。'],['茉莉','他笑了笑。'],['白桦','没事。']]);
- assert.match(speech[1][2],/内心独白.*心虚/);assert.match(speech[3][2],/故作轻松/);assert.doesNotMatch(speech[3][2],/内心/);
- await el('orb').tap();assert.match(await el('speechList').textContent(),/叶申（心声） · 白桦/);
+ assert.deepEqual(speech.map(v=>v.slice(0,2)),[['茉莉','叶申愣住了。'],['苏打','没事。'],['茉莉','他笑了笑。'],['白桦','没事。']]);
+ assert.match(speech[1][2],/心虚，气息不稳/);assert.doesNotMatch(speech[1][2],/内心|轻声内收/);assert.match(speech[3][2],/故作轻松/);assert.doesNotMatch(speech[3][2],/内心/);
+ await el('orb').tap();assert.match(await el('speechList').textContent(),/叶申（心声） · 苏打/);
  assert.equal(await el('cast').textContent(),'旁白 2 句 · 台词 1 句 · 心声 1 句');
  await page.locator('[data-tab=voices]').tap();
  await el('dialogueTune').tap();await el('dialogueSpeed').fill('0.8');

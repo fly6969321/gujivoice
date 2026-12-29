@@ -60,8 +60,10 @@ export function hash(input) {
 }
 export const clamp=(val,lo,hi,def=lo)=>Number.isFinite(+val)?Math.min(hi,Math.max(lo,+val)):def;
 export function queryText(s) {
- if(typeof s!=='string'||/[\/@:?#&<>{}]/.test(s))return '';
- return s.replace(/[^a-zA-Z0-9 -]/g,' ').replace(/\s+/g,' ').trim().slice(0,85);
+ if(typeof s!=='string')return '';
+ const term=s.trim();
+ // Provider queries may contain generic English terms, never raw story text or URLs.
+ return /^[a-zA-Z0-9 _,'"+()-]+$/.test(term)&&/[a-zA-Z]/.test(term)?term:'';
 }
 const imagined=/(?:想起|回忆|记得|记忆里|那年|往日|曾经|梦里|梦见|忆起|脑海里|假如|要是|没等|不等|如果|要不然|仿佛|好像|打算|本想|准备|正要|差点|差一点|还没来得及|忘了|忘记|不曾|无意要|想要|不要|别去|以为)/u;
 const negated=/(?:没(?:有)?|并未|从未|未曾|不再|不敢|没有听到|没听见|不肯|不想|拒绝|禁止|不许|不准|不必|不能|别|不)(?:再|去|能|肯|想|敢|曾|听见|听到|听清|发出|响起|传来|一点|一声|任何|半点|人|会|在|先|真的|轻轻|用力|直接|伸手|抬手|把|那扇|的|[了过着]){0,6}$/u;
@@ -70,21 +72,16 @@ function audible(prefix,phrase){
  return !imagined.test(before)&&!negated.test(before)&&
   !/^(?:没(?:有)?|并未|想起|回忆|未曾|从未|不曾|仿佛|如果|假如|不要|别去|正要|准备|打算)/u.test(phrase);
 }
-function locate(row,spoken,word,kind,stop,occurrence){
+// Resolve literal anchors only. Context and the choice of action belong to the model.
+function locate(row,word,occurrence){
  if(!word)return 0;
- let from=0,count=0,hits=[];
- for(;;){
-   const pos=row.text.indexOf(word,from);
-   if(pos<0)break;
-   const real=spoken.slice(pos,pos+word.length);
-   count++;
-   if((!occurrence||count===occurrence)&&(kind==='music'||stop||(real.trim()&&audible(spoken.slice(0,pos),real))))hits.push(pos);
-   from=pos+word.length;
- }
- // 两处仍都成立时，缺省放弃，避免把后面的动作配到前面。
- return hits.length===1?hits[0]:-1;
+ let pos=row.text.indexOf(word);
+ if(!occurrence)return pos<0||row.text.indexOf(word,pos+word.length)>=0?-1:pos;
+ if(!Number.isInteger(occurrence)||occurrence<1)return -1;
+ for(let n=1;pos>=0&&n<occurrence;n++)pos=row.text.indexOf(word,pos+word.length);
+ return pos;
 }
-function performanceHints(id,text,pos){
+function offlineHints(id,text,pos){
  const phrase=text.slice(pos).split(/[。！？；，、,;!?]/u,1)[0];
  if(id==='walk'&&/远去|渐远|走远|远了|渐行渐远|离去|远离|渐渐消失|越来越远/.test(phrase))return {away:true};
  if(id!=='knock')return {};
@@ -119,40 +116,36 @@ export function actionEnd(book,raw,at){
 export function parsePlan(raw,book,assets,online) {
  const body=typeof raw==='string'? JSON.parse(raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1)):raw;
  if(!Array.isArray(body?.cues))throw Error('副 API 未返回音效列表');
- const cues=[], spoken=narration(book);
+ const cues=[],seen=new Set();
  let ignored=0;
  for(const c of body.cues){
    if(!c||!Object.hasOwn(channels,c.kind))continue;
-   let r=book.rows[Number(c.line)-1];
+   const r=book.rows[Number(c.line)-1];
    const word=String(c.word??'').trim();
-   if(word&&!r?.text.includes(word)){
-     const matches=book.rows.filter(v=>v.text.includes(word));
-     r=matches.length===1?matches[0]:null;
-   }
-   if(!r || (!word&&c.kind==='fx'))continue;
-   const asset=matchAsset(assets,c.kind,c.id);
+   if(!r||(!word&&c.kind==='fx')||(word&&!r.text.includes(word)))continue;
+   const asset=c.id==='net'||c.id==='stop'?null:matchAsset(assets,c.kind,c.id);
    if(asset?.manual)continue;
    const stop=c.id==='stop'&&c.kind!=='fx';
    const term=online&&!stop?queryText(c.query||c.q):'';
    const q=asset?'':term;
    if(!stop&&!asset&&!q)continue;
-   const pos=locate(r,spoken[r.line-1],word,c.kind,stop,Number(c.occurrence));
+   const pos=locate(r,word,Number(c.occurrence));
    if(pos<0){ignored++;continue}
    const at=r.start+lengthOf(r.text.slice(0,pos));
-   if(cues.some(v=>v.at===at&&v.kind===c.kind&&(c.kind==='ambient'?(v.layer||1)===(Number(c.layer)===2?2:1):c.kind!=='fx'||v.id===(asset?.id||'net')&&v.q===q)))continue;
    const end=book.rows[Number(c.endLine)-1];
    const until=c.kind==='fx'?actionEnd(book,c,at):end&&end.end>at&&!stop?end.end:null;
    const pace=paceOf(c.pace);
-   const cue={...((q||term)&&pace?{traits:pace}:{}),...locationHint(r.text.slice(Math.max(0,pos-10),pos+14),c.kind),...attributes(c),...(word?{anchorLength:lengthOf(word)}:{}),...(until?{until}:{}),kind:c.kind,id:stop?'stop':asset?.id||'net',at,line:r.line,q,...(asset&&term?{backup:term}:{}),pan:clamp(c.pan,-1,1,0)};
+   const cue={...((q||term)&&pace?{traits:pace}:{}),...attributes(c),...(word?{anchorLength:lengthOf(word)}:{}),...(until?{until}:{}),kind:c.kind,id:stop?'stop':asset?.id||'net',at,line:r.line,q,...(asset&&term?{backup:term}:{}),pan:clamp(c.pan,-1,1,0)};
    if(sustained(cue)){
      // Its end is a character position. Waiting for the sound would freeze that clock.
      delete cue.wait;delete cue.delay;
    }else if(c.kind==='fx'){
      if(!cue.wait&&(c.endWord||c.endLine!=null))cue.endUnresolved=true;
      if(c.seconds>0&&Number.isFinite(+c.seconds))cue.seconds=+c.seconds;
-     if(!cue.seconds)Object.assign(cue,performanceHints(c.id,r.text,pos));
    }
-   cues.push(cue);
+   if(c.kind==='fx'&&c.startSec!=null&&Number.isFinite(+c.startSec)&&+c.startSec>=0)cue.startSec=+c.startSec;
+   const key=JSON.stringify(cue);
+   if(!seen.has(key)){seen.add(key);cues.push(cue)}
  }
  if(body.cues.length&&!cues.length&&!ignored)throw Error('没有匹配正文的音效，请检查模型输出');
  return cues.sort((a,b)=>a.at-b.at);
@@ -233,7 +226,7 @@ export function offline(book,previous={},assets=[]){
    const local=byId.get(id)||bestLocal(sceneCue({kind,at,id:'net',q:term},row),mine.filter(i=>i.kind===kind&&localMatch(i,id)));
    if(!local&&id!=='stop')return;
    if(cues.some(c=>c.kind===kind&&c.at===at&&c.id===(local?.id||id)))return;
-   cues.push({...locationHint(row.text.slice(Math.max(0,idx-9),idx+14),kind),line:row.line,kind,at,id:local?.id||id,...(local&&id!==local.id?{matched:id}:{}),q:'',pan:0,...performanceHints(id,row.text,idx)});
+   cues.push({...locationHint(row.text.slice(Math.max(0,idx-9),idx+14),kind),line:row.line,kind,at,id:local?.id||id,...(local&&id!==local.id?{matched:id}:{}),q:'',pan:0,...offlineHints(id,row.text,idx)});
  }
  if(!book.total)return [];
  // 只在开场选底乐，避免用最后一句的反转给开头剧透。
@@ -286,15 +279,7 @@ export function offline(book,previous={},assets=[]){
 export function completePlan(book,previous,assets,online,plan){
  // Only an explicitly disabled model uses the local library. An empty model
  // list means silence or continuity, never an invitation to invent new cues.
- if(plan==null)return offline(book,previous,assets);
- if(!online)return plan;
- return plan.map(c=>{
-   const row=book.rows[c.line-1];
-   if(c.id==='net')return sceneCue(c,row);
-   if(!c.backup)return c;
-   const alt=sceneCue({...c,id:'net',q:c.backup},row);
-   return {...c,backup:alt.q,...(alt.traits?{traits:alt.traits}:{})};
- });
+ return plan??offline(book,previous,assets);
 }
 export function finalBeds(cues,base={},pos=Infinity){
  const result={...base};

@@ -4,8 +4,9 @@ import {soundKey} from './fit.js';
 import {route,timing,mixOutput,fadeGain,fadeOut,cueEnvelope} from './acoustics.js';
 import {finalBeds,clamp,sustained} from './score.js';
 const covers=(c,pos)=>sustained(c)&&c.at<=pos&&pos<c.until;
+const onAnchor=(c,pos)=>c.kind==='fx'&&!sustained(c)&&c.at<=pos&&pos<c.at+(c.anchorLength||1);
 export const keyOf=c=>{
- const key=c.id==='net'?soundKey(c):c.id;
+ const key=c.id==='net'?soundKey(c):c.backup?JSON.stringify([c.id,c.backup,c.traits]):c.id;
  if(sustained(c))return key+'|span|'+(c.startSec??'auto');
  if(c.kind==='fx'&&c.wait)return key+'|wait|'+(c.startSec??'auto')+'|'+(c.seconds??'auto');
  return c.kind==='fx'&&(c.startSec!=null||c.seconds)?key+'|'+(c.startSec??'auto')+'|'+(c.seconds??'auto'):key;
@@ -17,14 +18,14 @@ export function setActionLoop(src,clip){
 }
 // Use the same trimmed length for playback and for the floor plan, even
 // after the decoded buffer has left the two-paragraph preload window.
-function playbackLength(c,clip,loop){
- const duration=clip.buffer.duration-clip.offset||3;
- const cap=c.seconds||(!loop&&clip.item?.preset?(c.wait?18:12):Infinity);
+function playbackLength(c,clip){
+ const duration=clip.buffer.duration-(clip.offset??0);
+ const cap=c.seconds||Infinity;
  return Math.max(.01,Math.min(duration,cap));
 }
 export function clipReport(c,clip){
  return {name:clip.item?.name,source:clip.source||clip.item?.source,fallback:clip.fallback,startSec:clip.startSec,
-   seconds:c.kind==='fx'&&!sustained(c)?playbackLength(c,clip,false):undefined};
+   seconds:c.kind==='fx'&&!sustained(c)?playbackLength(c,clip):undefined};
 }
 export class Player{
  constructor(cfg,bank,paint){
@@ -64,10 +65,10 @@ export class Player{
  }
  source(c,clip,loop){
    const a=this.ac,src=a.createBufferSource(),bus=c.kind;
-   const span=sustained(c),packFx=!loop&&clip.item?.preset;
+   const span=sustained(c);
    // Only a bounded action can repeat. A preset loop flag describes the
    // recording, not how long the action lasts in this particular scene.
-   const len=span?Infinity:playbackLength(c,clip,loop);
+   const len=span?Infinity:playbackLength(c,clip);
    src.buffer=clip.buffer;src.loop=loop;
    if(span)setActionLoop(src,clip);
    const start=a.currentTime+(loop||span?0:c.delay||0);
@@ -75,7 +76,7 @@ export class Player{
    cueEnvelope(vol.gain,clip.scale,this.cfg,bus,start,loop?Infinity:len);
    const item={c,clip,vol,src,pan,start,ends:start+len};
    src.onended=()=>{this.fx.delete(item);disconnect(item.stopped)};
-   if(!loop&&!span&&(c.seconds||packFx))src.start(start,clip.offset,len);
+   if(!loop&&!span&&c.seconds)src.start(start,clip.offset,len);
    else src.start(start,clip.offset);
    return item;
  }
@@ -174,7 +175,7 @@ export class Player{
    // Keep distant network lookups out of the way of early retries.
    const speed=this.readingSpeed,horizon=Math.max(speed*.55,30);
    const list=wanted.concat(this.cues.filter(c=>{
-     if(covers(c,pos))return true;
+     if(covers(c,pos)||onAnchor(c,pos)&&this.clips.get(keyOf(c))?.ready)return true;
      if(end!=null)return c.id!=='stop'&&c.at>=pos&&c.at<end;
      const ahead=c.id.startsWith('ref-')?Math.max(18,speed*.32):c.id==='net'?horizon:Math.max(horizon,160);
      return c.id!=='stop'&&c.at>=pos&&c.at<=pos+ahead;
@@ -330,17 +331,16 @@ export class Player{
      if(c.kind!=='fx'||sustained(c)||c.at<=start||c.at>end)continue;
      if(c.at===end&&this.speech?.awaitingStart(end)){this.deferredAt=end;continue}
      const key=keyOf(c),clip=this.clips.get(key);
-     if(end-c.at>this.readingSpeed/100){c.skipped=true;continue}
+     // A regular tick can pass a short anchor at high reading speed.
+     // A late download, however, must still belong to the current word.
      if(clip?.buffer){this.playEffect(c,clip);continue}
      c.skipped=true;
      if(!clip?.ready||clip.error)continue;
-     // A jump may need a new decode. Permit a short delay only on the same
-     // reading, never after another seek, a stop, a new floor or a long pause.
-     const version=this.seekVersion,when=this.ac.currentTime;
+     const version=this.seekVersion;
      clip.ready.then(()=>{
        if(version!==this.seekVersion||this.signal.aborted||this.state!=='playing')return;
        const loaded=this.clips.get(key);
-       if(!loaded?.buffer||this.ac.currentTime-when>.85||this.position-c.at>Math.max(1,this.readingSpeed/60))return;
+       if(!loaded?.buffer||!onAnchor(c,this.position))return;
        this.playEffect(c,loaded);this.paint('clip');
      });
    }

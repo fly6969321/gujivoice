@@ -23,11 +23,14 @@ test('否定和后续真实动作分开，敲门次数跟随正文',()=>{
  assert.equal(list('他敲了一下门。')[0].seconds,.25);
  assert.equal(list('他敲了三下门。')[0].seconds,undefined);
 });
-test('同楼先台词再动作，副 API 短锚点不得落在台词上',()=>{
+test('同楼先台词再动作，只按 occurrence 计数，否定和对白不改变副 API 的定位',()=>{
  const paired='“我没敲门。”她笑了。此时真有人敲门。';
- const model={cues:[{kind:'fx',id:'knock',word:'敲门',line:1}]};
- assert.equal(parsePlan(model,book(paired),catalogue,false)[0].at,paired.lastIndexOf('敲门'));
- for(const t of ['他敲门，她也敲门。','他没敲门。','“敲门！”'])assert.deepEqual(parsePlan(model,book(t),catalogue,false),[]);
+ const model={kind:'fx',id:'knock',word:'敲门',line:1};
+ const plan=(text,occurrence)=>parsePlan({cues:[{...model,occurrence}]},book(text),catalogue,false);
+ assert.equal(plan(paired,1)[0].at,paired.indexOf('敲门'));
+ assert.equal(plan(paired,2)[0].at,paired.lastIndexOf('敲门'));
+ assert.deepEqual(plan(paired),[]);
+ for(const t of ['他没敲门。','“敲门！”','他想起那晚的敲门声。'])assert.equal(plan(t)[0].at,t.indexOf('敲门'));
 });
 test('换楼不重启雨声，进车再切换，雨歇停止',()=>{
  const prev={ambient:{kind:'ambient',id:'rain'},music:{kind:'music',id:'letter'}};

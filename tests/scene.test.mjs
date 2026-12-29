@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {search,Bank} from '../library.js';
+import {search,Bank,measure} from '../library.js';
 import {story,parsePlan,completePlan} from '../score.js';
 import {excerpt} from '../excerpt.js';
 import {keyOf} from '../player.js';
@@ -51,7 +51,7 @@ test('第四条候选能播时，不因前面三条损坏放弃',async t=>{
 test('自动选段落在有声区，手动截取互相隔离，不改原始录音',()=>{
  const ac={createBuffer(n,length,rate){const a=new Float32Array(length);return {getChannelData:()=>a,length,numberOfChannels:n,duration:length/rate,sampleRate:rate}}};
  const buffer=ac.createBuffer(1,40000,1000);buffer.getChannelData(0).fill(.15,30000,30800);
- const source={buffer,item:{name:'hand clap'},offset:0};
+ const source={...measure(buffer,'fx'),item:{name:'hand clap'}};
  const cue={kind:'fx',id:'net',q:'clap',seconds:1};
  const clip=excerpt(cue,source,ac);
  assert.ok(clip.startSec>29&&clip.startSec<=30);assert.equal(clip.buffer.duration,1);

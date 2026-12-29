@@ -1,7 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {editedRules,upgradeRules,sections,sectionText,rules} from '../prompts.js';
-import {requestPlan,story,parsePlan} from '../score.js';
+import {assignLines,splitSpeech} from '../casting.js';
+import {requestPlan,story,parsePlan,completePlan} from '../score.js';
 import {catalogue} from './fixtures.mjs';
 
 const stock='为正在发生的剧情配音。音乐只选无歌词、无哼唱的轻音乐，按整场戏的情绪选择，跨楼延续。允许安静。环境要考虑室内外、远近和遮挡。仅给听得见的重要动作配声，忽略回忆、假设、比喻、否定和对白中的设想。注意双方人物的动作和反应。旁白与台词由插件另行朗读。';
@@ -52,4 +53,36 @@ test('副 API 收到编辑框原文和字段格式，开启联网、分角、斜
  const noSpanAdvice=await run(removed,true,cast);
  assert.equal(noSpanAdvice.format,on.format);
  assert.ok(!calls.at(-1)[0].content.includes('短素材由播放器自动循环'));
+});
+
+test('手改提示词与实际方案逐项核对，语气、选角、触发位置、备用词、时长和空间只取返回值',async t=>{
+ const rules='  我的演播规则。\r\n保留换行。  ';
+ const book=story(['他拍手，示意大家安静。','他想起那晚的敲门声。','走廊尽头他敲门两下。','林舟心想：“别走。”','他走远了。']);
+ const cast={speakers:[{id:'v1',characters:'林舟'},{id:'v2',characters:'徐宁'}]};
+ const output={cues:[
+   {line:1,kind:'fx',word:'拍手',id:'net',query:'applause'},
+   {line:2,kind:'fx',word:'敲门',id:'knock'},
+   {line:3,kind:'fx',word:'敲门',id:'knock',query:'Soft Wood-Tap'},
+   {line:4,kind:'fx',word:'别走',id:'net',query:'Whisper',startSec:1,seconds:7,pan:.2,room:'dry',spatial:'left'},
+   {line:5,kind:'fx',word:'走远',id:'walk',delay:6},
+   {line:5,kind:'fx',word:'走远',id:'walk',delay:8}
+ ],voices:[{line:4,quote:1,character:'林舟',speaker:'v2',inner:true,tone:'愤怒'}]};
+ t.mock.method(globalThis,'fetch',async(_,opt)=>{
+   const {messages}=JSON.parse(opt.body);
+   assert.ok(messages[0].content.startsWith(rules+'\n\n【返回格式】'));
+   return Response.json({content:JSON.stringify(output)});
+ });
+ const reply=await requestPlan({rules,model:'fixture',base:'https://relay.test',net:true},book,catalogue,{},new AbortController().signal,cast);
+ book.dialogues=assignLines(book,cast,reply.voices);
+ const lines=splitSpeech(book).filter(s=>s.role==='dialogue');
+ assert.deepEqual(lines.map(s=>[s.text,s.character,s.speaker,s.inner,s.tone]),[['别走。','林舟','v2',true,'愤怒']]);
+ const cues=completePlan(book,{},catalogue,true,parsePlan(reply,book,catalogue,true));
+ assert.deepEqual(cues.map(c=>c.id),['net','knock','knock','net','walk','walk']);
+ assert.equal(cues[0].q,'applause');assert.equal(cues[2].backup,'Soft Wood-Tap');
+ for(const c of cues.filter(c=>c.line!==4)){
+   for(const k of ['seconds','spatial','room','filter','traits','away'])assert.equal(c[k],undefined,k);
+ }
+ const c=cues[3];
+ assert.deepEqual([c.q,c.startSec,c.seconds,c.pan,c.room,c.spatial],['Whisper',1,7,.2,'dry','left']);
+ assert.deepEqual(cues.slice(-2).map(c=>c.delay),[6,8]);
 });

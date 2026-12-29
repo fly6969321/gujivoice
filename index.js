@@ -574,7 +574,7 @@ function init(){
      const reply=model?await requestPlan({...cfg,onRequest,onInput,net:online,includeTagged:bank.includeTagged},goal.book,assets,beds,signal,cast?.prompt):null;
      signal.throwIfAborted();
      if(model)phase(goal.id,signal,voice?'核对配音方案':'核对配乐与音效');
-     if(cast)dialogues=assignLines(goal.book,cast.prompt,reply?.voices);
+     if(cast)dialogues=assignLines(goal.book,cast.prompt,model?(reply?.voices??[]):undefined);
      const book={...goal.book,dialogues};
      const modelPlan=model?parsePlan(reply,book,assets,online):null;
      plan=completePlan(book,beds,assets,online,modelPlan);
@@ -987,7 +987,7 @@ function init(){
      timeline();
    }
    const ac=previewCtx,src=ac.createBufferSource(),start=ac.currentTime+(cue.delay||0);
-   const seconds=spanSeconds??Math.min(cue.seconds||12,clip.buffer.duration-clip.offset);
+   const seconds=spanSeconds??Math.min(cue.seconds||Infinity,clip.buffer.duration-clip.offset);
    const graph=route(ac,src,previewOutput(cue.kind),cue,cfg,start,seconds);
    src.buffer=clip.buffer;preview=src;
    if(spanSeconds)setActionLoop(src,clip);

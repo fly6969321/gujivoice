@@ -216,16 +216,16 @@ test('跳读到未加载的动作时等待，加载后只响一次，跳离后�
    p.ac.currentTime=4;p.tick();assert.equal(p.ac.log.length,1);
  }finally{p.interrupt()}
 });
-test('正常跟读小幅迟到可播放，超过时限和切换楼层不补播',async()=>{
- for(const lag of [.25,2]){
+test('素材晚到时按触发原词判断，慢读超过旧时限仍在原词就播，离开原词不补播',async()=>{
+ for(const [lag,anchorLength,plays] of [[.25,1,true],[2,1,false],[2,3,true]]){
    const p=harness();p.cfg.speed=60;let done;
-   const c={id:'net',q:'bell',kind:'fx',at:4,gain:.8};
+   const c={id:'net',q:'bell',kind:'fx',at:4,anchorLength,gain:.8};
    p.bank.resolve=async()=>new Promise(r=>done=()=>r({item:{name:'bell'},buffer:{id:'bell'},scale:.6,offset:0}));
    try{
      await p.unlock();await p.load(story(['一二三四五六七八九十']),[c],{},false,new AbortController().signal);
-     p.ac.currentTime=4.01;p.tick();p.ac.currentTime+=lag;done();await new Promise(r=>setImmediate(r));
-     assert.equal(p.ac.log.length,lag<1?1:0);
-     assert.equal(!!c.skipped,lag>1);
+     p.ac.currentTime=4.01;p.tick();p.ac.currentTime+=lag;p.tick();done();await new Promise(r=>setImmediate(r));
+     assert.equal(p.ac.log.length,plays?1:0);
+     assert.equal(!!c.skipped,!plays);
    }finally{p.interrupt()}
  }
 });
@@ -236,7 +236,7 @@ test('瞬时动作没有结束字位时，预设循环标记和秒数不会单�
    await p.unlock();
    const play=(length,loop,params={})=>p.source({kind:'fx',id:'p206',gain:.8,...params},
      {item:{preset:true,loop},buffer:{duration:length},scale:1,offset:0},false);
-   const long=play(63,true);assert.equal(long.ends,12);assert.equal(long.src.loop,false);
+   const long=play(63,true);assert.equal(long.ends,63);assert.equal(long.src.loop,false);
    const short=play(1,true,{seconds:4});assert.equal(short.ends,1);assert.equal(short.src.loop,false);
    const span=play(1,true,{wait:true,at:0,until:10});assert.equal(span.ends,Infinity);assert.equal(span.src.loop,true);
    const once=play(1,false,{seconds:4});assert.equal(once.ends,1);assert.equal(once.src.loop,false);
