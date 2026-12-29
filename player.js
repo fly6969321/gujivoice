@@ -387,9 +387,8 @@ export class Player{
    }
    if(this.position>=this.book.total){
     this.state='ended';clearInterval(this.timer);this.speech?.stop();
-    // Auto-continue keeps the plan for the next reply, never an open-ended
-    // audio source while the next reply is being written.
-    this.finishScene();
+    // During auto-continue only the current, unexpired music may bridge replies.
+    this.finishScene(this.hold);
     this.paint('ended');return;
    }
    this.paint();

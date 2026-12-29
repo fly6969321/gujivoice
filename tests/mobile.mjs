@@ -3833,7 +3833,7 @@ test('旧版手改配音提示词原样升级，默认分段只在确认后加�
  assert.deepEqual(stored.promptPresets,[{name:'旧版',rules:'存档'}]);
 }));
 
-test('指定动作播完继续，段末和楼末都能收声，自动接播等候期间没有残留音频',()=>withPanel(async page=>{
+test('段末动作和环境音收尾，自动接播等候期间只留配乐',()=>withPanel(async page=>{
  const result=await page.evaluate(async()=>{
    const {Player,keyOf}=await import('/player.js');
    const {story,parsePlan}=await import('/score.js');
@@ -3865,7 +3865,7 @@ test('指定动作播完继续，段末和楼末都能收声，自动接播等�
    const sample=t=>Math.round(data[Math.round(t*rate)]*100);
    return [wait,p.state,...[.15,.5,1.5,2.5,3.5,4.9].map(sample)];
  });
- assert.deepEqual(result,[.25,'ended',15,10,15,5,0,0]);
+ assert.deepEqual(result,[.25,'ended',15,10,15,5,5,5]);
 }));
 
 test('段间缓冲只听到配乐，浏览器推迟刷新也按语音时钟停下动作和环境音',()=>withPanel(async page=>{
@@ -3892,7 +3892,7 @@ test('段间缓冲只听到配乐，浏览器推迟刷新也按语音时钟停�
      let reads=0,resume;
      const pending=new Promise(r=>resume=r);
      const cache={async get(){if(++reads===2&&mode!=='ready')await pending;return new ArrayBuffer(1)}};
-     await p.load(book,plan,{},true,new AbortController().signal,0,{narrator:{},cache});
+     await p.load(book,plan,{},false,new AbortController().signal,0,{narrator:{},cache});
      p.begin();clearInterval(p.timer);
      const next=p.nextBlock;
      if(mode==='ready')await next.job;
@@ -3917,4 +3917,57 @@ test('段间缓冲只听到配乐，浏览器推迟刷新也按语音时钟停�
  });
  // 63 = all tracks, 1 = music only, 37 = music + street + steps, 5 = music + street.
  assert.deepEqual(runs,[[63,1,37,5,0,'ended'],[63,37,37,5,0,'ended'],[63,1,37,5,0,'ended']]);
+}));
+
+test('等新楼正文和首句配音时同一首配乐不重启，关闭接播立即停止',()=>withPanel(async(page,el)=>{
+ await startVoiceSession(page,el,{initial:false});
+ await page.evaluate(()=>{
+   SillyTavern.getContext().chat[0].mes=document.querySelector('.mes_text').textContent='雨停了。';
+   window.musicEvents=[];
+   for(const name of ['start','stop']){
+     const orig=AudioBufferSourceNode.prototype[name];
+     AudioBufferSourceNode.prototype[name]=function(...args){
+       if(this.loop)musicEvents.push(name);
+       return orig.apply(this,args);
+     };
+   }
+ });
+ const plans=[];
+ await page.route('https://relay.test/**',async r=>{
+   if(r.request().method()==='OPTIONS')return r.fallback();
+   const plan=JSON.parse(r.request().postDataJSON().messages[1].content);
+   plans.push(plan);
+   const cues=plans.length===1?[{line:1,kind:'music',id:plan.available[0].id}]:[];
+   return r.fulfill({headers:{'access-control-allow-origin':'*'},json:{content:JSON.stringify({cues,voices:[]})}});
+ });
+ await el('orb').tap();await page.locator('[data-tab=sounds]').tap();
+ const items=[{kind:'music',name:'背景测试',url:'https://guji.test/audio/bed.wav'}];
+ await el('packInput').setInputFiles({name:'test.json',mimeType:'application/json',
+   buffer:Buffer.from(JSON.stringify({format:'guji-library-1',items}))});
+ await el('packLink').tap();await el('packStatus').filter({hasText:'新增 1'}).waitFor();
+ await page.locator('[data-tab=player]').tap();await el('play').tap();
+ const waitForEnd=id=>page.waitForFunction(id=>{
+   const p=GujiGramophone.getProgress();return p.state==='ended'&&p.messageId===id;
+ },id);
+ const events=()=>page.evaluate(()=>musicEvents);
+ await waitForEnd(0);
+ assert.deepEqual(await events(),['start']);
+ let release;
+ const pending=new Promise(done=>release=done);
+ await page.route('https://api.xiaomimimo.com/**',async r=>{
+   if(r.request().method()==='POST')await pending;
+   return r.fallback();
+ });
+ try{
+   const request=page.waitForRequest(r=>r.url().includes('api.xiaomimimo.com')&&r.method()==='POST');
+   await page.evaluate(()=>reply('他推开了窗。'));
+   await request;
+   assert.equal(plans[1].playing.music.id,plans[0].available[0].id);
+   assert.deepEqual(await events(),['start']);
+ }finally{release()}
+ await waitForEnd(1);
+ assert.deepEqual(await events(),['start']);
+ await el('orb').tap();await page.locator('[data-tab=settings]').tap();
+ await el('auto').uncheck();
+ assert.deepEqual(await events(),['start','stop']);
 }));

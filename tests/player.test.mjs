@@ -54,23 +54,56 @@ test('声部、暂停、变速与跳段不补播',async()=>{
   assert.equal(Object.keys(p.loops).length,0);
  }finally{p.interrupt()}
 });
-test('楼尾等接播时音轨淡出，下一楼仍能沿用配乐和环境音',async()=>{
+test('等下一楼时只保留配乐的原音源，继续同一首不从头播，环境音在新楼开始时才接回',async()=>{
  const p=harness();
  try{
    await p.unlock();
-   const b=story(['窗上的雨。']);
-   const s=new AbortController().signal;
+   const b=story(['窗上的雨。']),s=new AbortController().signal;
    await p.load(b,offline(b,{},catalogue),{},true,s);
+   const {music,ambient}=p.loops;
    p.ac.currentTime=3;p.tick();assert.equal(p.state,'ended');
-   assert.equal(p.ac.log.length,2);
-   assert.deepEqual(p.loops,{});
-   assert.ok(p.ac.log.every(n=>n.until>3&&Number.isFinite(n.until)));
+   assert.deepEqual(Object.keys(p.loops),['music']);
+   assert.ok(ambient.src.until>3&&Number.isFinite(ambient.src.until));
    const prev=finalBeds(p.cues,p.startState,p.position);
-   p.ac.currentTime=30;
+   p.ac.currentTime=300;p.tick();
+   assert.equal(music.src.until,undefined);assert.equal(p.ac.log.length,2);
    await p.load(story(['他们坐在窗边。']),[],prev,true,s);
-   assert.equal(p.ac.log.length,4);
-   assert.ok(p.ac.log.slice(2).every(n=>n.until===undefined&&n.when===30));
-   p.interrupt();assert.ok(p.ac.log.slice(2).every(n=>n.until>30));
+   assert.equal(p.loops.music,music);assert.equal(music.src.until,undefined);
+   assert.equal(p.ac.log.length,3);assert.equal(p.loops.ambient.src.when,300);
+   p.ac.currentTime=303;p.tick();assert.equal(p.state,'ended');
+   assert.equal(p.loops.music,music);
+   p.interrupt();assert.ok(music.src.until>=303);assert.deepEqual(p.loops,{});
+ }finally{p.interrupt()}
+});
+test('配乐指定楼末结束、主动停曲或关闭自动接播时都能收尾',async()=>{
+ const p=harness(),b=story(['门开了。']),s=new AbortController().signal;
+ const music={kind:'music',id:'dusk',at:0};
+ try{
+   await p.unlock();
+   for(const [hold,cues] of [[true,[{...music,until:b.total}]],
+     [true,[music,{kind:'music',at:2,id:'stop'}]],[false,[music]]]){
+     await p.load(b,cues,{},hold,s);
+     const current=p.loops.music;
+     p.ac.currentTime+=3;p.tick();
+     assert.equal(p.state,'ended');assert.deepEqual(p.loops,{});
+     assert.ok(current.src.until>=p.ac.currentTime);
+   }
+ }finally{p.interrupt()}
+});
+test('下一楼在指定字位换曲，等候与开场期间沿用原配乐',async()=>{
+ const p=harness(),s=new AbortController().signal;
+ try{
+   await p.unlock();p.cfg.speed=60;
+   await p.load(story(['等。']),[{kind:'music',id:'still',at:0}],{},true,s);
+   const first=p.loops.music;
+   p.ac.currentTime=3;p.tick();
+   const prev=finalBeds(p.cues,p.startState,p.position);
+   p.ac.currentTime=12;
+   await p.load(story(['此时门开了。']),[{kind:'music',id:'dusk',at:2}],prev,true,s);
+   assert.equal(p.loops.music,first);assert.equal(first.src.until,undefined);
+   p.ac.currentTime=14;p.tick();
+   assert.ok(first.src.until>=14);assert.equal(p.loops.music.c.id,'dusk');
+   assert.equal(p.ac.log.length,2);
  }finally{p.interrupt()}
 });
 test('同一首音乐和双层环境音延续时，旧音量不能覆盖校准或中断淡入',async()=>{
@@ -475,7 +508,7 @@ for(const slow of ['配音','素材']){
      assert.deepEqual(p.ac.log.slice(8).map(s=>s.buffer.id).sort(),['rain','steps','street','voice','window']);
      p.ac.currentTime=90.65;p.tick();assert.equal(p.ranges.size,0);
      p.ac.currentTime=91.1;p.tick();assert.equal(p.state,'ended');
-     assert.deepEqual(p.loops,{});assert.equal(p.fx.size,0);assert.ok(music.src.until>91);
+     assert.deepEqual(Object.keys(p.loops),['music']);assert.equal(p.fx.size,0);assert.equal(music.src.until,undefined);
    }finally{finish();p.interrupt()}
  });
 }
