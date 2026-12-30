@@ -217,9 +217,9 @@ export class Player{
    }
  }
  get buffering(){
-   if(this.reserving)return '下一句配音';
+   if(this.reserving)return '已备好 '+this.reserveSeconds.toFixed(1)+' 秒';
    const b=this.block;
-   if(!b||b.ready)return '';
+   if(!b||b.ready||b.error)return '';
    return '第 '+b.row.line+' 段 · '+(b.lines?'配音 '+b.spoken+'/'+b.lines:'准备中');
  }
  // A block spans one spoken sentence or the unvoiced space before it.
@@ -231,9 +231,11 @@ export class Player{
    const rows=this.book.rows,first=rows.findIndex(row=>row.end>this.position);
    if(first<0)return;
    // Bound only decoded samples and sound downloads, never the synthesis queue.
-   const segments=this.speech.segments;
+   // Include the whole contiguous reserve in Web Audio scheduling even if
+   // it spans many very short paragraphs. Keep the usual lookahead for gaps.
+   const segments=this.speech.segments,through=this.speech.readyThrough(this.position);
    let r=first,i=this.speech.index;
-   while(this.ahead.length+fresh.length<6&&r<rows.length&&r<first+3){
+   while(r<rows.length&&(pos<through||this.ahead.length+fresh.length<6&&r<first+3)){
      const row=rows[r];
      if(pos>=row.end){r++;continue}
      while(i>=0&&i<segments.length&&segments[i].end<=pos)i++;
@@ -258,9 +260,10 @@ export class Player{
    const speech=this.speech.prepareRange(from,end,(done,total)=>{
      block.lines=total;block.spoken=done;update();
    });
-   block.job=speech.then(()=>{
+   block.job=speech.then(error=>{
      if(!valid())return;
-     block.ready=true;
+     block.error=error;
+     block.ready=!error;
      this.scheduleReady();
      if(this.entering&&this.block===block&&this.state==='playing')this.tick();
      if(block.lines)this.paint('speech');
@@ -283,8 +286,17 @@ export class Player{
    this.speech.allowThrough(last.end);
    if(this.scene)this.guardScene(last);
  }
+ pauseForVoice(){
+   const {speaker,message}=this.block.error;
+   const detail=message+'，已停在这句，点播放重试';
+   this.voiceError=speaker+' · '+detail;
+   this.state='paused';this.ac.suspend().catch(()=>{});
+   this.paint('pause');
+   this.onVoiceError?.(this.voiceError,{speaker,detail});
+ }
  enterBlock(){
    const b=this.block;
+   if(b.error)return this.pauseForVoice();
    this.fillBlocks();
    this.last=this.ac.currentTime;
    if(!this.scene){
@@ -299,37 +311,49 @@ export class Player{
    this.syncLoops();
    if(!b.quiet)this.fire(this.position-1,this.position);
  }
- // Give a short opening a little headroom once per start. Reaching this
- // budget starts playback; it never cancels, skips or retries a request.
+ // Count playable time only up to the first missing line. No wall-clock
+ // timer can force playback to start with a hole in that reserve.
+ get canStartEarly(){
+   return this.state==='loading'&&this.reserving&&!!this.releaseReserve;
+ }
+ startEarly(){
+   if(!this.canStartEarly)return false;
+   this.releaseReserve();
+   this.releaseReserve=null;
+   return true;
+ }
  async reserveSpeech(signal){
    if(!this.block.lines||this.pendingStart||this.ac.state!=='running')return;
-   let seconds=0,timer,wake,start;
+   const speech=this.speech,first=speech.index,lines=speech.segments;
+   let seconds=0,wake;
+   const early=new Promise(resolve=>wake=resolve);
+   signal.addEventListener('abort',wake,{once:true});
    try{
-     // One shared budget for up to three consecutive lines. Very short
-     // exchanges can otherwise consume both opening lines before line three.
-     for(let i=0;i<2;i++){
-       const duration=this.speech.preparedDuration(i),next=this.ahead[i];
-       if(!duration||!next?.lines)break;
-       seconds+=duration;
-       if(seconds>=4)break;
-       if(next.ready)continue;
-       if(!start){
-         start=new Promise(resolve=>{
-           wake=resolve;
-           timer=setTimeout(resolve,Math.min(1500,(4-seconds)*1000));
-           signal.addEventListener('abort',wake,{once:true});
-         });
-         this.reserving=true;this.paint('buffer');
+     for(let i=first;i>=0&&i<lines.length;i++){
+       // Disabled tracks still advance by reading speed. They are not
+       // missing recordings and must not hold up the preceding speech.
+       if(i>first&&lines[i].start!==lines[i-1].end)break;
+       speech.prepare(i);
+       const state=speech.pending.get(i);
+       if(!state||state.failed)break;
+       if(!state.buffer){
+         if(!seconds)break;
+         this.reserveSeconds=seconds;
+         this.reserving=true;this.releaseReserve=wake;
+         this.paint('buffer');
+         await Promise.race([state.ready,early]);
+         if(signal.aborted||!this.releaseReserve||this.pendingStart)break;
        }
-       await Promise.race([next.job,start]);
-       if(signal.aborted||!next.ready)break;
+       const duration=speech.preparedDuration(i-first);
+       if(!duration)break;
+       seconds+=duration;
+       if(seconds>=speech.reserveTarget)break;
      }
    }finally{
-     if(start){
-       clearTimeout(timer);
-       signal.removeEventListener('abort',wake);
+     signal.removeEventListener('abort',wake);
+     if(this.signal===signal){
+       this.reserving=false;this.releaseReserve=null;this.reserveSeconds=0;
      }
-     if(this.signal===signal)this.reserving=false;
    }
  }
  async load(book,cues,previous,hold,signal,offset=0,voice=null){
@@ -340,12 +364,7 @@ export class Player{
    const current=this.signal;
    this.voiceError='';
    if(voice){
-     this.speech=new Narration(book,{...voice,byParagraph:true,buses:this.buses,mix:this.cfg,bed:this.bed?.gain},this.ac,current,this.position,(role,msg,name,lineOnly)=>{
-       const speaker=name||(role==='dialogue'?'台词':'旁白');
-       const detail=msg+(lineOnly?'，仅跳过这句配音':'，本楼这部分继续随读');
-       this.voiceError=speaker+' · '+detail;
-       this.onVoiceError?.(this.voiceError,{speaker,detail});
-     });
+     this.speech=new Narration(book,{...voice,byParagraph:true,buses:this.buses,mix:this.cfg,bed:this.bed?.gain},this.ac,current,this.position);
    }
    if(this.speech?.segments.length)this.fillBlocks();
    if(!this.block)this.preload(this.position,current);
@@ -353,7 +372,7 @@ export class Player{
    if(this.block){
      await this.block.job;
      current.throwIfAborted();
-     if(!offset)await this.reserveSpeech(current);
+     await this.reserveSpeech(current);
    }
    else{
      const early=[...Object.values(finalBeds(cues,previous,this.position)),...cues.filter(c=>covers(c,this.position)||c.at>=this.position&&c.at<this.position+Math.max(4,this.cfg.speed/15))];
@@ -372,7 +391,7 @@ export class Player{
  }
  deferStart(){
    if(this.state!=='loading')return;
-   this.pendingStart=true;
+   this.pendingStart=true;this.startEarly();
    this.ac.suspend().catch(()=>{});
  }
  begin(){
@@ -380,7 +399,8 @@ export class Player{
    this.state='playing';this.last=this.ac.currentTime;this.lastPreload=this.position;
    if(this.block)this.enterBlock();
    else{this.syncLoops();this.fire(this.position-1,this.position)}
-   this.timer=setInterval(()=>this.tick(),65);this.paint('play');
+   this.timer=setInterval(()=>this.tick(),65);
+   if(this.state==='playing')this.paint('play');
  }
  playEffect(c,clip){
    const rowEnd=this.book.rows[c.line-1]?.end??this.book.rows.find(r=>r.end>c.at)?.end;
@@ -423,6 +443,7 @@ export class Player{
    const now=this.ac.currentTime,old=this.position;
    if(this.entering){
      this.last=now;
+     if(this.block.error)return this.pauseForVoice();
      if(!this.block.ready)return;
      this.entering=false;this.enterBlock();this.paint('buffer');return;
    }
@@ -454,6 +475,7 @@ export class Player{
      else if(this.block.row===this.nextBlock.row&&old<edge-1)this.fire(old,edge-1);
      this.block=this.ahead.shift();
      this.entering=!this.block.ready;
+     if(this.block.error)return this.pauseForVoice();
      if(!this.entering)this.enterBlock();
      this.paint('buffer');return;
    }
@@ -471,6 +493,7 @@ export class Player{
  }
  seek(pos,trigger=false){
    if(!['playing','paused'].includes(this.state))return;
+   this.voiceError='';
    this.position=clamp(pos,0,this.book.total);this.last=this.ac.currentTime;
    this.silenceFx();this.speech?.reset(this.position);this.lastPreload=this.position;
    if(this.pendingStart){
@@ -520,6 +543,7 @@ export class Player{
    await this.unlock(this.signal);
    if(this.state!=='paused')return;
    if(this.pendingStart){this.begin();return}
+   if(this.voiceError)this.seek(this.position,true);
    this.last=this.ac.currentTime;this.state='playing';
    if(this.resumeAt!=null){this.fire(this.resumeAt-1,this.resumeAt);this.resumeAt=null}
    for(const play of this.pausedClips.splice(0))play();
@@ -527,7 +551,7 @@ export class Player{
  }
  interrupt(keep=false){
    clearInterval(this.timer);this.control?.abort();this.speech=null;this.silenceFx();
-   this.block=this.scene=null;this.ahead=[];this.entering=false;this.pendingStart=false;this.reserving=false;
+   this.voiceError='';this.block=this.scene=null;this.ahead=[];this.entering=false;this.pendingStart=false;this.reserving=false;this.releaseReserve=null;this.reserveSeconds=0;
    this.clips.clear();this.reports.clear();
    for(const [kind,v] of Object.entries(this.loops)){
      if(keep&&kind==='music')continue;

@@ -1121,6 +1121,55 @@ test('电台总开关关闭会中止在途副 API，迟到结果不能生成方�
  assert.deepEqual([plans.length,voices.length],[0,0]);
 }));
 
+test('提前播放也要等下一句，迟到的台词不会被后句和读速跳过',()=>withPanel(async(page,el)=>{
+ const {plans,voices}=await startVoiceSession(page,el,{initial:false,auto:false});
+ await page.evaluate(()=>{
+   const orig=window.fetch;
+   window.fetch=async(url,opts)=>{
+     if(String(url).startsWith('https://api.xiaomimimo.com')&&JSON.parse(opts.body).audio.voice==='白桦'){
+       await new Promise(done=>window.releaseLine=done);
+     }
+     return orig(url,opts);
+   };
+ });
+ await el('orb').tap();await el('play').tap();
+ await page.waitForFunction(()=>!!window.releaseLine);
+ await el('orb').tap();await el('time').filter({hasText:'已备好'}).waitFor();
+ assert.equal(await el('play').getAttribute('aria-label'),'提前播放');
+ assert.equal(await page.evaluate(()=>started.length),0);
+ await el('play').tap();
+ await page.waitForFunction(()=>GujiGramophone.getProgress().position===4);
+ await page.waitForTimeout(300);
+ assert.deepEqual(await page.evaluate(()=>[started.length,GujiGramophone.getProgress().position]),[1,4]);
+ await page.evaluate(()=>releaseLine());
+ await page.waitForFunction(()=>started.length===3&&GujiGramophone.getProgress().state==='ended');
+ assert.equal(plans.length,1);assert.equal(voices.length,3);
+}));
+
+test('合成失败停在该句，点击重试只补这一句，不重新提取',()=>withPanel(async(page,el)=>{
+ const {plans,voices}=await startVoiceSession(page,el,{initial:false,auto:false});
+ await page.evaluate(()=>{
+   const orig=window.fetch;
+   window.fetch=async(url,opts)=>{
+     if(String(url).startsWith('https://api.xiaomimimo.com')&&JSON.parse(opts.body).audio.voice==='白桦'){
+       window.fetch=orig;
+       return new Response(null,{status:504});
+     }
+     return orig(url,opts);
+   };
+ });
+ await el('orb').tap();await el('play').tap();
+ await page.waitForFunction(()=>GujiGramophone.getProgress().state==='paused');
+ assert.deepEqual(await page.evaluate(()=>[started.length,GujiGramophone.getProgress().position]),[1,4]);
+ await el('orb').tap();
+ assert.equal(await el('play').getAttribute('aria-label'),'重试本句');
+ assert.match(await el('notice').textContent(),/504.*重试/);
+ await el('play').tap();
+ await page.waitForFunction(()=>started.length===3&&GujiGramophone.getProgress().state==='ended');
+ assert.equal(plans.length,1);assert.equal(voices.length,3);
+ assert.deepEqual(voices.map(v=>v[1]).sort(),['天亮了。','第一句。','还有一句。'].sort());
+}));
+
 test('语音下载跨过五十秒后切回前台，继续等原请求并播放同角色的下一句',()=>withPanel(async(page,el)=>{
  const {plans,voices}=await startVoiceSession(page,el,{initial:false});
  await page.evaluate(()=>{

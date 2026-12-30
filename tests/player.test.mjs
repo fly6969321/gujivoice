@@ -284,7 +284,7 @@ test('短首句先储备下一句，后句乱序返回不抢跑，配乐迟到�
    const loading=p.load(b,[{id:'music',kind:'music',at:0,gain:.3}],{},false,new AbortController().signal,0,voicePlan);
    await nextTask();assert.equal(typeof finish,'function');
    assert.deepEqual(texts,['起身。','出门。','门外有人。','他笑了。']);
-   assert.equal(p.state,'loading');assert.equal(p.buffering,'下一句配音');
+   assert.equal(p.state,'loading');assert.equal(p.buffering,'已备好 1.3 秒');
    assert.equal(p.ac.log.length,0);
    release();await loading;await nextTask();
    const voices=()=>p.ac.log.filter(n=>!n.loop);
@@ -358,7 +358,7 @@ test('暂停期间动作返回，在原词恢复时只响一次，跳走后不�
  }
 });
 
-test('短暂预缓冲结束后首句开播，仍等待原请求，不砍掉或重复合成下一段',async t=>{
+test('不按倒计时开播，手动提前播放后下一段继续使用原请求',async t=>{
  const p=harness(),b=story(['安静。','敲门。']);
  const first=b.rows[1].start;
  let release,request=0,signal;
@@ -374,7 +374,9 @@ test('短暂预缓冲结束后首句开播，仍等待原请求，不砍掉或�
    const loading=p.load(b,cues,{},false,new AbortController().signal,0,voicePlan);
    await nextTask();assert.equal(request,2);
    assert.equal(p.state,'loading');assert.equal(p.ac.log.length,0);
-   t.mock.timers.tick(1500);await loading;
+   t.mock.timers.tick(60000);await nextTask();
+   assert.equal(p.state,'loading');assert.equal(p.canStartEarly,true);
+   assert.equal(p.startEarly(),true);assert.equal(p.startEarly(),false);await loading;
    assert.equal(p.state,'playing');assert.equal(signal.aborted,false);
    p.ac.currentTime=1.01;p.tick();p.ac.currentTime=6;p.tick();
    assert.equal(p.position,first);
@@ -388,7 +390,7 @@ test('短暂预缓冲结束后首句开播，仍等待原请求，不砍掉或�
  }finally{p.interrupt()}
 });
 
-test('首句已有四秒时直接开播，下一句合成好后按语音时钟接续',async t=>{
+test('首句已有十二秒时直接开播，下一句合成好后按语音时钟接续',async t=>{
  const p=harness();
  let n=0,release;
  t.mock.method(globalThis,'fetch',async()=>{
@@ -397,12 +399,12 @@ test('首句已有四秒时直接开播，下一句合成好后按语音时钟�
  });
  try{
    await p.unlock();
-   p.ac.decodeAudioData=async()=>({id:'voice',duration:4});
+   p.ac.decodeAudioData=async()=>({id:'voice',duration:12});
    const task=p.load(story(['清晨的阳光落在地板上。','她睁开眼睛。']),[],{},false,new AbortController().signal,0,voicePlan);
    await nextTask();
    assert.equal(p.state,'playing');assert.equal(p.ac.log.length,1);
    p.ac.currentTime=3;release();await task;await nextTask();
-   assert.deepEqual(p.ac.log.map(n=>n.when),[0,4]);
+   assert.deepEqual(p.ac.log.map(n=>n.when),[0,12]);
  }finally{p.interrupt()}
 });
 
@@ -453,7 +455,7 @@ test('旧设置和缓存的震动指令不会在动作音播放、暂停或定�
  assert.deepEqual(calls,[]);
 });
 
-test('旁白超时保留完整提示和单独的说话人，随读继续',async t=>{
+test('旁白合成失败保留完整提示，未重试前不会按阅读速度推进',async t=>{
  const p=harness(),notifications=[];
  const line='窗外下起了雨。';
  t.mock.method(globalThis,'fetch',async()=>{throw Error('测试不应请求外部服务')});
@@ -462,11 +464,11 @@ test('旁白超时保留完整提示和单独的说话人，随读继续',async 
    await p.unlock();
    const first={start:0,text:line,ready:Promise.reject(Error('合成语音超时'))};
    await p.load(story([line]),[],{},false,new AbortController().signal,0,{...voicePlan,first});
-   const detail='合成语音超时，本楼这部分继续随读';
+   const detail='合成语音超时，已停在这句，点播放重试';
    assert.deepEqual(notifications,[{text:'旁白 · '+detail,speaker:'旁白',detail}]);
    assert.equal(p.voiceError,'旁白 · '+detail);
-   p.ac.currentTime=.5;p.tick();
-   assert.ok(p.position>0);
+   p.ac.currentTime=120;p.tick();
+   assert.equal(p.state,'paused');assert.equal(p.position,0);
  }finally{p.interrupt()}
 });
 
@@ -547,7 +549,8 @@ test('下一段合成未完成时不反复播放上一段的动作，恢复后�
  try{
    await p.unlock();p.ac.decodeAudioData=async()=>({id:'voice',duration:1});
    const fx={id:'fx',kind:'fx',at:0,until:5},room={id:'room',kind:'ambient',at:0,until:3};
-   await p.load(book,[fx,room,{id:'end',kind:'music',at:0,until:3}],{},true,new AbortController().signal,0,voicePlan);
+   const task=p.load(book,[fx,room,{id:'end',kind:'music',at:0,until:3}],{},true,new AbortController().signal,0,voicePlan);
+   await nextTask();assert.ok(p.startEarly());await task;
    await nextTask();
    const first=p.ranges.get(fx),bed=p.loops.ambient,music=p.loops.music;
    p.ac.currentTime=1.1;p.tick();assert.ok(p.entering);
@@ -581,7 +584,9 @@ for(const slow of ['配音','素材']){
        {kind:'fx',id:'jingle',at:0,wait:true},{kind:'fx',id:'late',at:0,delay:3},
        {kind:'fx',id:'breath',at:0,until:3},{kind:'fx',id:'steps',at:0,until:6},
        {kind:'fx',id:'window',at:3}];
-     await p.load(book,plan,{},true,new AbortController().signal,0,voicePlan);
+     const task=p.load(book,plan,{},true,new AbortController().signal,0,voicePlan);
+     if(slow==='配音'){await nextTask();assert.ok(p.startEarly())}
+     await task;
      await nextTask();
      const music=p.loops.music,old=p.ac.log.filter(s=>!['music','voice'].includes(s.buffer.id));
      assert.equal(old.length,6);
@@ -615,7 +620,7 @@ for(const slow of ['配音','素材']){
 }
 
 const fishPlan={narrator:{provider:'fish',key:'sample',voice:'demo'}};
-test('长段提前请求下一段首句，三句短对白共用一次预缓冲，先回来的下段不抢跑',async t=>{
+test('按顺序填满当前段，第三句卡住时不把后面的五六句计入连续时长',async t=>{
  const p=harness(),sent=[];
  let release;
  t.mock.method(globalThis,'fetch',async(_,opts)=>{
@@ -629,14 +634,14 @@ test('长段提前请求下一段首句，三句短对白共用一次预缓冲�
    p.ac.decodeAudioData=async bytes=>({id:new Uint8Array(bytes)[0],duration:1});
    const task=p.load(story(['0。1。2。3。4。','5。']),[],{},false,new AbortController().signal,0,fishPlan);
    await nextTask();
-   assert.deepEqual(sent,[0,1,5,2,3,4]);
+   assert.deepEqual(sent,[0,1,2,3,4,5]);assert.equal(p.reserveSeconds,2);
    assert.equal(p.reserving,true);assert.equal(p.ac.log.length,0);
    p.ac.currentTime=.5;release();await task;
    assert.deepEqual(p.ac.log.map(n=>[n.buffer.id,n.when]),Array.from({length:6},(_,i)=>[i,i+.5]));
  }finally{p.interrupt()}
 });
 
-test('Fish 整楼连续预取，三路并行，慢响应乱序返回时每句仍只播一次且衔接无空隙',async t=>{
+test('Fish 整楼连续预取，五路并行，慢响应乱序返回时每句仍只播一次且衔接无空隙',async t=>{
  const p=harness(),requests=[],open=[];
  let active=0,peak=0;
  t.mock.method(globalThis,'fetch',async(_,opts)=>{
@@ -652,14 +657,15 @@ test('Fish 整楼连续预取，三路并行，慢响应乱序返回时每句仍
    p.ac.decodeAudioData=async bytes=>({id:new Uint8Array(bytes)[0],duration:2});
    const b=story(Array.from({length:4},(_,i)=>[0,1,2].map(j=>(3*i+j)+'。').join('')));
    const started=p.load(b,[],{},false,new AbortController().signal,0,fishPlan);
-   assert.deepEqual(requests,[0,1,3]);
-   await release(3);assert.deepEqual(requests,[0,1,3,2]);assert.equal(p.ac.log.length,0);
+   assert.deepEqual(requests,[0,1,2,3,4]);
+   await release(2);assert.deepEqual(requests,[0,1,2,3,4,5]);assert.equal(p.ac.log.length,0);
    await release(0);assert.equal(p.ac.log.length,0);
+   await release(3);await release(4);await release(5);
+   assert.equal(p.reserveSeconds,2);assert.equal(p.ac.log.length,0);
    await release(1);await started;
-   assert.deepEqual(p.ac.log.map(n=>n.buffer.id),[0,1]);
-   await release(2);
-   for(let i=4;i<12;i++)await release(i);
-   assert.equal(p.position,0);assert.equal(requests.length,12);assert.equal(peak,3);
+   assert.deepEqual(p.ac.log.map(n=>n.buffer.id),[0,1,2,3,4,5]);
+   for(let i=6;i<12;i++)await release(i);
+   assert.equal(p.position,0);assert.equal(requests.length,12);assert.equal(peak,5);
    assert.ok(p.speech.pending.size<12);
    assert.ok([...p.speech.queue.jobs.values()].every(j=>!j.track.buffer));
    for(let i=1;i<=240;i++){
@@ -684,8 +690,9 @@ test('Fish 跳读复用正在合成和已返回的句子，停止后不续发剩
    await p.unlock();
    p.ac.decodeAudioData=async bytes=>({id:new Uint8Array(bytes)[0],duration:1});
    const b=story(Array.from({length:9},(_,i)=>i+'。'));
-   await p.load(b,[],{},false,new AbortController().signal,0,fishPlan);
-   await nextTask();assert.deepEqual(requests,[0,1,2,3]);
+   const task=p.load(b,[],{},false,new AbortController().signal,0,fishPlan);
+   await nextTask();assert.deepEqual(requests,[0,1,2,3,4,5]);
+   assert.ok(p.startEarly());await task;
    p.seek(4,true);await nextTask();
    assert.ok(signals[1].aborted);assert.equal(signals[2].aborted,false);
    finish[2]();await nextTask();p.tick();
@@ -717,11 +724,153 @@ test('写入缓存慢不阻塞开播，回放同一句时可复用，收到 429 
    const b=story(['一。二。三。四。']);
    const task=p.load(b,[],{},false,new AbortController().signal,0,{...fishPlan,cache});
    await nextTask();assert.equal(p.state,'loading');assert.equal(p.ac.log.length,0);
-   assert.deepEqual(sent,['一。','二。','三。']);
+   assert.deepEqual(sent,['一。','二。','三。','四。']);
    await task;await nextTask();assert.equal(p.state,'playing');
-   assert.deepEqual(sent,['一。','二。','三。','二。','四。']);
+   assert.deepEqual(sent,['一。','二。','三。','四。','二。']);
    assert.equal(new Set(writes).size,4);assert.equal(writes.length,4);
    assert.deepEqual(p.ac.log.map(n=>n.when),[0,1,2,3]);
    p.seek(0);await nextTask();p.tick();assert.equal(sent.length,5);
  }finally{finish();p.interrupt()}
+});
+
+test('Fish 旁白和对白分别迟到，后句先返回也不跨过缺口或提前响动作',async t=>{
+ const p=harness(),sent=[],open=[];
+ t.mock.method(globalThis,'fetch',async(_,opts)=>{
+   const n=parseInt(JSON.parse(opts.body).text);
+   sent.push(n);await new Promise(done=>open[n]=done);
+   return new Response(Uint8Array.of(n),{headers:{'content-type':'audio/mpeg'}});
+ });
+ const release=async n=>{open[n]();await nextTask()};
+ try{
+   await p.unlock();p.cfg.speed=1500;
+   p.ac.decodeAudioData=async bytes=>({id:new Uint8Array(bytes)[0],duration:1});
+   const b=story(['0。“1。”2。“3。”4。']);
+   const task=p.load(b,[{id:'knock',kind:'fx',at:2}],{},true,new AbortController().signal,0,
+     {...fishPlan,dialogue:{...fishPlan.narrator,voice:'other'}});
+   await release(3);await release(4);await release(1);
+   p.ac.currentTime=60;await nextTask();
+   assert.equal(p.canStartEarly,false);assert.equal(p.ac.log.length,0);
+   await release(0);assert.equal(p.reserveSeconds,2);assert.ok(p.startEarly());await task;
+   const ids=()=>p.ac.log.map(n=>n.buffer.id);
+   assert.deepEqual(ids(),[0,1]);
+   p.ac.currentTime=61;p.tick();
+   assert.deepEqual(ids(),[0,1,'knock']);
+   p.ac.currentTime=62;p.tick();p.ac.currentTime=600;p.tick();
+   assert.equal(p.position,6);assert.ok(p.entering);
+   assert.deepEqual(ids(),[0,1,'knock']);
+   await release(2);
+   assert.deepEqual(ids(),[0,1,'knock',2,3,4]);
+   assert.deepEqual(sent,[0,1,2,3,4]);
+   for(let i=601;i<=603;i++){p.ac.currentTime=i;p.tick()}
+   assert.equal(p.state,'ended');
+ }finally{p.interrupt()}
+});
+
+test('Fish 同一音色首句断网，重试复用乱序到达的语音和后面的缓存',async t=>{
+ const p=harness(),sent=[];
+ const cache={get:async key=>key==='narrator-10-12'?Uint8Array.of(5).buffer:null,put:async()=>{}};
+ t.mock.method(globalThis,'fetch',async(_,opts)=>{
+   const n=parseInt(JSON.parse(opts.body).text);
+   sent.push(n);
+   if(sent.length===1)throw TypeError('断网');
+   return new Response(Uint8Array.of(n),{headers:{'content-type':'audio/mpeg'}});
+ });
+ try{
+   await p.unlock();
+   p.ac.decodeAudioData=async bytes=>({id:new Uint8Array(bytes)[0],duration:1});
+   await p.load(story(['0。1。2。3。4。5。6。']),[],{},true,new AbortController().signal,0,{...fishPlan,cache});
+   await nextTask();
+   assert.equal(p.state,'paused');assert.equal(p.ac.log.length,0);
+   assert.match(p.voiceError,/连接失败.*重试/);
+   await p.resume();await nextTask();
+   for(let i=0;i<=7;i++){p.ac.currentTime=i;p.tick();await nextTask()}
+   assert.equal(p.state,'ended');
+   assert.deepEqual(p.ac.log.map(n=>n.buffer.id),[0,1,2,3,4,5,6]);
+   assert.deepEqual(sent,[0,1,2,3,4,0,6]);
+ }finally{p.interrupt()}
+});
+
+test('对白间只有空白或标点时沿用原缓存字位，按录音时长连续播放',async t=>{
+ const p=harness(),keys=[];
+ const cache={get:async key=>{keys.push(key);return new ArrayBuffer(1)}};
+ t.mock.method(globalThis,'fetch',async()=>assert.fail('缓存不应重新合成'));
+ try{
+   await p.unlock();p.cfg.speed=60;
+   p.ac.decodeAudioData=async()=>({duration:1});
+   await p.load(story(['“你好。”　“你好。”……“走吗？” “好。”']),[],{},false,
+     new AbortController().signal,0,{dialogue:fishPlan.narrator,cache});
+   assert.deepEqual(keys,['dialogue-0-5','dialogue-6-11','dialogue-13-18','dialogue-19-23']);
+   assert.deepEqual(p.ac.log.map(n=>n.when),[0,1,2,3]);
+   for(let i=1;i<=4;i++){p.ac.currentTime=i;p.tick()}
+   assert.equal(p.state,'ended');
+ }finally{p.interrupt()}
+});
+
+test('配音解码迟到时停在原字，保留同时到达的后句，不重新请求',async t=>{
+ const p=harness();
+ let finish,n=0,requests=0;
+ t.mock.timers.enable({apis:['setTimeout','Date']});
+ t.mock.method(globalThis,'fetch',async()=>{requests++;return speechData()});
+ try{
+   await p.unlock();
+   p.ac.decodeAudioData=async()=>{
+     const id=++n;
+     if(id===1)await new Promise(done=>finish=done);
+     return {id,duration:1};
+   };
+   const task=p.load(story(['旁白。“对白。”']),[],{},false,new AbortController().signal,0,
+     {...fishPlan,dialogue:fishPlan.narrator});
+   await nextTask();t.mock.timers.tick(120000);await nextTask();
+   assert.equal(p.state,'loading');assert.equal(p.position,0);
+   assert.equal(p.ac.log.length,0);assert.equal(p.voiceError,'');
+   finish();await task;
+   assert.deepEqual(p.ac.log.map(n=>n.buffer.id),[1,2]);assert.equal(requests,2);
+ }finally{p.interrupt()}
+});
+
+test('混用 Fish 和小米，后者最多占三个位置，不让后句抢先请求',async t=>{
+ const p=harness(),calls=[],release=[];
+ t.mock.method(globalThis,'fetch',async(_,opts)=>{
+   const body=JSON.parse(opts.body);
+   const id=parseInt(body.text??body.messages.at(-1).content);
+   calls.push(id);await new Promise(done=>release[id]=done);
+   return speechData();
+ });
+ try{
+   await p.unlock();p.ac.decodeAudioData=async()=>({duration:1});
+   const task=p.load(story(['0。1。“2。”3。4。“5。”']),[],{},false,new AbortController().signal,0,
+     {...voicePlan,dialogue:fishPlan.narrator});
+   await nextTask();assert.deepEqual(calls,[0,1,2,3]);
+   release[0]();await nextTask();assert.deepEqual(calls,[0,1,2,3,4,5]);
+   for(const done of release.slice(1))done();
+   await task;await nextTask();assert.equal(p.ac.log.length,6);
+ }finally{p.interrupt()}
+});
+
+test('翻页时已解码录音继续写入当前版本缓存，旧页未返回的请求仍取消',async t=>{
+ const p=harness(),saved=new Map();
+ let release,writeSignal,second,requests=0;
+ const cache={get:async key=>saved.get(key),put:async(key,tag,data,signal)=>{
+   writeSignal=signal;
+   await new Promise(done=>release=done);
+   signal.throwIfAborted();
+   saved.set(key,data);
+ }};
+ t.mock.method(globalThis,'fetch',async(_,opts)=>{
+   if(++requests===2){
+     second=opts.signal;
+     await new Promise(done=>second.addEventListener('abort',done,{once:true}));
+   }
+   return speechData();
+ });
+ const b=story(['一句。两句。']);
+ try{
+   await p.unlock();p.ac.decodeAudioData=async()=>({duration:20});
+   await p.load(b,[],{},false,new AbortController().signal,0,{...fishPlan,cache});
+   assert.equal(p.ac.log.length,1);
+   p.interrupt();
+   assert.equal(second.aborted,true);assert.equal(writeSignal.aborted,false);
+   release();await nextTask();
+   assert.deepEqual([...saved.keys()],['narrator-0-3']);
+ }finally{p.interrupt()}
 });

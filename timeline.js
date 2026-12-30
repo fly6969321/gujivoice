@@ -1,4 +1,4 @@
-import {configFor,splitSpeech} from './narration.js';
+import {configFor,voiceLines} from './narration.js';
 import {sustained} from './score.js';
 
 export const secondsLabel=n=>Number(n.toFixed(2))+' 秒';
@@ -7,7 +7,7 @@ export const rangeLabel=(at,end)=>'第 '+(at+1)+(end>at+1?'–'+end:'')+' 字';
 // Keep only the labels needed for the view, never a copy of TTS credentials.
 export function rolePlan(book,voice){
  if(!voice)return [];
- return splitSpeech(book).flatMap(s=>{
+ return voiceLines(book,voice).flatMap(s=>{
    const config=configFor(voice,s);
    return config?[{...s,name:config.name||'自定义音色'}]:[];
  });
@@ -42,8 +42,9 @@ export function timingPlan(total,speed,lines,durations,sounds,lookup){
  const voiced=new Uint8Array(total);
  for(const s of lines){
    const seconds=durations?.get(s.start);
-   if(seconds)step.fill(seconds/(s.end-s.start),s.start,s.end);
-   voiced.fill(1,s.start,s.end);
+   const start=s.clockStart??s.start,end=s.clockEnd??s.end;
+   if(seconds)step.fill(seconds/(end-start),start,end);
+   voiced.fill(1,start,end);
  }
  const actions=new Map(),pauses=new Map();
  for(const {cue:c} of sounds){

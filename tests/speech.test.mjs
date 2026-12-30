@@ -534,7 +534,7 @@ test('语音下载不响应取消信号时，停止仍即时退出，不重发�
  finish(new ArrayBuffer(10));
 });
 
-test('网关超时只跳过当句，同一角色的下句仍能出声，不重发失败句',async t=>{
+test('网关超时不跨过当句，明确跳转到同一角色的下句仍能出声，不重发失败句',async t=>{
  const sent=[],errors=[],ac=mockAudio();
  t.mock.method(globalThis,'fetch',async(_,options)=>{
    sent.push(JSON.parse(options.body).text);
@@ -548,7 +548,7 @@ test('网关超时只跳过当句，同一角色的下句仍能出声，不重�
  assert.deepEqual(sent,['早。','好。']);
  assert.deepEqual(errors,[['dialogue','Fish Audio · 接口返回超时 HTTP 504','林舟',true]]);
  assert.equal(track.awaitingStart(0),false);
- assert.equal(track.advance(0,5,0),4);
+ assert.equal(track.advance(0,5,0),0);
  track.advance(4,5,1);
  assert.equal(track.currentCharacter,'林舟');assert.equal(ac.sources.length,1);
 });

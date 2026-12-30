@@ -205,9 +205,10 @@ function init(){
    const id=Number(el.closest('.mes')?.getAttribute('mesid'));
    const selected=active?.id===id;
    const state=selected?player.state:'idle';
-   const waiting=selected&&(state==='idle'||state==='loading');
+   const early=selected&&player.canStartEarly;
+   const waiting=selected&&!early&&(state==='idle'||state==='loading');
    const [toggle,stopButton]=el.children;
-   const label=waiting?'正在准备声音':state==='playing'?'暂停随读':state==='paused'?'继续随读':'随读本楼';
+   const label=selected&&player.voiceError?'重试本句':early?'提前播放':waiting?'正在准备声音':state==='playing'?'暂停随读':state==='paused'?'继续随读':'随读本楼';
    const pic=state==='playing'?'pause':waiting?'again':'play';
    if(toggle.title!==label){
      toggle.innerHTML=icon(pic);toggle.title=label;toggle.setAttribute('aria-label',label);
@@ -251,7 +252,7 @@ function init(){
    toggle.onclick=guard(e=>{
      e.stopPropagation();
      const id=Number(mes.getAttribute('mesid'));
-     if(active?.id===id&&active.valid()&&['playing','paused'].includes(player.state))return togglePlay();
+     if(active?.id===id&&active.valid()&&(player.canStartEarly||['playing','paused'].includes(player.state)))return togglePlay();
      return start(id);
    });
    el.append(toggle,cancel);bar.prepend(el);updateFloor(el);
@@ -416,7 +417,8 @@ function init(){
    if(why){
      const pic=playing?'pause':'play';
      $('play').innerHTML=icon(pic);updateButtons();
-     $('play').title=playing?'暂停':p.state==='paused'?'继续':'播放';
+     if(p.state==='loading')$('play').disabled=!p.canStartEarly;
+     $('play').title=p.voiceError?'重试本句':p.canStartEarly?'提前播放':playing?'暂停':p.state==='paused'?'继续':'播放';
      $('play').setAttribute('aria-label',$('play').title);
      $('disc').classList.toggle('spin',playing);
      if(why!=='buffer')timeline();
@@ -443,11 +445,11 @@ function init(){
    const header=active?active.id+' 楼'+(current?' · 第 '+current.line+' 段':''):'';
    $('playInfo').hidden=!total;
    $('pos').textContent=total?header+' · '+Math.min(at+1,total)+'/'+total+' 字':'';
-   const status={loading:'加载中',paused:'已暂停',ended:p.hold?'等下一楼':'已结束'};
+   const status={loading:'加载中',paused:p.voiceError?'配音失败 · 点播放重试':'已暂停',ended:p.hold?'等下一楼':'已结束'};
    const spoken=p.speech?.currentRole;
    if(p.buffering&&(playing||p.state==='loading')){
      status[p.state]=p.buffering;
-     if(!work&&!p.voiceError)$('notice').textContent='正在准备'+p.buffering;
+     if(!work&&!p.voiceError)$('notice').textContent=p.canStartEarly?p.buffering+' · 点播放可提前听':'正在准备'+p.buffering;
    }else if(p.speech?.awaitingStart(p.position))status.playing='正在合成配音';
    if(why==='buffer'&&playing&&!p.buffering&&!work&&!p.voiceError&&$('notice').textContent.startsWith('正在准备第 ')){
      $('notice').textContent=header+' · 随读中';
@@ -715,9 +717,10 @@ function init(){
      voice?.cast?.remember?.(result.dialogues);
      await player.load(script(goal.book,result),plan,beds,cfg.auto,signal,offset??0,voice?.narrator||voice?.cast?voice:null);
      if(!valid())return;
+     if(player.voiceError)return;
      if(player.pendingStart)say(goal.id+' 楼 · 已备好，点播放继续');
      else if(voice?.warning||voice?.cacheWarning)warn(voice.warning||voice.cacheWarning);
-     else if(voice){if(!player.voiceError)say(status+' · 配音随读')}
+     else if(voice)say(status+' · 配音随读');
      else if(cfg.ai&&cfg.net&&!autoNetwork())say(sourceLabel(cfg));
      else say(!cfg.ai&&!plan.length&&!bank.assets.length?'素材库为空或分类已关闭，可到「素材库」导入或开启分类':status+' · 仅配乐和音效');
    }catch(e){
@@ -735,9 +738,10 @@ function init(){
  }
  const togglePlay=guard(async()=>{
    if($('play').disabled)return;
+   if(player.state==='loading'){player.startEarly();return}
    if(player.state==='playing'){player.pause();say('已暂停');return}
    if(player.state==='paused'){
-     endPreview();browsingChat=false;if(active?.floor)close();await player.resume();say('继续随读');return;
+     endPreview();browsingChat=false;if(active?.floor)close();await player.resume();if(!player.voiceError)say(player.buffering?'正在准备'+player.buffering:'继续随读');return;
    }
    const next=[...queued.keys()].sort((a,b)=>a-b)[0];
    // Stay on the selected floor unless a new reply arrived since it started.
@@ -1265,9 +1269,10 @@ function init(){
      $('menuToggle').hidden=!(playing||busy||same&&player.hold);
      $('menuStop').hidden=$('menuToggle').hidden&&!waiting;
    }
-   $('menuToggle').disabled=!playing;
+   const early=same&&player.canStartEarly;
+   $('menuToggle').disabled=!playing&&!early;
    $('menuStop').disabled=!same&&!waiting;
-   const label=playing?(state==='paused'?'继续':'暂停'):busy?'准备中':same&&player.hold?'等接播':'已结束';
+   const label=same&&player.voiceError?'重试本句':early?'提前播放':playing?(state==='paused'?'继续':'暂停'):busy?'准备中':same&&player.hold?'等接播':'已结束';
    if($('menuToggle').textContent!==label)$('menuToggle').innerHTML=icon(playing&&state==='playing'?'pause':'play')+label;
    if(menu.hidden)placeReadMenu(menu,point);
  }
@@ -1296,7 +1301,7 @@ function init(){
      return;
    }
    if(button.id==='menuToggle'){
-     if(same&&['playing','paused'].includes(player.state))await togglePlay();
+     if(same&&(player.canStartEarly||['playing','paused'].includes(player.state)))await togglePlay();
      return;
    }
    if(same&&$('play').disabled)return;
